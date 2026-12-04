@@ -247,6 +247,18 @@
                         </importOrder>
                         <trimTrailingWhitespace/>
                         <endWithNewline/>
+                        <!-- MPL 2.0 Exhibit A on every Java file, main and test: MPL is file-level
+                             copyleft, so the notice travels with the file. A fixed year on purpose:
+                             it records first publication and never needs updating. -->
+                        <licenseHeader>
+                            <content>/*
+ * Copyright (c) 2026 Per Broman
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */</content>
+                        </licenseHeader>
                     </java>
                 </configuration>
                 <executions>
