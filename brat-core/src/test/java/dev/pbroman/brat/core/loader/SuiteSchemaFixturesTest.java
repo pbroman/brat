@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -29,11 +30,15 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Every suite file in the repository, checked against the committed schema as the loader composes it
+ * Every suite file in a module's sources, checked against the committed schema as the loader composes it
  * — so anchors and merge keys resolve exactly as they do when the suite is loaded.
  * <p>
  * A file is expected to validate unless it is listed in {@link #EXPECTED_TO_FAIL}, with the location
  * its error must point at. A fixture added to any module is covered without being registered.
+ * <p>
+ * Only a module's {@code src} is searched — a module being a directory at the root with a {@code pom.xml}
+ * — so suite files a checkout holds outside the modules, and build output, play no part, and the test
+ * sees the same files on every machine.
  */
 class SuiteSchemaFixturesTest {
 
@@ -65,25 +70,25 @@ class SuiteSchemaFixturesTest {
 
     static Stream<String> suiteFiles() throws IOException {
         var root = root();
-        try (var files = Files.walk(root)) {
-            return files
-                    .filter(path -> path.getFileName().toString().endsWith(".brat.yaml"))
-                    .filter(path -> !isBuildOutput(root.relativize(path)))
-                    .map(path -> root.relativize(path).toString().replace('\\', '/'))
-                    .sorted()
-                    .toList()
-                    .stream();
-        }
-    }
-
-    /** Whether a path, relative to the repository root, lies under a module's {@code target} directory. */
-    private static boolean isBuildOutput(Path relative) {
-        for (var element : relative) {
-            if ("target".equals(element.toString())) {
-                return true;
+        var found = new ArrayList<String>();
+        for (var sources : moduleSources(root)) {
+            try (var files = Files.walk(sources)) {
+                found.addAll(files.filter(path -> path.getFileName().toString().endsWith(".brat.yaml"))
+                        .map(path -> root.relativize(path).toString().replace('\\', '/'))
+                        .toList());
             }
         }
-        return false;
+        return found.stream().sorted();
+    }
+
+    /** The {@code src} directory of every module at the repository root. */
+    private static List<Path> moduleSources(Path root) throws IOException {
+        try (var children = Files.list(root)) {
+            return children.filter(child -> Files.isRegularFile(child.resolve("pom.xml")))
+                    .map(module -> module.resolve("src"))
+                    .filter(Files::isDirectory)
+                    .toList();
+        }
     }
 
     private static List<String> errorLocations(String relativePath) throws IOException {

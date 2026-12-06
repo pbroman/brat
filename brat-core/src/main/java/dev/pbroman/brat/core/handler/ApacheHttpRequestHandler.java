@@ -12,11 +12,14 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+
+import javax.net.ssl.SSLContext;
 
 import dev.pbroman.brat.core.api.handler.HttpRequestHandler;
 import dev.pbroman.brat.core.api.util.ArgsUtils;
@@ -34,6 +37,8 @@ import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.impl.routing.SystemDefaultRoutePlanner;
 import org.apache.hc.client5.http.protocol.HttpClientContext;
+import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
+import org.apache.hc.client5.http.ssl.HostnameVerificationPolicy;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.ParseException;
@@ -192,6 +197,11 @@ public final class ApacheHttpRequestHandler implements HttpRequestHandler, AutoC
                 .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
                         .setMaxConnTotal(maxTotal)
                         .setMaxConnPerRoute(maxPerRoute)
+                        // The client's default TLS strategy with our own context: HttpCore 5.5 made its
+                        // context SSLContext.getDefault(), which the JDK builds once per process, so the
+                        // trust store would be the one in force at the process's first TLS use, not at build.
+                        .setTlsSocketStrategy(
+                                new DefaultClientTlsStrategy(newTlsContext(), HostnameVerificationPolicy.BUILTIN, null))
                         .setDefaultConnectionConfig(ConnectionConfig.custom()
                                 .setConnectTimeout(Timeout.ofMilliseconds(CONNECT_TIMEOUT_MS))
                                 .build())
@@ -202,6 +212,17 @@ public final class ApacheHttpRequestHandler implements HttpRequestHandler, AutoC
     @Override
     public String name() {
         return NAME;
+    }
+
+    private static SSLContext newTlsContext() {
+        try {
+            var context = SSLContext.getInstance("TLS");
+            // No managers given, so the JDK supplies its defaults, reading the trust-store properties now.
+            context.init(null, null, null);
+            return context;
+        } catch (GeneralSecurityException e) {
+            throw new BratException("The JVM could not set up TLS: " + e.getMessage(), e);
+        }
     }
 
     /**
