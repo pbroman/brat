@@ -55,6 +55,25 @@ class YamlComposerTest {
     }
 
     @Test
+    void compose_placesAMappingWhereItBeginsNotAtItsLastKey() {
+        // given
+        var yaml = """
+                name: s
+                requests:
+                  - name: create
+                    requestDefinition:
+                      url: http://x
+                """;
+
+        // when
+        var document = YamlComposer.compose(yaml, YamlLimits.SUITE);
+
+        // then - the root at its first key, a request at its first key
+        assertThat(document.positions().at("")).hasValue(new SourcePosition(1, 1));
+        assertThat(document.positions().at("/requests/0")).hasValue(new SourcePosition(3, 5));
+    }
+
+    @Test
     void compose_returnsAnEmptyPositionForAPointerItDoesNotHold() {
         // when
         var document = YamlComposer.compose("name: s\n", YamlLimits.SUITE);
@@ -314,5 +333,58 @@ class YamlComposerTest {
         assertThatThrownBy(() -> new YamlLimits(null, 1, 1)).isInstanceOf(BratException.class);
         assertThatThrownBy(() -> new YamlLimits("The spec", 0, 1)).isInstanceOf(BratException.class);
         assertThatThrownBy(() -> new YamlLimits("The spec", 1, 0)).isInstanceOf(BratException.class);
+    }
+
+    // --- !remove ---
+
+    @Test
+    void compose_turnsAnEmptyRemoveTagIntoTheMarkerAndIndexesIt() {
+        // when
+        var document = YamlComposer.compose("headers:\n  X-Tenant: !remove\n", YamlLimits.SUITE);
+
+        // then
+        assertThat(asMap(asMap(document.root()).get("headers"))).containsEntry("X-Tenant", RemoveMarker.INSTANCE);
+        assertThat(RemoveMarker.INSTANCE).hasToString("!remove");
+        assertThat(document.positions().at("/headers/X-Tenant"))
+                .hasValueSatisfying(position -> assertThat(position.line()).isEqualTo(2));
+    }
+
+    @Test
+    void compose_rejectsARemoveWithAValueSayingWhere() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\nb: !remove x\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("!remove")
+                .hasMessageContaining("no value")
+                .hasMessageContaining("line 2");
+    }
+
+    @Test
+    void compose_rejectsARemoveOnAQuotedEmptyString() {
+        // when / then - "" is a value written after the tag, not nothing
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\nb: !remove \"\"\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("no value")
+                .hasMessageContaining("line 2");
+    }
+
+    @Test
+    void compose_rejectsARemoveOnAMappingOrAList() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("b: !remove {c: 1}\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("no value");
+        assertThatThrownBy(() -> YamlComposer.compose("b: !remove [1]\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("no value");
+    }
+
+    @Test
+    void tree_ignoresTheRemoveTagAsItDoesAnyTagItDoesNotDefine() {
+        // when
+        var tree = asMap(YamlComposer.tree("a: !remove\nb: !remove x\n", YamlLimits.SUITE));
+
+        // then
+        assertThat(tree).containsEntry("a", "").containsEntry("b", "x");
     }
 }

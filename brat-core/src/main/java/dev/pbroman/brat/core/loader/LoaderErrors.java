@@ -40,4 +40,21 @@ final class LoaderErrors {
         var named = origin == null ? "" : origin + ": ";
         return new BratException(named + message + where);
     }
+
+    /**
+     * Builds the error for a {@code !remove} that no merge found a key to delete for.
+     *
+     * @param origin what to call the document, or {@code null} for content with no name
+     * @param document the document, for its position index
+     * @param pointer the JSON Pointer of the marker
+     * @return the exception to throw
+     */
+    static BratException nothingToRemove(String origin, YamlDocument document, String pointer) {
+        return at(
+                origin,
+                document,
+                pointer,
+                "'" + RemoveMarker.TAG + "' found nothing to remove. It deletes a key the request would otherwise"
+                        + " inherit from defaults");
+    }
 }

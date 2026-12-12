@@ -19,15 +19,11 @@ import dev.pbroman.brat.core.util.JacksonUtils;
 import dev.pbroman.brat.core.util.Require;
 import org.snakeyaml.engine.v2.api.LoadSettings;
 import org.snakeyaml.engine.v2.api.lowlevel.Compose;
+import org.snakeyaml.engine.v2.common.ScalarStyle;
 import org.snakeyaml.engine.v2.exceptions.Mark;
 import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
 import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
-import org.snakeyaml.engine.v2.nodes.MappingNode;
-import org.snakeyaml.engine.v2.nodes.Node;
-import org.snakeyaml.engine.v2.nodes.NodeTuple;
-import org.snakeyaml.engine.v2.nodes.ScalarNode;
-import org.snakeyaml.engine.v2.nodes.SequenceNode;
-import org.snakeyaml.engine.v2.nodes.Tag;
+import org.snakeyaml.engine.v2.nodes.*;
 import org.snakeyaml.engine.v2.schema.CoreSchema;
 
 /**
@@ -66,6 +62,10 @@ public final class YamlComposer {
      * limit}, {@code <documentName> uses more than the <n> permitted aliases} — since a large generated
      * document is a plausible accident and an unexplained parser error is not a useful thing to hand
      * its author. Recursive keys are never allowed.
+     * <p>
+     * <strong>{@code !remove}</strong>, the suite grammar's one tag, becomes {@link RemoveMarker} wherever
+     * it is written with nothing after it ({@code key: !remove}). Whether it is allowed there is for the
+     * merges that consume it to decide; this only recognises it.
      *
      * @param yaml the document content
      * @param limits the limits to read it within, and its name in messages; must not be {@code null}
@@ -73,19 +73,29 @@ public final class YamlComposer {
      * @throws BratException if the document is empty ({@code <documentName> is empty}); if it is not
      *         valid YAML ({@code <documentName> is not valid YAML: <the engine's reason> at line L, column
      *         C} — the reason only, never a quoted part of the document, which may hold secrets); if one
-     *         mapping holds the same key twice, naming the key and where the second one sat; or if it
-     *         exceeds a limit, naming which limit and its value
+     *         mapping holds the same key twice, naming the key and where the second one sat; if it
+     *         exceeds a limit, naming which limit and its value; or if anything is written after
+     *         {@code !remove} — a value, even {@code ""}, a mapping or a list — saying that it takes no
+     *         value, and where it sat
      */
     static YamlDocument compose(String yaml, YamlLimits limits) {
+        return compose(yaml, limits, true);
+    }
+
+    private static YamlDocument compose(String yaml, YamlLimits limits, boolean recogniseRemoveTag) {
         var node = composeNode(yaml, limits);
         var positions = new LinkedHashMap<String, SourcePosition>();
-        var root = convert(node, "", positions);
+        var root = convert(node, "", positions, recogniseRemoveTag);
         return new YamlDocument(root, new SourceIndex(positions));
     }
 
     /**
      * Composes {@code yaml} and converts it, as {@link #compose(String, YamlLimits)} does, returning
      * only the value: for a reader that needs the document but not where each part of it sat.
+     * <p>
+     * It is for documents that are not suites, so {@code !remove} means nothing here: like any tag the
+     * suite grammar does not define, it is ignored, and the scalar it is written on converts as it would
+     * without it.
      *
      * @param yaml the document content
      * @param limits the limits to read it within, and its name in messages; must not be {@code null}
@@ -94,7 +104,7 @@ public final class YamlComposer {
      * @throws BratException in every case {@link #compose(String, YamlLimits)} does
      */
     public static Object tree(String yaml, YamlLimits limits) {
-        return compose(yaml, limits).root();
+        return compose(yaml, limits, false).root();
     }
 
     /**
@@ -187,13 +197,18 @@ public final class YamlComposer {
      * @param node the node to convert
      * @param pointer this node's JSON Pointer
      * @param positions the index being built, added to
+     * @param recogniseRemoveTag whether {@code !remove} is recognised
      * @return the plain value
      */
-    private static Object convert(Node node, String pointer, Map<String, SourcePosition> positions) {
+    private static Object convert(
+            Node node, String pointer, Map<String, SourcePosition> positions, boolean recogniseRemoveTag) {
         node.getStartMark().map(YamlComposer::positionOf).ifPresent(p -> positions.put(pointer, p));
+        if (recogniseRemoveTag && RemoveMarker.TAG.equals(node.getTag().getValue())) {
+            return convertRemoveTag(node);
+        }
         return switch (node) {
-            case MappingNode mapping -> convertMapping(mapping, pointer, positions);
-            case SequenceNode sequence -> convertSequence(sequence, pointer, positions);
+            case MappingNode mapping -> convertMapping(mapping, pointer, positions, recogniseRemoveTag);
+            case SequenceNode sequence -> convertSequence(sequence, pointer, positions, recogniseRemoveTag);
             case ScalarNode scalar -> convertScalar(scalar);
             // Unreachable: composing yields only these three, and the fourth concrete Node type
             // (AnchorNode) is built solely by the representer, which is the dumping side. The arm
@@ -208,19 +223,22 @@ public final class YamlComposer {
      * @param mapping the mapping node
      * @param pointer the mapping's JSON Pointer
      * @param positions the index being built
+     * @param recogniseRemoveTag whether {@code !remove} is recognised
      * @return a map of converted entries, in document order
      */
     private static Map<String, Object> convertMapping(
-            MappingNode mapping, String pointer, Map<String, SourcePosition> positions) {
+            MappingNode mapping, String pointer, Map<String, SourcePosition> positions, boolean recogniseRemoveTag) {
         var result = new LinkedHashMap<String, Object>();
         for (NodeTuple tuple : mapping.getValue()) {
-            var key = String.valueOf(convert(tuple.getKeyNode(), pointer, positions));
+            // A key is converted into an index of its own: recorded under the mapping's pointer, each key
+            // would overwrite where the mapping itself begins.
+            var key = String.valueOf(convert(tuple.getKeyNode(), pointer, new LinkedHashMap<>(), false));
             if (result.containsKey(key)) {
                 throw new BratException(String.format(
                         "Duplicate key '%s'%s. A mapping may hold each key once", key, at(tuple.getKeyNode())));
             }
             var entryPointer = pointer + "/" + JacksonUtils.pointerToken(key);
-            result.put(key, convert(tuple.getValueNode(), entryPointer, positions));
+            result.put(key, convert(tuple.getValueNode(), entryPointer, positions, recogniseRemoveTag));
             // An entry begins at its key, and that is where an author looks when told a key is
             // unknown, duplicated or missing. Recorded after the recursion so it wins over the value's
             // own position, which for a nested block is the line below.
@@ -238,16 +256,35 @@ public final class YamlComposer {
      * @param sequence the sequence node
      * @param pointer the sequence's JSON Pointer
      * @param positions the index being built
+     * @param recogniseRemoveTag whether {@code !remove} is recognised
      * @return a list of converted entries
      */
     private static List<Object> convertSequence(
-            SequenceNode sequence, String pointer, Map<String, SourcePosition> positions) {
+            SequenceNode sequence, String pointer, Map<String, SourcePosition> positions, boolean recogniseRemoveTag) {
         var result = new ArrayList<>();
         var items = sequence.getValue();
         for (var i = 0; i < items.size(); i++) {
-            result.add(convert(items.get(i), pointer + "/" + i, positions));
+            result.add(convert(items.get(i), pointer + "/" + i, positions, recogniseRemoveTag));
         }
         return result;
+    }
+
+    /**
+     * Converts a node tagged {@code !remove} into the {@link RemoveMarker} it stands for.
+     *
+     * @param node the node tagged {@code !remove}
+     * @return {@link RemoveMarker#INSTANCE}
+     * @throws BratException if anything is written after {@code !remove} — a value, even {@code ""}, a
+     *         mapping or a list — saying that it takes no value, and where it sat
+     */
+    private static RemoveMarker convertRemoveTag(Node node) {
+        if (node instanceof ScalarNode scalar
+                && scalar.getValue().isEmpty()
+                && scalar.getScalarStyle() == ScalarStyle.PLAIN) {
+            return RemoveMarker.INSTANCE;
+        }
+        throw new BratException("'" + RemoveMarker.TAG + "' takes no value" + at(node)
+                + ". It deletes the key it is written under: write nothing after it");
     }
 
     /**

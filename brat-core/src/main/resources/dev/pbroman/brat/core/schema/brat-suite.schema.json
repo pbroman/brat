@@ -292,6 +292,17 @@
     },
     "timeout" : {
       "type" : [ "string", "number", "boolean" ]
+    },
+    "defaults" : {
+      "type" : "object",
+      "properties" : {
+        "http" : {
+          "$ref" : "#/$defs/HttpRequestDefinition"
+        }
+      },
+      "additionalProperties" : {
+        "type" : "object"
+      }
     }
   },
   "additionalProperties" : false,

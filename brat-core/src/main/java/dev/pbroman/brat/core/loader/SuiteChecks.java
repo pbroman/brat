@@ -92,7 +92,7 @@ final class SuiteChecks {
         var requests = suite.requests();
         for (var i = 0; i < requests.size(); i++) {
             var request = requests.get(i);
-            var requestPointer = pointer + "/requests/" + i;
+            var requestPointer = pointer + "/" + SuiteKeys.REQUESTS + "/" + i;
             checkName(request.name(), requestPointer, document, origin);
             claimSibling(siblings, request.name(), requestPointer, document, origin);
             claimId(ids, request, requestPointer, document, origin);
@@ -102,7 +102,7 @@ final class SuiteChecks {
 
         var subSuites = suite.subSuites();
         for (var i = 0; i < subSuites.size(); i++) {
-            var subPointer = pointer + "/subSuites/" + i;
+            var subPointer = pointer + "/" + SuiteKeys.SUB_SUITES + "/" + i;
             claimSibling(siblings, subSuites.get(i).name(), subPointer, document, origin);
             checkSuite(subSuites.get(i), subPointer, false, ids, document, origin, authTypes);
         }

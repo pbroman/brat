@@ -45,23 +45,27 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
  * Content is the primary input. A future UI editing a suite in memory has no file to point at, so
  * {@link #load(String, String)} is the real entry point and anything file-shaped is a wrapper over it.
  * <p>
- * Four steps, and the first two are {@link YamlComposer}'s — Jackson cannot resolve
+ * Six steps, and the first two are {@link YamlComposer}'s — Jackson cannot resolve
  * anchors and does not complain about them, so snakeyaml resolves them before Jackson sees anything:
  * <ol>
  *   <li><strong>compose</strong> the text with snakeyaml, keeping the source marks;</li>
  *   <li><strong>convert</strong> that node tree into plain maps and lists, indexing where each value
  *       sat and rejecting a key written twice — both of which are only possible here;</li>
+ *   <li><strong>apply {@code defaults:}</strong>, merging each block into the request definitions it
+ *       covers and removing it, the index placing each inherited value where it was written;</li>
+ *   <li><strong>reject an unconsumed {@code !remove}</strong> — one no merge found a key for;</li>
  *   <li><strong>bind</strong> the tree to {@link TestSuite} with Jackson, rejecting a key it does not
  *       know and a value of the wrong shape;</li>
  *   <li><strong>check addressability</strong> — names, uniqueness, and the rules a path depends on —
  *       and that every {@code auth} names a type this loader knows.</li>
  * </ol>
  * An error from any step names its key and its position, the position coming from the index built in
- * step 2.
+ * step 2 and carried through step 3.
  */
 public final class SuiteLoader {
 
     private final ObjectMapper mapper;
+    private final Set<String> protocols;
     private final Set<String> authTypes;
 
     /**
@@ -82,6 +86,7 @@ public final class SuiteLoader {
     public SuiteLoader(Map<String, Class<? extends RequestDefinition>> protocols, Set<String> authTypes) {
         Require.nonNull(protocols, "The protocols a loader can bind must not be null");
         Require.nonNull(authTypes, "The auth types a loader accepts must not be null");
+        this.protocols = Set.copyOf(protocols.keySet());
         this.authTypes = Set.copyOf(authTypes);
         // Unknown keys fail rather than binding nothing, and enum values match whatever case an
         // author wrote - the published documents use both.
@@ -131,12 +136,23 @@ public final class SuiteLoader {
      *         a key at the top of the document is named alone. A key made only of digits is a key, not a
      *         list position. A constructor that rejects a value with a {@code BratException} has its
      *         message shown as it stands; with any other exception it is reported as
-     *         {@code ... is not a <type>}, and its own message is not shown
+     *         {@code ... is not a <type>}, and its own message is not shown. A binding error whose value
+     *         includes one inherited from {@code defaults:} says so after its position, naming where one
+     *         such value was written. For {@code defaults:} itself: a value that is not a mapping, a
+     *         key that is not a protocol this loader knows (the message lists those it does), or a value
+     *         under a protocol that is not a mapping. For {@code !remove}: one written with a value, and
+     *         one that no merge found a key to delete for — written under a request's own
+     *         {@code requestDefinition} with no such key inherited, or anywhere no merge reaches
      */
     public TestSuite load(String yaml, String origin) {
-        var document = YamlComposer.compose(yaml, YamlLimits.SUITE);
-        if (!(document.root() instanceof Map)) {
-            throw LoaderErrors.at(origin, document, "", "A suite document must be a mapping");
+        var composed = YamlComposer.compose(yaml, YamlLimits.SUITE);
+        if (!(composed.root() instanceof Map)) {
+            throw LoaderErrors.at(origin, composed, "", "A suite document must be a mapping");
+        }
+        var document = SuiteDefaults.apply(composed, protocols, origin);
+        var unconsumed = MergePatchUtils.firstRemove(document.root());
+        if (unconsumed.isPresent()) {
+            throw LoaderErrors.nothingToRemove(origin, document, unconsumed.get());
         }
         var suite = bind(document, origin);
         SuiteChecks.check(suite, document, origin, authTypes);
@@ -156,8 +172,34 @@ public final class SuiteLoader {
         } catch (UnrecognizedPropertyException e) {
             throw LoaderErrors.at(origin, document, pointerOf(e), "Unknown key '" + e.getPropertyName() + "'");
         } catch (JacksonException e) {
-            throw LoaderErrors.at(origin, document, pointerOf(e), describe(e));
+            throw withCarried(document, origin, pointerOf(e), describe(e));
         }
+    }
+
+    /**
+     * The binding error at {@code pointer}, telling the author when the value that failed includes one
+     * the loader carried there from elsewhere — a value inherited from {@code defaults:} — and the error's
+     * own position cannot show it: {@code <message> at line 12, column 7 (it includes a value written at
+     * line 4, column 9, inherited by the request at line 10, column 5)}. Where there are several, one of them
+     * is named.
+     *
+     * @param document the document being bound
+     * @param origin what to call it in an error
+     * @param pointer the JSON Pointer of the value that failed
+     * @param message what is wrong
+     * @return the exception to throw
+     */
+    private static BratException withCarried(YamlDocument document, String origin, String pointer, String message) {
+        var error = LoaderErrors.at(origin, document, pointer, message);
+        var ownIsCarried = document.positions()
+                .at(pointer)
+                .map(position -> !position.via().isEmpty())
+                .orElse(false);
+        var carried = document.positions().firstCarriedAtOrBelow(pointer);
+        if (ownIsCarried || carried.isEmpty()) {
+            return error;
+        }
+        return new BratException(error.getMessage() + " (it includes a value written at " + carried.get() + ")");
     }
 
     /**

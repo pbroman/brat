@@ -36,6 +36,7 @@ import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.data.HttpBody;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.loader.SuiteKeys;
 import dev.pbroman.brat.core.resolver.condition.rules.AbstractConditionResolverRule;
 import tools.jackson.core.util.DefaultIndenter;
 import tools.jackson.core.util.DefaultPrettyPrinter;
@@ -89,6 +90,10 @@ final class SuiteSchemaGenerator {
      *   <li><strong>{@code requestDefinition}</strong>: when it has a {@code protocol} other than
      *       {@code http}, any object; otherwise an {@code HttpRequestDefinition}, whose properties
      *       additionally include {@code protocol} with the single value {@code http}.</li>
+     *   <li><strong>{@code defaults}</strong> on a suite — the one key the loader consumes before binding,
+     *       so no constructor carries it — is an object whose {@code http} key is an
+     *       {@code HttpRequestDefinition} and whose other keys, another protocol's defaults, are any
+     *       object.</li>
      *   <li><strong>An HTTP {@code body}</strong> holds exactly one of {@code raw}, {@code file},
      *       {@code form} and {@code json}. {@code json} accepts any value but {@code null}, which the
      *       loader refuses there.</li>
@@ -132,6 +137,10 @@ final class SuiteSchemaGenerator {
             }
         });
         var schema = new SchemaGenerator(config.build()).generateSchema(TestSuite.class);
+        var defaults = schema.withObject("properties").putObject(SuiteKeys.DEFAULTS);
+        defaults.put("type", "object");
+        defaults.putObject("properties").putObject(HTTP).put("$ref", "#/$defs/HttpRequestDefinition");
+        defaults.putObject("additionalProperties").put("type", "object");
         schema.put("title", TITLE);
         return schema;
     }

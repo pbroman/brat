@@ -385,6 +385,54 @@ class SuiteSchemaGeneratorTest {
         assertThat(errors).isNotEmpty();
     }
 
+    // --- defaults ---
+
+    @Test
+    void generate_defaultsAcceptAnHttpRequestDefinitionOnASuiteAndASubSuite() {
+        // when
+        var errors = validate("""
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                subSuites:
+                  - name: inner
+                    defaults:
+                      http:
+                        method: POST
+                """);
+
+        // then
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void generate_defaultsRejectAnUnknownKeyInTheHttpDefaults() {
+        // when
+        var errors = validate("defaults:\n  http:\n    hedaers: {}\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_defaultsAcceptAnyObjectForAnotherProtocol() {
+        // when
+        var errors = validate("defaults:\n  ftp:\n    passive: true\n");
+
+        // then
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void generate_defaultsRejectAValueThatIsNotAnObject() {
+        // when
+        var errors = validate("defaults:\n  http: text\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
     @Test
     void generate_bodyRejectsAJsonBodyOfNull() {
         // when

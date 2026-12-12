@@ -26,6 +26,7 @@ import dev.pbroman.brat.core.data.RepeatUntil;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.ResponseActions;
 import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.loader.SuiteKeys;
 import dev.pbroman.brat.core.resolver.condition.rules.AbstractConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.BooleanConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.DateConditionResolverRule;
@@ -109,8 +110,10 @@ class SuiteSchemaTest {
         // when
         var schema = JSON.readTree(committed());
 
-        // then
-        assertThat(schemaKeys(schema)).isEqualTo(boundKeys(TestSuite.class));
+        // then - plus the one key the loader consumes before binding
+        var expected = new HashSet<>(boundKeys(TestSuite.class));
+        expected.add(SuiteKeys.DEFAULTS);
+        assertThat(schemaKeys(schema)).isEqualTo(expected);
     }
 
     @ParameterizedTest

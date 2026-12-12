@@ -51,4 +51,34 @@ final class SourceIndex {
     public Optional<SourcePosition> at(String pointer) {
         return Optional.ofNullable(positions.get(pointer));
     }
+
+    /**
+     * Every position in the index, in its order — for building the index of a document derived from this
+     * one.
+     *
+     * @return position by JSON Pointer, unmodifiable; never {@code null}
+     */
+    public Map<String, SourcePosition> asMap() {
+        return positions;
+    }
+
+    /**
+     * The position of a value at or below {@code pointer} that the loader carried there from somewhere
+     * else — one whose position has a {@linkplain SourcePosition#via() chain}. Where there are several, it
+     * is the first in the index's own order, which is not document order once values have been carried:
+     * which one is named is unspecified.
+     *
+     * @param pointer a JSON Pointer; {@code ""} for the whole document
+     * @return that value's position, or empty when every value there sits where it was written
+     */
+    public Optional<SourcePosition> firstCarriedAtOrBelow(String pointer) {
+        for (var entry : positions.entrySet()) {
+            var key = entry.getKey();
+            var atOrBelow = key.equals(pointer) || key.startsWith(pointer + "/");
+            if (atOrBelow && !entry.getValue().via().isEmpty()) {
+                return Optional.of(entry.getValue());
+            }
+        }
+        return Optional.empty();
+    }
 }
