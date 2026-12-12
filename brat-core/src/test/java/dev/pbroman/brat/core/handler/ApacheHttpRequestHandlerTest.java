@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.handler;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -226,7 +227,7 @@ class ApacheHttpRequestHandlerTest {
         // The file exists and holds something else entirely, so a handler that read it would fail here.
         var file = dir.resolve("payload.json");
         Files.writeString(file, "{\"from\": \"the file on disk\"}");
-        var body = new HttpBody(null, "file:" + file, null, "{\"from\": \"the interpolator\"}");
+        var body = new HttpBody(null, "file:" + file, null, null, "{\"from\": \"the interpolator\"}");
         var definition = new HttpRequestDefinition(stub.baseUrl() + "/orders", "POST", body, null);
 
         // when
@@ -271,6 +272,23 @@ class ApacheHttpRequestHandlerTest {
         assertThat(stub.lastRequest().body()).isEqualTo("field=a+value&other=x%26y");
         assertThat(stub.lastRequest().headers().get("Content-type"))
                 .containsExactly("application/x-www-form-urlencoded");
+    }
+
+    @Test
+    void performRequest_sendsAJsonBodyCompactInUtf8UnderItsContentType() {
+        // given - as interpolation leaves it: the values resolved and its Content-Type added
+        var json = new LinkedHashMap<String, Object>();
+        json.put("name", "grün");
+        json.put("price", new BigDecimal("9.90"));
+        var definition = new HttpRequestDefinition(
+                stub.baseUrl() + "/orders", "POST", HttpBody.json(json), Map.of("Content-Type", "application/json"));
+
+        // when
+        underTest.performRequest(definition, OPTIONS);
+
+        // then
+        assertThat(stub.lastRequest().body()).isEqualTo("{\"name\":\"grün\",\"price\":9.90}");
+        assertThat(stub.lastRequest().headers().get("Content-type")).containsExactly("application/json");
     }
 
     @Test

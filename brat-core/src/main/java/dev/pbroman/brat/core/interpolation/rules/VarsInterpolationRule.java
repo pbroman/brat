@@ -31,7 +31,7 @@ public final class VarsInterpolationRule extends AbstractInterpolationRule {
     }
 
     @Override
-    protected String resolve(String input, RuntimeData runtimeData) {
+    protected Object resolve(String input, RuntimeData runtimeData) {
         requireNamespaces(runtimeData, VARS);
         return simpleInterpolation(input, runtimeData, runtimeData.getVars());
     }

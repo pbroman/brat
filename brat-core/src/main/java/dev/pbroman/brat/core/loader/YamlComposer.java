@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.JacksonUtils;
 import dev.pbroman.brat.core.util.Require;
 import org.snakeyaml.engine.v2.api.LoadSettings;
 import org.snakeyaml.engine.v2.api.lowlevel.Compose;
@@ -218,7 +219,7 @@ public final class YamlComposer {
                 throw new BratException(String.format(
                         "Duplicate key '%s'%s. A mapping may hold each key once", key, at(tuple.getKeyNode())));
             }
-            var entryPointer = pointer + "/" + escape(key);
+            var entryPointer = pointer + "/" + JacksonUtils.pointerToken(key);
             result.put(key, convert(tuple.getValueNode(), entryPointer, positions));
             // An entry begins at its key, and that is where an author looks when told a key is
             // unknown, duplicated or missing. Recorded after the recursion so it wins over the value's
@@ -291,15 +292,5 @@ public final class YamlComposer {
      */
     private static String at(Node node) {
         return node.getStartMark().map(mark -> " at " + positionOf(mark)).orElse("");
-    }
-
-    /**
-     * Escapes a key for use in a JSON Pointer, per RFC 6901.
-     *
-     * @param key the mapping key
-     * @return the escaped key
-     */
-    private static String escape(String key) {
-        return key.replace("~", "~0").replace("/", "~1");
     }
 }

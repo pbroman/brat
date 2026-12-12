@@ -17,12 +17,14 @@ import dev.pbroman.brat.core.api.reporting.ValueMask;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.JacksonUtils;
 import org.apache.commons.lang3.StringUtils;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import static dev.pbroman.brat.core.data.HttpRequestDefinition.OUTCOME_BODY_JSON;
 import static dev.pbroman.brat.core.data.HttpRequestDefinition.OUTCOME_FORM_PREFIX;
 import static dev.pbroman.brat.core.data.HttpRequestDefinition.OUTCOME_HEADER_PREFIX;
 import static dev.pbroman.brat.core.util.Constants.HEADERS;
@@ -35,11 +37,13 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  * <p>
  * <strong>From the request as sent</strong>, when its definition is an interpolated
  * {@code HttpRequestDefinition}: the value of each {@code Authorization}, {@code Proxy-Authorization}
- * and {@code Cookie} header, the names matched ignoring case; and, for a form body, the value of each
- * entry whose name is one of the sensitive field names below, matched the same way. Each is added as
- * a <em>secret</em> when its outcome ({@code header.<name>} or {@code body.form.<key>})
- * {@code containsSecret}, since it was built from one, and as a <em>guessed</em> value otherwise — an
- * entry with no such outcome included. A form entry's value is added whole.
+ * and {@code Cookie} header, the names matched ignoring case; for a form body, the value of each
+ * entry whose name is one of the sensitive field names below, matched the same way; and for a JSON body,
+ * the value of every field whose name is a sensitive one, at any depth and in arrays too, when that
+ * value is a string. Each is added as a <em>secret</em> when its outcome ({@code header.<name>},
+ * {@code body.form.<key>}, or {@code body.json} followed by the field's JSON Pointer)
+ * {@code containsSecret}, since it was built from one, and as a <em>guessed</em> value otherwise — a
+ * value with no such outcome included. A form entry's or a JSON field's value is added whole.
  * <p>
  * <strong>From the response</strong>, when the request carries one ({@link RequestResult#responseVars()}),
  * every value added as guessed:
@@ -93,6 +97,9 @@ public final class SensitiveValues {
         if (sent.isInterpolated() && sent.getBody() != null && sent.getBody().getForm() != null) {
             addFromForm(mask, sent);
         }
+        if (sent.isInterpolated() && sent.getBody() != null && sent.getBody().getJson() != null) {
+            addFromJsonBody(mask, sent);
+        }
         result.responseVars().ifPresent(responseVars -> addFromResponse(mask, responseVars));
     }
 
@@ -131,6 +138,41 @@ public final class SensitiveValues {
                 mask.addSecret(entry.getValue());
             } else {
                 mask.addGuessed(entry.getValue());
+            }
+        }
+    }
+
+    /**
+     * Adds the string value of every field with a sensitive name in a JSON body, at any depth, as a
+     * secret where its outcome says it was built from one.
+     *
+     * @param mask the run's mask
+     * @param sent the interpolated request, whose body is JSON
+     */
+    private static void addFromJsonBody(ValueMask mask, HttpRequestDefinition sent) {
+        addJsonBodyFields(mask, sent, sent.getBody().getJson(), "");
+    }
+
+    /** Adds every string value of a sensitive field in {@code node}, at any depth, {@code pointer} its place. */
+    private static void addJsonBodyFields(ValueMask mask, HttpRequestDefinition sent, Object node, String pointer) {
+        if (node instanceof Map<?, ?> map) {
+            for (var entry : map.entrySet()) {
+                var name = String.valueOf(entry.getKey());
+                var childPointer = pointer + "/" + JacksonUtils.pointerToken(name);
+                if (entry.getValue() instanceof String value && isSensitiveName(name)) {
+                    var outcome = sent.getOutcomes().get(OUTCOME_BODY_JSON + childPointer);
+                    if (outcome != null && outcome.containsSecret()) {
+                        mask.addSecret(value);
+                    } else {
+                        mask.addGuessed(value);
+                    }
+                } else {
+                    addJsonBodyFields(mask, sent, entry.getValue(), childPointer);
+                }
+            }
+        } else if (node instanceof List<?> list) {
+            for (var i = 0; i < list.size(); i++) {
+                addJsonBodyFields(mask, sent, list.get(i), pointer + "/" + i);
             }
         }
     }

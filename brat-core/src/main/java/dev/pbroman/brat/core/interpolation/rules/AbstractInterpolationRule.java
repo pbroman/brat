@@ -65,12 +65,14 @@ public abstract class AbstractInterpolationRule implements InterpolationRule {
      * @param input the token to resolve, e.g. {@code "${vars.userId}"}, already known to be in this
      *        rule's namespace
      * @param runtimeData the object containing values
-     * @return the resolved value; never {@code null}. Returning {@code input} means "resolved to its
-     *         own text", <strong>not</strong> "not mine" — the token is claimed either way
+     * @return the resolved value, of whatever type the namespace holds it as — a captured object stays
+     *         a map, a number stays a number; never {@code null}. Returning {@code input} means
+     *         "resolved to its own text", <strong>not</strong> "not mine" — the token is claimed either
+     *         way
      * @throws BratException if no value can be found and this namespace's policy is to fail rather
      *         than substitute a default
      */
-    protected abstract String resolve(String input, RuntimeData runtimeData);
+    protected abstract Object resolve(String input, RuntimeData runtimeData);
 
     /**
      * Whether {@code input} is a token of this rule's namespace.
@@ -130,9 +132,11 @@ public abstract class AbstractInterpolationRule implements InterpolationRule {
      * a resolved value equal to the token is an ordinary answer rather than a decline — the
      * ambiguity that a pass-through convention would create cannot arise.
      * <p>
-     * The reporting string is just the resolved value where it equals {@code input}, and
-     * {@code input + " → " + resolved} otherwise; a value that happens to equal its own token is
-     * reported as unchanged.
+     * The outcome's value is what {@link #resolve} returned, its type kept — the caller that splices it
+     * into surrounding text turns it into text, and one that uses it whole keeps it. The reporting string
+     * is the resolved value's text ({@link String#valueOf(Object)}) where that equals {@code input}, and
+     * {@code input + " → " + text} otherwise; a value that happens to equal its own token is reported as
+     * unchanged.
      *
      * @param input the token to resolve
      * @param runtimeData the object containing values
@@ -148,10 +152,11 @@ public abstract class AbstractInterpolationRule implements InterpolationRule {
             return Optional.empty();
         }
         var resolved = resolve(input, runtimeData);
+        var text = String.valueOf(resolved);
         return Optional.of(
-                resolved.equals(input)
-                        ? new InterpolationOutcome(resolved, resolved)
-                        : new InterpolationOutcome(resolved, input + " → " + resolved));
+                text.equals(input)
+                        ? new InterpolationOutcome(resolved, text)
+                        : new InterpolationOutcome(resolved, input + " → " + text));
     }
 
     /**
@@ -163,7 +168,8 @@ public abstract class AbstractInterpolationRule implements InterpolationRule {
      * {@code ${params.threadCount:-env.threadCount:-10}}. Resolution:
      * <ol>
      *     <li>The first segment is looked up in {@code values}. If present with a non-{@code null}
-     *         value, that value is returned — no other segment is considered. <strong>A key present
+     *         value, that value is returned <em>as it is stored</em> — a map, a list, a number, a
+     *         boolean or text, never converted — and no other segment is considered. <strong>A key present
      *         with a {@code null} value counts as absent</strong> and the chain continues: in a
      *         namespace, a key written with nothing after it (<code>constants: {foo: }</code> in
      *         ordinary YAML) is the same authoring mistake as not writing it, and an author who
@@ -172,10 +178,11 @@ public abstract class AbstractInterpolationRule implements InterpolationRule {
      *         {@code namespace.key} where {@code namespace} is one of {@code constants}/
      *         {@code env}/{@code vars}/{@code params} is resolved by looking {@code key} up in
      *         that namespace via {@code runtimeData}; if found with a non-{@code null} value, that
-     *         value is returned and no further segment is considered. If that namespace doesn't have
+     *         value is returned as it is stored and no further segment is considered. If that namespace doesn't have
      *         {@code key}, or holds it with a {@code null} value, the next segment is tried.</li>
      *     <li>Any other segment shape (including one naming an unrecognized namespace) is a
-     *         literal default — it is returned as-is, terminating the chain. Since a literal
+     *         literal default — it is returned as-is, as text ({@code :-10} is the string
+     *         {@code "10"}), terminating the chain. Since a literal
      *         always resolves, a chain only reaches {@link #onMissingReplacement(String, String, RuntimeData)}
      *         if every segment was a namespace reference and none of them had the key.</li>
      * </ol>
@@ -201,12 +208,12 @@ public abstract class AbstractInterpolationRule implements InterpolationRule {
      *        reference another namespace
      * @param values a map of replacements for this rule's own namespace, or {@code null} to return
      *        {@code input} unchanged
-     * @return the replacement string, or {@code input} unchanged in each of the three
+     * @return the replacement value, or {@code input} unchanged in each of the three
      *         short-circuiting cases above
      * @throws BratException under the same condition as {@link #onMissingReplacement(String, String, RuntimeData)},
      *         if the fallback chain is exhausted without resolving to a value
      */
-    protected String simpleInterpolation(String input, RuntimeData runtimeData, Map<String, ?> values) {
+    protected Object simpleInterpolation(String input, RuntimeData runtimeData, Map<String, ?> values) {
         if (StringUtils.isBlank(input)) {
             return input;
         }
@@ -221,7 +228,7 @@ public abstract class AbstractInterpolationRule implements InterpolationRule {
         // so both fall through to the chain below.
         var value = values.get(key);
         if (value != null) {
-            return value.toString();
+            return value;
         }
         // orElseGet, not orElse: an override of onMissingReplacement may throw or log, so it must
         // run only when no segment resolved.
@@ -237,21 +244,20 @@ public abstract class AbstractInterpolationRule implements InterpolationRule {
      *
      * @param segment one segment of a fallback chain
      * @param runtimeData the object containing values
-     * @return the resolved value, if {@code segment} is a {@code namespace.key} reference to a
-     *         fallback-eligible namespace and that namespace holds {@code key} with a
+     * @return the resolved value as it is stored, if {@code segment} is a {@code namespace.key}
+     *         reference to a fallback-eligible namespace and that namespace holds {@code key} with a
      *         non-{@code null} value; the literal {@code segment} itself if it doesn't have that
      *         shape; {@code null} if it has that shape but the referenced namespace doesn't have
      *         {@code key}, or holds it with a {@code null} value (try the next segment)
      */
-    private static String resolveFallbackSegment(String segment, RuntimeData runtimeData) {
+    private static Object resolveFallbackSegment(String segment, RuntimeData runtimeData) {
         var dotIndex = segment.indexOf('.');
         if (dotIndex > 0) {
             var namespace = segment.substring(0, dotIndex);
             if (FALLBACK_NAMESPACES.contains(namespace)) {
                 var key = segment.substring(dotIndex + 1);
                 var namespaceValues = runtimeData.getData(namespace);
-                var value = namespaceValues == null ? null : namespaceValues.get(key);
-                return value == null ? null : value.toString();
+                return namespaceValues == null ? null : namespaceValues.get(key);
             }
         }
         return segment;

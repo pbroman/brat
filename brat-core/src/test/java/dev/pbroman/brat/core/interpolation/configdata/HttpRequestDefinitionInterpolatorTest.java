@@ -8,9 +8,12 @@
 package dev.pbroman.brat.core.interpolation.configdata;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import dev.pbroman.brat.core.api.interpolation.Interpolation;
@@ -377,5 +380,276 @@ class HttpRequestDefinitionInterpolatorTest {
 
         // then
         assertThat(interpolated.getHeaders()).isNull();
+    }
+
+    // --- a json body ---
+
+    /**
+     * Resolves a handful of tokens the way the real engine would: a whole token keeps its type, a token
+     * inside text is spliced in as text, a secret is masked in the reporting string. Anything else is
+     * returned as it is.
+     */
+    Interpolation engine = (input, data) -> switch (input) {
+        case "${vars.age}" -> new InterpolationOutcome(new BigDecimal("30"), input + " → 30");
+        case "${vars.user}" -> new InterpolationOutcome(Map.of("id", 7), input + " → {id=7}");
+        case "${vars.none}" -> new InterpolationOutcome(null, input + " → null");
+        case "${vars.name}" -> new InterpolationOutcome("alice", input + " → alice");
+        case "${secrets.pw}" -> new InterpolationOutcome("hunter2", input + " → ***", true);
+        case "Mrs ${vars.name}" -> new InterpolationOutcome("Mrs alice", input + " → Mrs alice");
+        default -> new InterpolationOutcome(input, input);
+    };
+
+    private static Map<String, Object> object(Object... keysAndValues) {
+        var object = new LinkedHashMap<String, Object>();
+        for (int i = 0; i < keysAndValues.length; i += 2) {
+            object.put((String) keysAndValues[i], keysAndValues[i + 1]);
+        }
+        return object;
+    }
+
+    private static HttpRequestDefinition withJson(Object json) {
+        return new HttpRequestDefinition("http://url", "POST", HttpBody.json(json), null);
+    }
+
+    @Test
+    void interpolated_resolvesAJsonBodysValuesAndNeverItsKeys() {
+        // given
+        var request = withJson(object("${vars.name}", "${vars.name}", "title", "Mrs ${vars.name}"));
+
+        // when
+        var interpolated = underTest.interpolated(request, engine, runtimeData);
+
+        // then
+        assertThat(interpolated.getBody().getJson()).isEqualTo(object("${vars.name}", "alice", "title", "Mrs alice"));
+    }
+
+    @Test
+    void interpolated_keepsTheTypeOfAJsonValueThatIsAWholeToken() {
+        // given
+        var request = withJson(object("age", "${vars.age}", "user", "${vars.user}"));
+
+        // when
+        var interpolated = underTest.interpolated(request, engine, runtimeData);
+
+        // then - a captured object is embedded as JSON, not as its text
+        assertThat(interpolated.getBody().getPayload()).isEqualTo("{\"age\":30,\"user\":{\"id\":7}}");
+    }
+
+    @Test
+    void interpolated_sendsAJsonValueWhoseWholeTokenResolvesToNullAsJsonNull() {
+        // given
+        var request = withJson(object("manager", "${vars.none}"));
+
+        // when
+        var interpolated = underTest.interpolated(request, engine, runtimeData);
+
+        // then
+        assertThat(interpolated.getBody().getPayload()).isEqualTo("{\"manager\":null}");
+    }
+
+    @Test
+    void interpolated_throwsForAJsonValueWithATokenInsideTextResolvingToNull() {
+        // given
+        Interpolation toNull = (input, data) -> new InterpolationOutcome(null, input + " → null");
+        var request = withJson(object("id", "user-${vars.none}"));
+
+        // when / then
+        assertThatThrownBy(() -> underTest.interpolated(request, toNull, runtimeData))
+                .isInstanceOf(BratException.class);
+    }
+
+    @Test
+    void interpolated_keepsAJsonNumberBooleanAndNullAsWritten() {
+        // given
+        var request = withJson(object("price", new BigDecimal("9.90"), "active", true, "manager", null));
+
+        // when
+        var interpolated = underTest.interpolated(request, engine, runtimeData);
+
+        // then
+        assertThat(interpolated.getBody().getJson())
+                .isEqualTo(object("price", new BigDecimal("9.90"), "active", true, "manager", null));
+        assertThat(interpolated.getBody().getPayload()).isEqualTo("{\"price\":9.90,\"active\":true,\"manager\":null}");
+    }
+
+    @Test
+    void interpolated_walksNestedJsonObjectsAndArraysKeepingTheirOrder() {
+        // given
+        var request = withJson(object(
+                "z", List.of(object("name", "${vars.name}"), "${vars.age}"),
+                "a", object("inner", "${vars.name}")));
+
+        // when
+        var interpolated = underTest.interpolated(request, engine, runtimeData);
+
+        // then
+        assertThat(interpolated.getBody().getPayload())
+                .isEqualTo("{\"z\":[{\"name\":\"alice\"},30],\"a\":{\"inner\":\"alice\"}}");
+    }
+
+    @Test
+    void interpolated_keysAJsonValuesOutcomeByItsPointerAndOnlyWhenItHoldsAToken() {
+        // given
+        var request = withJson(object(
+                "plain",
+                "no token",
+                "items",
+                List.of("${vars.name}", "literal"),
+                "a/b",
+                "${vars.name}",
+                "c~d",
+                object("e", "${vars.age}")));
+
+        // when
+        var interpolated = underTest.interpolated(request, engine, runtimeData);
+
+        // then
+        assertThat(interpolated.getOutcomes().keySet())
+                .containsExactly(
+                        "url",
+                        "method",
+                        "body.json",
+                        "body.json/items/0",
+                        "body.json/a~1b",
+                        "body.json/c~0d/e",
+                        "header.Content-Type");
+        assertThat(interpolated.getOutcomes().get("body.json/items/0").reportingString())
+                .isEqualTo("${vars.name} → alice");
+    }
+
+    @Test
+    void interpolated_reportsTheWholeJsonBodyPrettyPrinted() {
+        // given
+        var request = withJson(object("name", "${vars.name}", "age", new BigDecimal("30")));
+
+        // when
+        var interpolated = underTest.interpolated(request, engine, runtimeData);
+
+        // then
+        var outcome = interpolated.getOutcomes().get("body.json");
+        assertThat(outcome.value()).isEqualTo(interpolated.getBody().getJson());
+        assertThat(outcome.reportingString().lines().toList())
+                .anySatisfy(line -> assertThat(line).contains("\"name\"").contains("\"alice\""))
+                .anySatisfy(line -> assertThat(line).contains("\"age\"").contains("30"));
+        assertThat(outcome.containsSecret()).isFalse();
+    }
+
+    @Test
+    void interpolated_masksASecretValueInTheWholeJsonBodysReport() {
+        // given
+        var request = withJson(object("username", "alice", "password", "${secrets.pw}"));
+
+        // when
+        var interpolated = underTest.interpolated(request, engine, runtimeData);
+
+        // then - reported masked, sent in clear
+        var whole = interpolated.getOutcomes().get("body.json");
+        assertThat(whole.reportingString()).contains("\"***\"").doesNotContain("hunter2");
+        assertThat(whole.containsSecret()).isTrue();
+        assertThat(interpolated.getOutcomes().get("body.json/password").containsSecret())
+                .isTrue();
+        assertThat(interpolated.getBody().getPayload()).contains("hunter2");
+    }
+
+    @Test
+    void interpolated_resolvesAJsonBodyThatIsASingleStringUnderOneOutcome() {
+        // given
+        var request = withJson("${vars.user}");
+
+        // when
+        var interpolated = underTest.interpolated(request, engine, runtimeData);
+
+        // then
+        assertThat(interpolated.getBody().getJson()).isEqualTo(Map.of("id", 7));
+        assertThat(interpolated.getOutcomes().keySet())
+                .filteredOn(key -> key.startsWith("body."))
+                .containsExactly("body.json");
+        assertThat(interpolated.getOutcomes().get("body.json").reportingString())
+                .isEqualTo("${vars.user} → {id=7}");
+    }
+
+    @Test
+    void interpolated_leavesTheAuthoredJsonBodyAlone() {
+        // given
+        var nested = new ArrayList<Object>(List.of("${vars.name}"));
+        var json = object("name", "${vars.name}", "list", nested);
+        var request = withJson(json);
+
+        // when
+        underTest.interpolated(request, engine, runtimeData);
+
+        // then
+        assertThat(json).isEqualTo(object("name", "${vars.name}", "list", List.of("${vars.name}")));
+    }
+
+    // --- a json body's Content-Type ---
+
+    @Test
+    void interpolated_addsTheJsonContentTypeAfterTheAuthoredHeaders() {
+        // given
+        var request = new HttpRequestDefinition(
+                "http://url", "POST", HttpBody.json(object("a", "1")), Map.of("Accept", "application/json"));
+
+        // when
+        var interpolated = underTest.interpolated(request, passthrough, runtimeData);
+
+        // then
+        assertThat(interpolated.getHeaders())
+                .containsExactly(
+                        Map.entry("Accept", "application/json"), Map.entry("Content-Type", "application/json"));
+        var outcome = interpolated.getOutcomes().get("header.Content-Type");
+        assertThat(outcome.value()).isEqualTo("application/json");
+        assertThat(outcome.reportingString()).isEqualTo("body json → application/json");
+    }
+
+    @Test
+    void interpolated_keepsAnyDeclaredContentTypeOfAJsonBody() {
+        // given - a +json type is normal, and a wrong one can be the point of a negative test
+        var problem = new HttpRequestDefinition(
+                "http://url",
+                "POST",
+                HttpBody.json(object("a", "1")),
+                Map.of("content-type", "application/problem+json"));
+        var wrong = new HttpRequestDefinition(
+                "http://url", "POST", HttpBody.json(object("a", "1")), Map.of("Content-Type", "text/plain"));
+
+        // when
+        var problemInterpolated = underTest.interpolated(problem, passthrough, runtimeData);
+        var wrongInterpolated = underTest.interpolated(wrong, passthrough, runtimeData);
+
+        // then
+        assertThat(problemInterpolated.getHeaders())
+                .containsExactly(Map.entry("content-type", "application/problem+json"));
+        assertThat(wrongInterpolated.getHeaders()).containsExactly(Map.entry("Content-Type", "text/plain"));
+    }
+
+    @Test
+    void interpolated_sendsAJsonBodyThatIsAPlainStringAsAJsonString() {
+        // given
+        var request = withJson("hello");
+
+        // when
+        var interpolated = underTest.interpolated(request, engine, runtimeData);
+
+        // then
+        assertThat(interpolated.getBody().getPayload()).isEqualTo("\"hello\"");
+        assertThat(interpolated.getOutcomes().keySet())
+                .filteredOn(key -> key.startsWith("body."))
+                .containsExactly("body.json");
+        assertThat(interpolated.getOutcomes().get("body.json").reportingString())
+                .isEqualTo("hello");
+    }
+
+    @Test
+    void interpolated_throwsForAJsonBodyThatIsATokenResolvingToNull() {
+        // given
+        var request = withJson("${vars.none}");
+
+        // when / then - not the "check the key's spelling" a missing body kind gets
+        assertThatThrownBy(() -> underTest.interpolated(request, engine, runtimeData))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("resolved to null")
+                .hasMessageContaining("raw: \"null\"")
+                .hasMessageNotContaining("spelling");
     }
 }

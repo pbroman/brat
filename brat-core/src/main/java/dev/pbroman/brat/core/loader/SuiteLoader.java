@@ -20,6 +20,7 @@ import dev.pbroman.brat.core.auth.NoneAuthHandler;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.TestSuite;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.JacksonUtils;
 import dev.pbroman.brat.core.util.Require;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
@@ -173,8 +174,7 @@ public final class SuiteLoader {
         var pointer = new StringBuilder();
         for (var reference : e.getPath()) {
             if (reference.getPropertyName() != null) {
-                pointer.append('/')
-                        .append(reference.getPropertyName().replace("~", "~0").replace("/", "~1"));
+                pointer.append('/').append(JacksonUtils.pointerToken(reference.getPropertyName()));
             } else if (reference.getIndex() >= 0) {
                 pointer.append('/').append(reference.getIndex());
             }

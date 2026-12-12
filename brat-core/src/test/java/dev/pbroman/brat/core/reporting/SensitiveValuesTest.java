@@ -285,6 +285,91 @@ class SensitiveValuesTest {
         assertThat(masked("value-1234")).isFalse();
     }
 
+    // --- a json body ---
+
+    /** A sent request whose JSON body is {@code json}, carrying the given outcomes. */
+    private static HttpRequestDefinition sentWithJson(Object json, Map<String, InterpolationOutcome> outcomes) {
+        return new HttpRequestDefinition(
+                "http://h/login", "POST", HttpBody.json(json), null, null, new LinkedHashMap<>(outcomes));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"password", "client_secret", "accessToken", "Refresh-Token"})
+    void addTo_addsASensitiveJsonBodyFieldTypedInClearAsGuessed(String field) {
+        // when
+        SensitiveValues.addTo(mask, result(sentWithJson(Map.of(field, "value-1234"), Map.of()), jsonResponse("{}")));
+
+        // then
+        assertThat(masked("value-1234")).isTrue();
+        assertThat(mask.mask("value-1234", true)).isEqualTo("value-1234");
+    }
+
+    @Test
+    void addTo_addsASensitiveJsonBodyFieldBuiltFromASecretAsASecret() {
+        // given
+        var outcomes = Map.of(
+                "body.json/credentials/password", new InterpolationOutcome("value-1234", "${secrets.pw} → ***", true));
+        var sent = sentWithJson(Map.of("credentials", Map.of("password", "value-1234")), outcomes);
+
+        // when
+        SensitiveValues.addTo(mask, result(sent, jsonResponse("{}")));
+
+        // then
+        assertThat(maskedAsSecret("value-1234")).isTrue();
+    }
+
+    @Test
+    void addTo_addsASensitiveJsonBodyFieldBuiltFromATokenThatIsNoSecretAsGuessed() {
+        // given - interpolated from ${vars.pw}, so it has an outcome, but no secret went into it
+        var outcomes = Map.of("body.json/password", new InterpolationOutcome("value-1234", "${vars.pw} → value-1234"));
+        var sent = sentWithJson(Map.of("password", "value-1234"), outcomes);
+
+        // when
+        SensitiveValues.addTo(mask, result(sent, jsonResponse("{}")));
+
+        // then
+        assertThat(masked("value-1234")).isTrue();
+        assertThat(mask.mask("value-1234", true)).isEqualTo("value-1234");
+    }
+
+    @Test
+    void addTo_findsAJsonBodyFieldAtAnyDepthAndInArrays() {
+        // given
+        var json = Map.of("users", List.of(Map.of("name", "alice", "login", Map.of("password", "value-1234"))));
+
+        // when
+        SensitiveValues.addTo(mask, result(sentWithJson(json, Map.of()), jsonResponse("{}")));
+
+        // then
+        assertThat(masked("value-1234")).isTrue();
+        assertThat(masked("alice")).isFalse();
+    }
+
+    @Test
+    void addTo_leavesAJsonBodyFieldValueThatIsNotAString() {
+        // given
+        var json = Map.of("password", Map.of("hash", "value-1234"));
+
+        // when
+        SensitiveValues.addTo(mask, result(sentWithJson(json, Map.of()), jsonResponse("{}")));
+
+        // then - the object under the name is not added, and its own fields are not sensitive
+        assertThat(masked("value-1234")).isFalse();
+    }
+
+    @Test
+    void addTo_takesNothingFromTheJsonBodyOfADefinitionThatWasNeverInterpolated() {
+        // given
+        var authored = new HttpRequestDefinition(
+                "http://h/login", "POST", HttpBody.json(Map.of("password", "value-1234")), null);
+
+        // when
+        SensitiveValues.addTo(mask, errored(authored));
+
+        // then
+        assertThat(masked("value-1234")).isFalse();
+    }
+
     // --- the response ---
 
     @Test

@@ -61,7 +61,7 @@ final class SuiteSchemaGenerator {
     private static final String ALREADY_NEGATIVE = "doesNot";
     private static final Set<Class<?>> CONDITION_TYPES =
             Set.of(Condition.class, Assertion.class, ChainedCondition.class);
-    private static final List<String> BODY_KINDS = List.of("raw", "file", "form");
+    private static final List<String> BODY_KINDS = List.of("raw", "file", "form", "json");
 
     private SuiteSchemaGenerator() {}
 
@@ -89,8 +89,9 @@ final class SuiteSchemaGenerator {
      *   <li><strong>{@code requestDefinition}</strong>: when it has a {@code protocol} other than
      *       {@code http}, any object; otherwise an {@code HttpRequestDefinition}, whose properties
      *       additionally include {@code protocol} with the single value {@code http}.</li>
-     *   <li><strong>An HTTP {@code body}</strong> holds exactly one of {@code raw}, {@code file} and
-     *       {@code form}.</li>
+     *   <li><strong>An HTTP {@code body}</strong> holds exactly one of {@code raw}, {@code file},
+     *       {@code form} and {@code json}. {@code json} accepts any value but {@code null}, which the
+     *       loader refuses there.</li>
      *   <li><strong>{@code func}</strong> on a condition, an assertion and a chained condition accepts
      *       any string, and offers the funcs of {@code rules}: each name {@link
      *       AbstractConditionResolverRule#funcs()} returns, plus its negation — {@code isX} gives
@@ -123,6 +124,7 @@ final class SuiteSchemaGenerator {
                 node.withObject("properties").putObject(PROTOCOL).put("const", HTTP);
             }
             if (scope.getType().getErasedType() == HttpBody.class) {
+                node.withObject("properties").putObject("json").putObject("not").put("type", "null");
                 var oneOf = node.putArray("oneOf");
                 for (var kind : BODY_KINDS) {
                     oneOf.addObject().putArray("required").add(kind);

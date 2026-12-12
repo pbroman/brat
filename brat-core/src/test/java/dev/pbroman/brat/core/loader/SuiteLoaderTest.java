@@ -712,7 +712,72 @@ class SuiteLoaderTest {
         // when / then
         assertThatThrownBy(() -> underTest.load(requestWithBody("{}\n")))
                 .isInstanceOf(BratException.class)
-                .hasMessageContaining("none of raw, file or form");
+                .hasMessageContaining("none of raw, file, form or json");
+    }
+
+    @Test
+    void load_bindsAJsonBodyAsComposedKeepingItsOrderAndTypes() {
+        // given
+        var yaml = requestWithBody("""
+                json:
+                  username: alice
+                  age: 30
+                  price: 9.90
+                  zip: "01234"
+                  active: true
+                  manager: null
+                  roles: [admin, dev]
+                  id: "${vars.aliceId}"
+                """);
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then - a number keeps the digits written, and a quoted one stays text
+        var body = ((HttpRequestDefinition) suite.requests().getFirst().requestDefinition()).getBody();
+        assertThat(body.getPayload())
+                .isEqualTo("{\"username\":\"alice\",\"age\":30,\"price\":9.90,\"zip\":\"01234\","
+                        + "\"active\":true,\"manager\":null,\"roles\":[\"admin\",\"dev\"],"
+                        + "\"id\":\"${vars.aliceId}\"}");
+    }
+
+    @Test
+    void load_bindsAJsonBodyThatIsAListOrAScalar() {
+        // when
+        var list = underTest.load(requestWithBody("json: [1, 2]\n"));
+        var scalar = underTest.load(requestWithBody("json: \"${vars.order}\"\n"));
+
+        // then
+        assertThat(((HttpRequestDefinition) list.requests().getFirst().requestDefinition())
+                        .getBody()
+                        .getPayload())
+                .isEqualTo("[1,2]");
+        assertThat(((HttpRequestDefinition) scalar.requests().getFirst().requestDefinition())
+                        .getBody()
+                        .getJson())
+                .isEqualTo("${vars.order}");
+    }
+
+    @Test
+    void load_rejectsAJsonBodyWithNoValueSayingHowToSendNull() {
+        // when / then - both spellings of "no value" are refused, with the way to send a bare null
+        for (var json : new String[] {"json:\n", "json: ~\n", "json: null\n"}) {
+            assertThatThrownBy(() -> underTest.load(requestWithBody(json)))
+                    .as(json)
+                    .isInstanceOf(BratException.class)
+                    .hasMessageContaining("json")
+                    .hasMessageContaining("raw: \"null\"")
+                    .hasMessageContaining("line");
+        }
+    }
+
+    @Test
+    void load_rejectsAJsonBodyBesideAnotherKind() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load(requestWithBody("raw: x\njson:\n  a: 1\n")))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("raw and json")
+                .hasMessageContaining("line");
     }
 
     @Test

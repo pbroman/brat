@@ -24,7 +24,7 @@ public final class StubInterpolationRule extends AbstractInterpolationRule {
     }
 
     @Override
-    protected String resolve(String input, RuntimeData runtimeData) {
+    protected Object resolve(String input, RuntimeData runtimeData) {
         return simpleInterpolation(input, runtimeData, runtimeData.getResponseVars());
     }
 }

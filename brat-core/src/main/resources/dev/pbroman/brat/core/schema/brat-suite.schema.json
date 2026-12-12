@@ -105,6 +105,11 @@
         "form" : {
           "$ref" : "#/$defs/Map(String,String)"
         },
+        "json" : {
+          "not" : {
+            "type" : "null"
+          }
+        },
         "raw" : {
           "type" : [ "string", "number", "boolean" ]
         }
@@ -116,6 +121,8 @@
         "required" : [ "file" ]
       }, {
         "required" : [ "form" ]
+      }, {
+        "required" : [ "json" ]
       } ]
     },
     "HttpRequestDefinition" : {

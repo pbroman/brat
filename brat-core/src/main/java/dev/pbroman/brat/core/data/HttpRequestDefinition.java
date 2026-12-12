@@ -62,6 +62,12 @@ public final class HttpRequestDefinition extends ConfigData implements RequestDe
     /** The prefix of a {@code form} entry's outcome key, followed by the entry's name. */
     public static final String OUTCOME_FORM_PREFIX = "body.form.";
 
+    /**
+     * The outcome key of a {@code json} body as a whole, and the prefix of the outcome key of one value
+     * inside it, followed by that value's JSON Pointer ({@code body.json/user/name}).
+     */
+    public static final String OUTCOME_BODY_JSON = "body.json";
+
     private final String url;
     private final String method;
     private final HttpBody body;

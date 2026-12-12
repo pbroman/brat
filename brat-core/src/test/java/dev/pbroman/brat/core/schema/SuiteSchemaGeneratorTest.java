@@ -359,7 +359,15 @@ class SuiteSchemaGeneratorTest {
     // --- body ---
 
     @ParameterizedTest
-    @ValueSource(strings = {"raw: \"{}\"", "file: payload.json", "form: {grant_type: client_credentials}"})
+    @ValueSource(
+            strings = {
+                "raw: \"{}\"",
+                "file: payload.json",
+                "form: {grant_type: client_credentials}",
+                "json: {username: alice, age: 30, manager: null, roles: [a]}",
+                "json: [1, 2]",
+                "json: \"${vars.order}\""
+            })
     void generate_bodyAcceptsOneKind(String kind) {
         // when
         var errors = validate(ONE_REQUEST + "      body:\n        " + kind + "\n");
@@ -372,6 +380,15 @@ class SuiteSchemaGeneratorTest {
     void generate_bodyRejectsTwoKinds() {
         // when
         var errors = validate(ONE_REQUEST + "      body:\n        raw: \"{}\"\n        file: payload.json\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_bodyRejectsAJsonBodyOfNull() {
+        // when
+        var errors = validate(ONE_REQUEST + "      body:\n        json: null\n");
 
         // then
         assertThat(errors).isNotEmpty();
