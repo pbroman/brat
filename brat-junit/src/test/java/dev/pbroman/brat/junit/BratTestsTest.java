@@ -92,6 +92,69 @@ class BratTestsTest {
     }
 
     @Test
+    void launch_carriesNoTemplateDirectoriesByDefault() {
+        // when
+        var launch = BratTests.suite("api-tests/orders-api").launch(service);
+
+        // then
+        assertThat(launch.templates()).isEmpty();
+    }
+
+    @Test
+    void launch_findsRelativeTemplateDirectoriesAsTheSuiteIsAppendingInOrder() throws IOException {
+        // given
+        Files.createDirectories(repo.resolve("shared-templates"));
+        Files.createDirectories(repo.resolve("service/templates-extra"));
+
+        // when
+        var launch = BratTests.suite("api-tests/orders-api")
+                .templates("shared-templates")
+                .templates("templates-extra", "classpath:company/templates")
+                .launch(service);
+
+        // then
+        assertThat(launch.templates())
+                .containsExactly(
+                        repo.resolve("shared-templates").toString(),
+                        service.resolve("templates-extra").toString(),
+                        "classpath:company/templates");
+    }
+
+    @Test
+    void launch_rejectsATemplateDirectoryFoundNowhere() {
+        // given
+        var tests = BratTests.suite("api-tests/orders-api").templates("shraed");
+
+        // then
+        assertThatThrownBy(() -> tests.launch(service))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("shraed");
+    }
+
+    @Test
+    void templates_throwsForNullOrANullOrBlankEntry() {
+        // given
+        var tests = BratTests.suite("api-tests/orders-api");
+
+        // then
+        assertThatThrownBy(() -> tests.templates((String[]) null)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> tests.templates("shared", null)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> tests.templates(" ")).isInstanceOf(BratException.class);
+    }
+
+    @Test
+    void templates_leavesTheInstanceItIsCalledOnUnchanged() {
+        // given
+        var base = BratTests.suite("api-tests/orders-api");
+
+        // when
+        base.templates("classpath:company/templates");
+
+        // then
+        assertThat(base.launch(service).templates()).isEmpty();
+    }
+
+    @Test
     void launch_letsTheLaterOfEnvironmentAndEnvironmentDirectoryWin() {
         // when
         var byName = BratTests.suite("api-tests/orders-api")

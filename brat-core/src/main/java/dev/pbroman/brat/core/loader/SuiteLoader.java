@@ -43,14 +43,18 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
  * value may hold {@code ${...}} and is not knowable until the request that uses it.
  * <p>
  * Content is the primary input. A future UI editing a suite in memory has no file to point at, so
- * {@link #load(String, String)} is the real entry point and anything file-shaped is a wrapper over it.
+ * {@link #load(String, String, TemplateSource)} is the real entry point and anything file-shaped is a
+ * wrapper over it. The templates a suite uses are content too, found through the {@link TemplateSource}
+ * the caller passes.
  * <p>
- * Six steps, and the first two are {@link YamlComposer}'s — Jackson cannot resolve
+ * Seven steps, and the first two are {@link YamlComposer}'s — Jackson cannot resolve
  * anchors and does not complain about them, so snakeyaml resolves them before Jackson sees anything:
  * <ol>
  *   <li><strong>compose</strong> the text with snakeyaml, keeping the source marks;</li>
  *   <li><strong>convert</strong> that node tree into plain maps and lists, indexing where each value
  *       sat and rejecting a key written twice — both of which are only possible here;</li>
+ *   <li><strong>expand templates</strong>, splicing each template a request list calls in where it is
+ *       called, the index placing each of its values in the template's file;</li>
  *   <li><strong>apply {@code defaults:}</strong>, merging each block into the request definitions it
  *       covers and removing it, the index placing each inherited value where it was written;</li>
  *   <li><strong>reject an unconsumed {@code !remove}</strong> — one no merge found a key for;</li>
@@ -60,7 +64,8 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
  *       and that every {@code auth} names a type this loader knows.</li>
  * </ol>
  * An error from any step names its key and its position, the position coming from the index built in
- * step 2 and carried through step 3.
+ * step 2 and carried through steps 3 and 4. A value written in a template names the template's file, then
+ * where it was used.
  */
 public final class SuiteLoader {
 
@@ -118,12 +123,14 @@ public final class SuiteLoader {
     }
 
     /**
-     * Loads a suite from document content.
+     * Loads a suite from document content, finding the templates it uses in {@code templates}.
      *
      * @param yaml the document content
      * @param origin what to call this document in an error — a file path, or something like
      *        {@code <string>} for content with no file behind it. May be {@code null}, in which case
      *        errors carry a position but no name
+     * @param templates where the templates the document uses are found; must not be {@code null}.
+     *        {@link TemplateSource#NONE} for a document that may use none
      * @return the bound suite, guaranteed <em>addressable</em>: every node has a name, sibling names
      *         are unique, no name holds a {@code /}, and no two requests share an authored {@code id}.
      *         Every {@code auth} has a type, and one without {@code ${...}} is a type this loader knows
@@ -142,14 +149,24 @@ public final class SuiteLoader {
      *         key that is not a protocol this loader knows (the message lists those it does), or a value
      *         under a protocol that is not a mapping. For {@code !remove}: one written with a value, and
      *         one that no merge found a key to delete for — written under a request's own
-     *         {@code requestDefinition} with no such key inherited, or anywhere no merge reaches
+     *         {@code requestDefinition} with no such key inherited, or anywhere no merge reaches. For a
+     *         template call ({@code - template: <name>} in a {@code requests} list): a name that is not a
+     *         string or not a valid name, as {@link TemplateSource} defines one; a key beside
+     *         {@code template}; a template not found, listing where it was looked for; a template that is
+     *         not a mapping, holds an unknown key, not exactly one kind, a kind other than
+     *         {@code requests}, {@code args}, a {@code requests} that is not a list, or a template call of
+     *         its own; and anything the template source throws. An error about a value written in a
+     *         template names the template's file, then where it was used. Also if {@code templates} is
+     *         {@code null}
      */
-    public TestSuite load(String yaml, String origin) {
+    public TestSuite load(String yaml, String origin, TemplateSource templates) {
+        Require.nonNull(templates, "The template source must not be null");
         var composed = YamlComposer.compose(yaml, YamlLimits.SUITE);
         if (!(composed.root() instanceof Map)) {
             throw LoaderErrors.at(origin, composed, "", "A suite document must be a mapping");
         }
-        var document = SuiteDefaults.apply(composed, protocols, origin);
+        var expanded = TemplateExpander.expand(composed, templates, origin);
+        var document = SuiteDefaults.apply(expanded, protocols, origin);
         var unconsumed = MergePatchUtils.firstRemove(document.root());
         if (unconsumed.isPresent()) {
             throw LoaderErrors.nothingToRemove(origin, document, unconsumed.get());
@@ -199,7 +216,12 @@ public final class SuiteLoader {
         if (ownIsCarried || carried.isEmpty()) {
             return error;
         }
-        return new BratException(error.getMessage() + " (it includes a value written at " + carried.get() + ")");
+        var lead = document.positions()
+                .at(pointer)
+                .map(position -> position.fileOr(origin))
+                .orElse(origin);
+        return new BratException(error.getMessage() + " (it includes a value written at "
+                + carried.get().render(origin, lead) + ")");
     }
 
     /**
@@ -290,7 +312,20 @@ public final class SuiteLoader {
     }
 
     /**
-     * Equivalent to {@link #load(String, String)} with no origin.
+     * Equivalent to {@link #load(String, String, TemplateSource)} with {@link TemplateSource#NONE}: a
+     * document that uses a template fails, saying it was loaded without a template source.
+     *
+     * @param yaml the document content
+     * @param origin what to call this document in an error, or {@code null}
+     * @return the bound suite
+     */
+    public TestSuite load(String yaml, String origin) {
+        return load(yaml, origin, TemplateSource.NONE);
+    }
+
+    /**
+     * Equivalent to {@link #load(String, String, TemplateSource)} with no origin and
+     * {@link TemplateSource#NONE}.
      *
      * @param yaml the document content
      * @return the bound suite

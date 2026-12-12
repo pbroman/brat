@@ -1,0 +1,9 @@
+# One request, always skipped: it proves the template was found and spliced in.
+requests:
+  - name: ping
+    skipCondition:
+      a: "yes"
+      func: isEqualTo
+      b: "yes"
+    requestDefinition:
+      url: http://127.0.0.1:1/ping

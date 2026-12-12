@@ -385,6 +385,43 @@ class SuiteSchemaGeneratorTest {
         assertThat(errors).isNotEmpty();
     }
 
+    // --- template calls ---
+
+    @Test
+    void generate_acceptsATemplateCallAmongRequestsOfASuiteAndASubSuite() {
+        // when
+        var errors = validate("""
+                requests:
+                  - template: temp-user
+                  - name: one
+                subSuites:
+                  - name: inner
+                    requests:
+                      - template: acme/problem-json
+                """);
+
+        // then
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void generate_rejectsAKeyBesideTemplateInACall() {
+        // when
+        var errors = validate("requests:\n  - template: temp-user\n    args: {}\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_rejectsATemplateNameThatIsNotAString() {
+        // when
+        var errors = validate("requests:\n  - template:\n      name: temp-user\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
     // --- defaults ---
 
     @Test

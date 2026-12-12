@@ -37,6 +37,19 @@ class LaunchReaderTest {
                   url: "${env.baseUrl}/orders"
             """;
 
+    private static final String CALLS_LIST_ORDERS = """
+            name: orders
+            requests:
+              - template: list-orders
+            """;
+
+    private static final String LIST_ORDERS = """
+            requests:
+              - name: list orders
+                requestDefinition:
+                  url: "${env.baseUrl}/orders"
+            """;
+
     @TempDir
     Path dir;
 
@@ -416,6 +429,78 @@ class LaunchReaderTest {
                         .withEnvironmentDirectory(dir.resolve("typo").toString())))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("typo");
+    }
+
+    // ---------- templates ----------
+
+    @Test
+    void read_usesATemplateBesideTheSuite() throws IOException {
+        // given
+        write("api/templates/list-orders.brat-template.yaml", LIST_ORDERS);
+        var suite = write("api/orders.brat.yaml", CALLS_LIST_ORDERS);
+
+        // when
+        var result = underTest.read(Launch.of(suite.toString()));
+
+        // then
+        assertThat(result.suite().requests()).singleElement().extracting("name").isEqualTo("list orders");
+    }
+
+    @Test
+    void read_usesATemplateInALaunchLocation() throws IOException {
+        // given
+        write("shared/list-orders.brat-template.yaml", LIST_ORDERS);
+        var suite = write("api/orders.brat.yaml", CALLS_LIST_ORDERS);
+
+        // when
+        var result = underTest.read(Launch.of(suite.toString())
+                .withTemplates(List.of(dir.resolve("shared").toString())));
+
+        // then
+        assertThat(result.suite().requests()).singleElement().extracting("name").isEqualTo("list orders");
+    }
+
+    @Test
+    void read_prefersTheTemplateBesideTheSuiteOverALaunchLocations() throws IOException {
+        // given
+        write("api/templates/list-orders.brat-template.yaml", LIST_ORDERS);
+        write("shared/list-orders.brat-template.yaml", LIST_ORDERS.replace("list orders", "from shared"));
+        var suite = write("api/orders.brat.yaml", CALLS_LIST_ORDERS);
+
+        // when
+        var result = underTest.read(Launch.of(suite.toString())
+                .withTemplates(List.of(dir.resolve("shared").toString())));
+
+        // then
+        assertThat(result.suite().requests()).singleElement().extracting("name").isEqualTo("list orders");
+    }
+
+    @Test
+    void read_listsEveryPlaceSearchedForATemplateNotFound() throws IOException {
+        // given
+        var shared = Files.createDirectories(dir.resolve("shared"));
+        var suite = write("api/orders.brat.yaml", CALLS_LIST_ORDERS);
+
+        // then
+        assertThatThrownBy(() -> underTest.read(Launch.of(suite.toString()).withTemplates(List.of(shared.toString()))))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'list-orders'")
+                .hasMessageContaining("file:" + dir.resolve("api") + "/templates/")
+                .hasMessageContaining("file:" + shared + "/")
+                .hasMessageContaining("classpath:brat/templates/");
+    }
+
+    @Test
+    void read_rejectsATemplateLocationThatIsNotThere() throws IOException {
+        // given
+        var suite = write("orders.brat.yaml", SUITE);
+        var missing = dir.resolve("shraed");
+
+        // then
+        assertThatThrownBy(() -> underTest.read(Launch.of(suite.toString()).withTemplates(List.of(missing.toString()))))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining(missing.toString())
+                .hasMessageContaining("does not exist");
     }
 
     // ---------- arguments ----------

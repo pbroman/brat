@@ -250,6 +250,16 @@
         }
       },
       "additionalProperties" : false
+    },
+    "TemplateCall" : {
+      "type" : "object",
+      "properties" : {
+        "template" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "template" ],
+      "additionalProperties" : false
     }
   },
   "type" : "object",
@@ -275,7 +285,15 @@
     "requests" : {
       "type" : "array",
       "items" : {
-        "$ref" : "#/$defs/Request"
+        "if" : {
+          "required" : [ "template" ]
+        },
+        "then" : {
+          "$ref" : "#/$defs/TemplateCall"
+        },
+        "else" : {
+          "$ref" : "#/$defs/Request"
+        }
       }
     },
     "setVars" : {

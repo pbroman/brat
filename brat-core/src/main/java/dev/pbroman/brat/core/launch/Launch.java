@@ -9,13 +9,15 @@ package dev.pbroman.brat.core.launch;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.Require;
 
 /**
- * What a run is launched with: a suite, optionally an environment, and launch parameters.
+ * What a run is launched with: a suite, optionally an environment, launch parameters, and directories of
+ * templates.
  * <p>
  * Everything is held as given — a path relative to the working directory, an absolute one, either
  * behind {@code file:}, or a {@code classpath:} location for the suite — and only resolved when the
@@ -27,7 +29,8 @@ import dev.pbroman.brat.core.util.Require;
  * <pre>{@code
  * var launch = Launch.of("orders-api")              // the one suite in orders-api/
  *         .withEnvironment("dev")                   // orders-api/dev/
- *         .withParams(Map.of("timeout", "20000"));
+ *         .withParams(Map.of("timeout", "20000"))
+ *         .withTemplates(List.of("../shared-templates"));
  * }</pre>
  *
  * @param suite the suite file, or a directory holding exactly one, as given; never {@code null} or
@@ -39,8 +42,16 @@ import dev.pbroman.brat.core.util.Require;
  *        suite runs with an empty {@code env} and environment-variable secrets only
  * @param params the launch parameters, read as {@code ${params.x}} or, prefixed with a namespace, as
  *        overrides; never {@code null}, unmodifiable, holding no {@code null} key or value
+ * @param templates directories of templates, as given, searched in this order after {@code templates/}
+ *        beside the suite and before the classpath ({@link TemplateSearchPath}); never {@code null},
+ *        unmodifiable, holding no {@code null} or blank entry. Empty for a launch naming none
  */
-public record Launch(String suite, String environmentDirectory, String environment, Map<String, String> params) {
+public record Launch(
+        String suite,
+        String environmentDirectory,
+        String environment,
+        Map<String, String> params,
+        List<String> templates) {
 
     /**
      * Validates and copies the arguments.
@@ -49,12 +60,15 @@ public record Launch(String suite, String environmentDirectory, String environme
      * @param environmentDirectory the environment directory, as given, or {@code null}
      * @param environment the environment's name, or {@code null}
      * @param params the launch parameters
+     * @param templates the template directories, as given
      * @throws BratException if {@code suite} is {@code null} or blank; if {@code environmentDirectory}
      *         is blank; if {@code environment} is blank, holds a {@code /} or {@code \}, or is
      *         {@code .} or {@code ..} — a name, not a path, the message pointing at
-     *         {@code environmentDirectory} for a path; if both {@code environmentDirectory} and
-     *         {@code environment} are set, naming both; or if {@code params} is {@code null} or holds a
-     *         {@code null} key or value
+     *         {@code environmentDirectory} for a path; if {@code environment} is {@code templates}, saying
+     *         that the directory of that name beside a suite holds its templates; if both
+     *         {@code environmentDirectory} and {@code environment} are set, naming both; if {@code params}
+     *         is {@code null} or holds a {@code null} key or value; or if {@code templates} is {@code null}
+     *         or holds a {@code null} or blank entry
      */
     public Launch {
         Require.nonBlank(suite, "The suite to launch must not be blank");
@@ -71,6 +85,10 @@ public record Launch(String suite, String environmentDirectory, String environme
                         + "name means the directory of that name beside the suite. Name any other directory as "
                         + "the environment directory instead");
             }
+            if (TemplateSearchPath.TEMPLATES_DIRECTORY.equals(environment)) {
+                throw new BratException("'" + environment + "' cannot be an environment's name: the directory of "
+                        + "that name beside a suite holds its templates. Rename the environment directory");
+            }
         }
         if (environmentDirectory != null && environment != null) {
             throw new BratException("A launch names an environment or an environment directory, not both: '"
@@ -84,10 +102,15 @@ public record Launch(String suite, String environmentDirectory, String environme
             }
         }
         params = Collections.unmodifiableMap(new LinkedHashMap<>(params));
+        Require.nonNull(templates, "The template locations must not be null");
+        for (var location : templates) {
+            Require.nonBlank(location, "A template location must not be blank");
+        }
+        templates = List.copyOf(templates);
     }
 
     /**
-     * A launch of {@code suite}, with no environment and no parameters.
+     * A launch of {@code suite}, with no environment, no parameters and no template directories.
      *
      * @param suite the suite file, or a directory holding exactly one, as given; must not be
      *        {@code null} or blank
@@ -95,7 +118,7 @@ public record Launch(String suite, String environmentDirectory, String environme
      * @throws BratException if {@code suite} is {@code null} or blank
      */
     public static Launch of(String suite) {
-        return new Launch(suite, null, null, Map.of());
+        return new Launch(suite, null, null, Map.of(), List.of());
     }
 
     /**
@@ -108,7 +131,7 @@ public record Launch(String suite, String environmentDirectory, String environme
      */
     public Launch withEnvironmentDirectory(String directory) {
         Require.nonBlank(directory, "The environment directory must not be blank");
-        return new Launch(suite, directory, null, params);
+        return new Launch(suite, directory, null, params, templates);
     }
 
     /**
@@ -123,7 +146,7 @@ public record Launch(String suite, String environmentDirectory, String environme
      */
     public Launch withEnvironment(String name) {
         Require.nonBlank(name, "The environment name must not be blank");
-        return new Launch(suite, null, name, params);
+        return new Launch(suite, null, name, params, templates);
     }
 
     /**
@@ -135,6 +158,18 @@ public record Launch(String suite, String environmentDirectory, String environme
      * @throws BratException if {@code newParams} is {@code null} or holds a {@code null} key or value
      */
     public Launch withParams(Map<String, String> newParams) {
-        return new Launch(suite, environmentDirectory, environment, newParams);
+        return new Launch(suite, environmentDirectory, environment, newParams, templates);
+    }
+
+    /**
+     * A copy of this launch searching {@code locations} for templates, in place of any it named before.
+     *
+     * @param locations the template directories, as given, in the order they are searched; must not be
+     *        {@code null} or hold a {@code null} or blank entry. Copied
+     * @return a new launch, identical but for its template directories
+     * @throws BratException if {@code locations} is {@code null} or holds a {@code null} or blank entry
+     */
+    public Launch withTemplates(List<String> locations) {
+        return new Launch(suite, environmentDirectory, environment, params, locations);
     }
 }

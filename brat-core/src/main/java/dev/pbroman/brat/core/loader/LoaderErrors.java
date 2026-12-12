@@ -25,19 +25,22 @@ final class LoaderErrors {
 
     /**
      * Builds an error naming the document, the problem and where it sat.
+     * <p>
+     * The document named is the one the value sits in: a value from a template names the template, then
+     * where it was used — {@code <template>: <message> at line 9, column 5, used at <suite> line 4, column 5}.
+     * Where nothing is indexed at {@code pointer}, the error names {@code origin} and no position.
      *
-     * @param origin what to call the document, or {@code null} for content with no name
+     * @param origin what to call the document being loaded, or {@code null} for content with no name
      * @param document the converted document, for its position index
      * @param pointer the JSON Pointer of the offending value
      * @param message what is wrong, naming keys but never values
      * @return the exception to throw
      */
     static BratException at(String origin, YamlDocument document, String pointer, String message) {
-        var where = document.positions()
-                .at(pointer)
-                .map(position -> " at " + position)
-                .orElse("");
-        var named = origin == null ? "" : origin + ": ";
+        var position = document.positions().at(pointer);
+        var lead = position.map(found -> found.fileOr(origin)).orElse(origin);
+        var where = position.map(found -> " at " + found.render(origin, lead)).orElse("");
+        var named = lead == null ? "" : lead + ": ";
         return new BratException(named + message + where);
     }
 

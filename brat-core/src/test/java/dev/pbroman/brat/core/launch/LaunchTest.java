@@ -7,7 +7,10 @@
  */
 package dev.pbroman.brat.core.launch;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import dev.pbroman.brat.core.exception.BratException;
@@ -111,9 +114,10 @@ class LaunchTest {
     @Test
     void constructor_throwsForABlankButNotANullDirectory() {
         // then - null means no directory; blank is a mistake
-        assertThat(new Launch("s.brat.yaml", null, null, Map.of()).environmentDirectory())
+        assertThat(new Launch("s.brat.yaml", null, null, Map.of(), List.of()).environmentDirectory())
                 .isNull();
-        assertThatThrownBy(() -> new Launch("s.brat.yaml", " ", null, Map.of())).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> new Launch("s.brat.yaml", " ", null, Map.of(), List.of()))
+                .isInstanceOf(BratException.class);
     }
 
     // ---------- an environment by name ----------
@@ -121,16 +125,17 @@ class LaunchTest {
     @Test
     void constructor_throwsForABlankButNotANullEnvironment() {
         // then - null means no environment; blank is a mistake
-        assertThat(new Launch("s.brat.yaml", null, null, Map.of()).environment())
+        assertThat(new Launch("s.brat.yaml", null, null, Map.of(), List.of()).environment())
                 .isNull();
-        assertThatThrownBy(() -> new Launch("s.brat.yaml", null, " ", Map.of())).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> new Launch("s.brat.yaml", null, " ", Map.of(), List.of()))
+                .isInstanceOf(BratException.class);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"envs/dev", "envs\\dev", ".", ".."})
     void constructor_rejectsAnEnvironmentThatIsAPath(String path) {
         // then - a name means a directory beside the suite; anything else is an environment directory
-        assertThatThrownBy(() -> new Launch("s.brat.yaml", null, path, Map.of()))
+        assertThatThrownBy(() -> new Launch("s.brat.yaml", null, path, Map.of(), List.of()))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining(path)
                 .hasMessageContaining("environment directory");
@@ -139,7 +144,7 @@ class LaunchTest {
     @Test
     void constructor_rejectsAnEnvironmentAndAnEnvironmentDirectoryTogether() {
         // then
-        assertThatThrownBy(() -> new Launch("s.brat.yaml", "envs/dev", "dev", Map.of()))
+        assertThatThrownBy(() -> new Launch("s.brat.yaml", "envs/dev", "dev", Map.of(), List.of()))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("envs/dev")
                 .hasMessageContaining("'dev'");
@@ -190,5 +195,78 @@ class LaunchTest {
 
         // then
         assertThat(result.environment()).isEqualTo("dev");
+    }
+
+    @Test
+    void constructor_rejectsAnEnvironmentNamedTemplates() {
+        // then - the directory of that name beside a suite holds its templates
+        assertThatThrownBy(() -> Launch.of("orders-api").withEnvironment("templates"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'templates'")
+                .hasMessageContaining("holds its templates");
+    }
+
+    // ---------- templates ----------
+
+    @Test
+    void of_launchesWithNoTemplateDirectories() {
+        // when
+        var launch = Launch.of("orders.brat.yaml");
+
+        // then
+        assertThat(launch.templates()).isEmpty();
+    }
+
+    @Test
+    void withTemplates_returnsACopyWithTheDirectoriesReplacedInOrder() {
+        // given
+        var launch = Launch.of("orders-api").withEnvironment("dev").withTemplates(List.of("old"));
+
+        // when
+        var result = launch.withTemplates(List.of("shared", "classpath:company/templates"));
+
+        // then
+        assertThat(result.templates()).containsExactly("shared", "classpath:company/templates");
+        assertThat(result.environment()).isEqualTo("dev");
+        assertThat(launch.templates()).containsExactly("old");
+    }
+
+    @Test
+    void withTemplates_copiesAndHandsOutAnUnmodifiableList() {
+        // given
+        var locations = new ArrayList<>(List.of("shared"));
+
+        // when
+        var launch = Launch.of("orders-api").withTemplates(locations);
+        locations.add("later");
+
+        // then
+        assertThat(launch.templates()).containsExactly("shared");
+        assertThatThrownBy(() -> launch.templates().add("x")).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void withTemplates_throwsForNullOrANullOrBlankEntry() {
+        // given
+        var launch = Launch.of("orders-api");
+
+        // then
+        assertThatThrownBy(() -> launch.withTemplates(null)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> launch.withTemplates(Arrays.asList("shared", null)))
+                .isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> launch.withTemplates(List.of(" "))).isInstanceOf(BratException.class);
+    }
+
+    @Test
+    void withEnvironmentAndWithParams_keepTheTemplates() {
+        // when
+        var result = Launch.of("orders-api")
+                .withTemplates(List.of("shared"))
+                .withEnvironment("dev")
+                .withEnvironmentDirectory("envs/dev")
+                .withParams(Map.of("a", "1"));
+
+        // then
+        assertThat(result.templates()).containsExactly("shared");
     }
 }

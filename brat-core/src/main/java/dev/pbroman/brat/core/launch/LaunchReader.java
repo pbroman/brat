@@ -23,9 +23,11 @@ import dev.pbroman.brat.core.util.ResourceReader;
 
 import static dev.pbroman.brat.core.launch.LaunchUtils.fileName;
 import static dev.pbroman.brat.core.util.Constants.FILE_PREFIX;
+import static dev.pbroman.brat.core.util.Constants.SUITE_EXTENSIONS;
 
 /**
- * Reads a {@link Launch} — the suite and the environment it names — into a {@link PreparedRun}.
+ * Reads a {@link Launch} — the suite, the templates it uses and the environment it names — into a
+ * {@link PreparedRun}.
  * <p>
  * This is where a location given at launch meets the rest of BRAT: both are resolved here, and the
  * suite's resolved location is handed to the environment, so nothing downstream sees a path as it was
@@ -34,7 +36,6 @@ import static dev.pbroman.brat.core.util.Constants.FILE_PREFIX;
 public final class LaunchReader {
 
     private static final String SUITE = "suite";
-    private static final List<String> BRAT_YAML_EXTENSIONS = List.of(".brat.yaml", ".brat.yml");
 
     private final SuiteLoader loader;
     private final EnvironmentReader environmentReader;
@@ -64,6 +65,10 @@ public final class LaunchReader {
      *         in it — a regular file directly inside whose name ends in {@code .brat.yaml} or
      *         {@code .brat.yml}; subdirectories are not searched. The document is read and loaded, with
      *         the suite file's location as its origin, so a load error names it.</li>
+     *     <li><strong>Its templates</strong>, found by the {@link TemplateSearchPath} of the suite file's
+     *         location and the launch's {@code templates}, classpath places looked up with the class loader
+     *         a classpath suite is read with: {@code templates/} beside the suite, then the launch's
+     *         directories in order, then {@code brat/templates/} on the classpath.</li>
      *     <li><strong>The environment.</strong> By <strong>name</strong>, it is the directory of that
      *         name in the suite file's directory. By <strong>directory</strong>, it is that directory.
      *         Either is read by the {@link EnvironmentReader}, which also rejects a directory holding
@@ -82,7 +87,8 @@ public final class LaunchReader {
      *         path or nothing can be read there — naming it; if it is a directory holding no suite file,
      *         naming the directory, or several, naming the directory and every suite file in it,
      *         sorted, and saying to name one; for anything the loader rejects, with the suite file's
-     *         location as the origin; if the launch names an environment by name and the suite is on
+     *         location as the origin; if a template directory the launch names is not a directory, as
+     *         {@link TemplateSearchPath} says; if the launch names an environment by name and the suite is on
      *         the classpath — a classpath directory cannot be listed — or no directory of that name
      *         is beside the suite, naming the name, the suite file's directory and the directories
      *         there holding an environment file, sorted, or saying there are none — a directory that
@@ -95,7 +101,8 @@ public final class LaunchReader {
     public PreparedRun read(Launch launch) {
         Require.nonNull(launch, "The launch to read must not be null");
         var location = suiteLocation(launch.suite());
-        var suite = loader.load(ResourceReader.readFileToString(location), location);
+        var templates = new TemplateSearchPath(location, launch.templates(), ResourceReader.class.getClassLoader());
+        var suite = loader.load(ResourceReader.readFileToString(location), location, templates);
         Environment environment;
         if (launch.environment() != null) {
             environment = environmentReader.read(environmentBeside(location, launch.environment()), launch.params());
@@ -139,10 +146,10 @@ public final class LaunchReader {
      */
     private static String theSuiteIn(Path directory, String given) {
         var files = LaunchUtils.regularFilesIn(directory, given, SUITE);
-        var bratFiles = files.stream().filter(LaunchReader::isBratYaml).toList();
+        var bratFiles = files.stream().filter(LaunchReader::isSuiteFile).toList();
         if (bratFiles.isEmpty()) {
-            throw new BratException(
-                    String.format("No suite in '%s': a suite file's name ends in .brat.yaml or .brat.yml", given));
+            throw new BratException(String.format(
+                    "No suite in '%s': a suite file's name ends in %s", given, String.join(" or ", SUITE_EXTENSIONS)));
         }
         if (bratFiles.size() > 1) {
             var names = bratFiles.stream().map(LaunchUtils::fileName).toList();
@@ -208,13 +215,13 @@ public final class LaunchReader {
     }
 
     /**
-     * Whether {@code file} has a BRAT YAML extension.
+     * Whether {@code file} is named as a suite file.
      *
      * @param file the file
-     * @return whether its name ends in one of the BRAT YAML extensions
+     * @return whether its name ends in one of the suite file endings
      */
-    private static boolean isBratYaml(Path file) {
+    private static boolean isSuiteFile(Path file) {
         var name = fileName(file);
-        return BRAT_YAML_EXTENSIONS.stream().anyMatch(name::endsWith);
+        return SUITE_EXTENSIONS.stream().anyMatch(name::endsWith);
     }
 }

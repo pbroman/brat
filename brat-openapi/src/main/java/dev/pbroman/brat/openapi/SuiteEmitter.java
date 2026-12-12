@@ -41,6 +41,8 @@ import tools.jackson.databind.node.DecimalNode;
 import tools.jackson.databind.node.IntNode;
 import tools.jackson.databind.node.StringNode;
 
+import static dev.pbroman.brat.core.util.Constants.SUITE_EXTENSIONS;
+
 /**
  * Writes the text of a scaffold for an {@link OpenApiDocument}: the suite file, its body files and its
  * environment files, with comments, and the notes on them.
@@ -52,7 +54,6 @@ final class SuiteEmitter {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final String FALLBACK_NAME = "imported";
-    private static final String SUITE_EXTENSION = ".brat.yaml";
     private static final String BODIES = "bodies";
     private static final String ENV_FILE = "/env.yaml";
     private static final String LOCAL = "local";
@@ -159,7 +160,7 @@ final class SuiteEmitter {
 
         Scaffold scaffold() {
             var directory = orFallback(ImportNames.fileName(document.title()));
-            suiteFile = directory + SUITE_EXTENSION;
+            suiteFile = directory + SUITE_EXTENSIONS.getFirst();
             var top = new ArrayList<Operation>();
             var tagged = new LinkedHashMap<String, List<Operation>>();
             for (var operation : document.operations()) {

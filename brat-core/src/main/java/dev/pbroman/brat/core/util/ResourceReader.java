@@ -26,15 +26,18 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  * Resolves, checks and reads resources identified by a location string.
  * <p>
  * A {@code file:} prefix resolves against the filesystem. Everything else — a
- * {@code classpath:} prefix, or a bare path with no prefix at all — resolves against the
- * classloader. Other URL schemes (e.g. {@code http:}) are not supported and are treated as a
- * (failing) classpath lookup.
+ * {@code classpath:} prefix, or a bare path with no prefix at all — resolves against a class loader:
+ * the one a method is given, or, for a method given none, the class loader that loaded this class. Other
+ * URL schemes (e.g. {@code http:}) are not supported and are treated as a (failing) classpath lookup.
  * <p>
  * {@link #resolve(String, String)} turns a bare location into one of those, relative to the document
  * that named it; {@link #exists(String)} answers whether one names readable content, without reading
  * it; {@link #readFileToString(String)} reads it.
  */
 public final class ResourceReader {
+
+    /** The class loader a method given none resolves classpath locations with. */
+    private static final ClassLoader OWN_CLASS_LOADER = ResourceReader.class.getClassLoader();
 
     private ResourceReader() {}
 
@@ -60,7 +63,39 @@ public final class ResourceReader {
      *         a directory rather than content
      */
     public static String readFileToString(String location, Charset charset) {
-        try (InputStream inputStream = openStream(location)) {
+        return readFileToString(location, charset, OWN_CLASS_LOADER);
+    }
+
+    /**
+     * Reads the resource at {@code location} as a {@code String}, decoded as UTF-8, resolving a classpath
+     * location with {@code classLoader}.
+     *
+     * @param location - the resource location, per the class-level doc
+     * @param classLoader - the class loader a {@code classpath:} or bare location is looked up with; unused
+     *        for a {@code file:} one. Must not be {@code null}
+     * @return the resource content
+     * @throws BratException as {@link #readFileToString(String, Charset, ClassLoader)} says
+     */
+    public static String readFileToString(String location, ClassLoader classLoader) {
+        return readFileToString(location, UTF_8, classLoader);
+    }
+
+    /**
+     * Reads the resource at {@code location} as a {@code String}, decoded using {@code charset}, resolving
+     * a classpath location with {@code classLoader}: a resource only {@code classLoader} sees is read, and
+     * one only the class loader of this class sees is not found.
+     *
+     * @param location - the resource location, per the class-level doc
+     * @param charset - the charset to decode the resource's bytes with
+     * @param classLoader - the class loader a {@code classpath:} or bare location is looked up with; unused
+     *        for a {@code file:} one. Must not be {@code null}
+     * @return the resource content
+     * @throws BratException if {@code classLoader} is {@code null}; if the resource can't be found or
+     *         read, including a location that names a directory rather than content
+     */
+    public static String readFileToString(String location, Charset charset, ClassLoader classLoader) {
+        Require.nonNull(classLoader, "The class loader to read '" + location + "' with must not be null");
+        try (InputStream inputStream = openStream(location, classLoader)) {
             return new String(inputStream.readAllBytes(), charset);
         } catch (IOException e) {
             throw new BratException("Unable to read resource: " + location, e);
@@ -119,12 +154,29 @@ public final class ResourceReader {
      * @throws BratException if {@code location} is {@code null} or blank
      */
     public static boolean exists(String location) {
+        return exists(location, OWN_CLASS_LOADER);
+    }
+
+    /**
+     * Whether a resource exists at {@code location}, without reading it, a classpath location looked up
+     * with {@code classLoader}: as {@link #exists(String)} says, but a resource only {@code classLoader}
+     * sees exists, and one only the class loader of this class sees does not.
+     *
+     * @param location the resource location, per the class-level doc; must not be {@code null} or blank
+     * @param classLoader the class loader a {@code classpath:} or bare location is looked up with; unused
+     *        for a {@code file:} one. Must not be {@code null}
+     * @return as {@link #exists(String)} says
+     * @throws BratException if {@code location} is {@code null} or blank, or {@code classLoader} is
+     *         {@code null}
+     */
+    public static boolean exists(String location, ClassLoader classLoader) {
         Require.nonBlank(location, "The location may not be blank");
+        Require.nonNull(classLoader, "The class loader to look '" + location + "' up with must not be null");
         if (location.startsWith(FILE_PREFIX)) {
             return Files.isRegularFile(filePath(location));
         }
         var resourcePath = resourcePath(location);
-        var url = resourceUrl(resourcePath);
+        var url = resourceUrl(resourcePath, classLoader);
         if (url == null) {
             return false;
         }
@@ -140,12 +192,13 @@ public final class ResourceReader {
      * Opens the resource at {@code location} for reading.
      *
      * @param location the resource location, per the class-level doc
+     * @param classLoader the class loader a classpath location is looked up with
      * @return an open stream over the resource's bytes, which the caller closes
      * @throws IOException if no resource exists at {@code location}, or if it names a directory or
      *         anything else that is not a regular file. A missing {@code file:} path is left to
      *         {@link Files#newInputStream}, whose own exception names it
      */
-    private static InputStream openStream(String location) throws IOException {
+    private static InputStream openStream(String location, ClassLoader classLoader) throws IOException {
         if (location.startsWith(FILE_PREFIX)) {
             var path = filePath(location);
             // A directory opens as a stream of zero bytes rather than failing, which would otherwise
@@ -156,7 +209,7 @@ public final class ResourceReader {
             return Files.newInputStream(path);
         }
         var resourcePath = resourcePath(location);
-        var url = resourceUrl(resourcePath);
+        var url = resourceUrl(resourcePath, classLoader);
         if (url == null) {
             throw new IOException("Classpath resource not found: " + resourcePath);
         }
@@ -167,7 +220,7 @@ public final class ResourceReader {
     /**
      * Checks that a classloader-resolved URL names readable content rather than a directory.
      * <p>
-     * {@link #exists(String)} and {@code openStream} both call this on their classpath branch, so
+     * {@link #exists(String, ClassLoader)} and {@code openStream} both call this on their classpath branch, so
      * that a resource cannot be reported present and then read as nothing. Their {@code file:}
      * branches do not call it; each applies {@link Files#isRegularFile} directly, which is the same
      * rule stated in the one other place it is needed. A jar is asked for its own entry rather than
@@ -208,16 +261,17 @@ public final class ResourceReader {
     }
 
     /**
-     * Looks {@code resourcePath} up on the classloader this class resolves classpath resources with.
+     * Looks {@code resourcePath} up with {@code classLoader}.
      * <p>
-     * One place answers which classloader that is, so a lookup and a check of the same location
-     * cannot disagree about what is on the classpath.
+     * One place does the lookup, so that a lookup and a check of the same location with the same class
+     * loader cannot disagree about what is on the classpath.
      *
      * @param resourcePath the classloader-relative path, per {@link #resourcePath(String)}
-     * @return the resource's URL, or {@code null} if the classloader has no resource there
+     * @param classLoader the class loader to look it up with
+     * @return the resource's URL, or {@code null} if the class loader has no resource there
      */
-    private static URL resourceUrl(String resourcePath) {
-        return ResourceReader.class.getClassLoader().getResource(resourcePath);
+    private static URL resourceUrl(String resourcePath, ClassLoader classLoader) {
+        return classLoader.getResource(resourcePath);
     }
 
     /**

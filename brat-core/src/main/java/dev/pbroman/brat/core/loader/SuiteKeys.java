@@ -25,6 +25,18 @@ public final class SuiteKeys {
     /** A suite's protocol-keyed defaults for its requests' definitions, applied and removed before binding. */
     public static final String DEFAULTS = "defaults";
 
+    /** A template call's name of the template it uses, consumed when the call is expanded. */
+    public static final String TEMPLATE = "template";
+
+    /** A template's declared args, or the values a template call passes for them. */
+    public static final String ARGS = "args";
+
+    /** A request's list of assertions, and a template kind spliced into one. */
+    public static final String ASSERTIONS = "assertions";
+
+    /** A list of case variations, and a template kind spliced into one. */
+    public static final String CASES = "cases";
+
     private SuiteKeys() {
         // constants only
     }

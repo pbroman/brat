@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.loader;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -1762,5 +1763,120 @@ class SuiteLoaderTest {
         assertThatThrownBy(() -> underTest.load(yaml))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("followRedirects");
+    }
+
+    // ---------- templates ----------
+
+    private static final String TEMPLATE_ORIGIN = "file:/work/api/templates/temp-user.brat-template.yaml";
+
+    @Test
+    void load_bindsTheRequestsATemplateGives() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(suite.requests()).singleElement().satisfies(request -> {
+            assertThat(request.name()).isEqualTo("create user");
+            assertThat(((HttpRequestDefinition) request.requestDefinition()).getUrl())
+                    .isEqualTo("http://x/users");
+        });
+    }
+
+    @Test
+    void load_givesTheRequestsATemplateGivesTheirSuitesDefaults() {
+        // given
+        var yaml = """
+                name: users
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                requests:
+                  - template: temp-user
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        var definition = (HttpRequestDefinition) suite.requests().getFirst().requestDefinition();
+        assertThat(definition.getHeaders()).containsEntry("Accept", "application/json");
+    }
+
+    @Test
+    void load_namesTheTemplatesFileForAnErrorInAValueItGivesThenWhereItWasUsed() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefnition:
+                      url: http://x/users
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessage(TEMPLATE_ORIGIN + ": Unknown key 'requestDefnition' at line 3, column 5, "
+                        + "used at file:/work/api/users.brat.yaml line 3, column 5");
+    }
+
+    @Test
+    void load_withoutATemplateSourceRejectsATemplateCall() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "users.brat.yaml"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'temp-user'")
+                .hasMessageContaining("without a template source")
+                .hasMessageEndingWith("at line 3, column 5");
+    }
+
+    @Test
+    void load_throwsForANullTemplateSource() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load("name: s\n", "s.brat.yaml", null))
+                .isInstanceOf(BratException.class);
+    }
+
+    /**
+     * A source holding one template, at {@link #TEMPLATE_ORIGIN}.
+     *
+     * @param name its name
+     * @param content its content
+     * @return the source
+     */
+    private static TemplateSource only(String name, String content) {
+        return asked ->
+                asked.equals(name) ? Optional.of(new TemplateDocument(content, TEMPLATE_ORIGIN)) : Optional.empty();
     }
 }

@@ -55,6 +55,7 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
 final class SuiteSchemaGenerator {
 
     private static final String TITLE = "BRAT suite";
+    private static final String TEMPLATE_CALL = "TemplateCall";
     private static final String PROTOCOL = "protocol";
     private static final String FUNC = "func";
     private static final String IS = "is";
@@ -94,6 +95,10 @@ final class SuiteSchemaGenerator {
      *       so no constructor carries it — is an object whose {@code http} key is an
      *       {@code HttpRequestDefinition} and whose other keys, another protocol's defaults, are any
      *       object.</li>
+     *   <li><strong>A template call</strong> — {@code template} and nothing else, the name a string — is
+     *       accepted as an item of {@code requests}, beside a {@code Request}, and defined once as
+     *       {@code TemplateCall}. An item holding {@code template} is checked as a call, any other as a
+     *       request, so an error in either is reported against the one it is.</li>
      *   <li><strong>An HTTP {@code body}</strong> holds exactly one of {@code raw}, {@code file},
      *       {@code form} and {@code json}. {@code json} accepts any value but {@code null}, which the
      *       loader refuses there.</li>
@@ -141,6 +146,17 @@ final class SuiteSchemaGenerator {
         defaults.put("type", "object");
         defaults.putObject("properties").putObject(HTTP).put("$ref", "#/$defs/HttpRequestDefinition");
         defaults.putObject("additionalProperties").put("type", "object");
+        var call = schema.withObject("$defs").putObject(TEMPLATE_CALL);
+        call.put("type", "object");
+        call.putObject("properties").putObject(SuiteKeys.TEMPLATE).put("type", "string");
+        call.putArray("required").add(SuiteKeys.TEMPLATE);
+        call.put("additionalProperties", false);
+        // Chosen by the key, so a mistyped request is reported as a request and never as a call.
+        var items =
+                schema.withObject("properties").withObject(SuiteKeys.REQUESTS).putObject("items");
+        items.putObject("if").putArray("required").add(SuiteKeys.TEMPLATE);
+        items.putObject("then").put("$ref", "#/$defs/" + TEMPLATE_CALL);
+        items.putObject("else").put("$ref", "#/$defs/Request");
         schema.put("title", TITLE);
         return schema;
     }

@@ -7,11 +7,12 @@
  */
 package dev.pbroman.brat.core.util;
 
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
  * The string literals shared across {@code brat-core}: interpolation namespaces, condition func
- * names, auth types and request defaults.
+ * names, auth types, request defaults and the endings of the files BRAT reads.
  */
 public final class Constants {
 
@@ -35,6 +36,28 @@ public final class Constants {
     public static final String TOKEN_PREFIX = "${";
     public static final String CLASSPATH_PREFIX = "classpath:";
     public static final String FILE_PREFIX = "file:";
+
+    /**
+     * The endings of a YAML file's name, the preferred one first: {@code .yaml}, then {@code .yml}. Where
+     * both may be probed, they are probed in this order.
+     */
+    public static final List<String> YAML_EXTENSIONS = List.of(".yaml", ".yml");
+
+    /**
+     * The endings of a suite file's name: {@code .brat} before each of the {@link #YAML_EXTENSIONS}, in
+     * their order — {@code .brat.yaml}, then {@code .brat.yml}.
+     */
+    public static final List<String> SUITE_EXTENSIONS =
+            YAML_EXTENSIONS.stream().map(".brat"::concat).toList();
+
+    /**
+     * The endings of a template file's name after the template's own: {@code .brat-template} before each
+     * of the {@link #YAML_EXTENSIONS}, in their order — {@code temp-user} is
+     * {@code temp-user.brat-template.yaml}, then {@code temp-user.brat-template.yml}.
+     */
+    public static final List<String> TEMPLATE_EXTENSIONS =
+            YAML_EXTENSIONS.stream().map(".brat-template"::concat).toList();
+
     public static final String TOKEN_SUFFIX = "}";
 
     /** The HTTP header that carries a request's credentials. */
