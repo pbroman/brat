@@ -137,6 +137,22 @@ class SuiteSchemaTest {
         assertThat(schemaKeys(definition)).isEqualTo(boundKeys(type));
     }
 
+    @ParameterizedTest
+    @ValueSource(classes = {Request.class, Assertion.class})
+    void committedSchema_callKeysAreTheKeysJacksonBindsOnWhatItStandsInForPlusTemplateAndArgs(Class<?> type)
+            throws IOException {
+        // given
+        var expected = boundKeys(type);
+        expected.add(SuiteKeys.TEMPLATE);
+        expected.add(SuiteKeys.ARGS);
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path(type.getSimpleName() + "TemplateCall");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
+    }
+
     @Test
     void committedSchema_httpDefinitionKeysAreTheKeysJacksonBindsPlusProtocol() throws IOException {
         // given — the loader consumes protocol before binding, so Jackson never sees it

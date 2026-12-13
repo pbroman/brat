@@ -432,9 +432,71 @@ class SuiteSchemaGeneratorTest {
     }
 
     @Test
-    void generate_rejectsAKeyBesideTemplateAndArgsInACall() {
+    void generate_acceptsARequestsKeysBesideTemplateInACall() {
         // when
-        var errors = validate("requests:\n  - template: temp-user\n    name: renamed\n");
+        var errors = validate("""
+                requests:
+                  - template: temp-user
+                    name: renamed
+                    phase: setup
+                    requestDefinition:
+                      method: PUT
+                """);
+
+        // then
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void generate_rejectsAKeyBesideTemplateThatARequestDoesNotHave() {
+        // when
+        var errors = validate("requests:\n  - template: temp-user\n    nmae: renamed\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_describesACallSiteKeyOfARequestAsARequestsKey() {
+        // when - a phase that is none
+        var errors = validate("requests:\n  - template: temp-user\n    phase: sometime\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_acceptsATemplateCallAmongAssertionsWithAnAssertionsKeys() {
+        // when
+        var errors = validate("""
+                requests:
+                  - name: read
+                    responseActions:
+                      assertions:
+                        - template: problem-json
+                          args:
+                            status: 404
+                          severity: WARN
+                        - a: "${response.statusCode}"
+                          func: isEqualTo
+                          b: 200
+                """);
+
+        // then
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void generate_rejectsAKeyBesideTemplateThatAnAssertionDoesNotHave() {
+        // when
+        var errors = validate("""
+                requests:
+                  - name: read
+                    responseActions:
+                      assertions:
+                        - template: problem-json
+                          name: renamed
+                """);
 
         // then
         assertThat(errors).isNotEmpty();

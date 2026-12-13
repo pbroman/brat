@@ -47,15 +47,17 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
  * wrapper over it. The templates a suite uses are content too, found through the {@link TemplateSource}
  * the caller passes.
  * <p>
- * Seven steps, and the first two are {@link YamlComposer}'s — Jackson cannot resolve
- * anchors and does not complain about them, so snakeyaml resolves them before Jackson sees anything:
+ * Seven steps. The first five are the expansion stage, {@link SuiteExpander}, which yields the tree
+ * binding sees; the first two of those are {@link YamlComposer}'s — Jackson cannot resolve anchors and does
+ * not complain about them, so snakeyaml resolves them before Jackson sees anything:
  * <ol>
  *   <li><strong>compose</strong> the text with snakeyaml, keeping the source marks;</li>
  *   <li><strong>convert</strong> that node tree into plain maps and lists, indexing where each value
  *       sat and rejecting a key written twice — both of which are only possible here;</li>
- *   <li><strong>expand templates</strong>, splicing each template a request list calls in where it is
- *       called, the index placing each of its values in the template's file, after substituting the args the call
- *       gives for the template's placeholders;</li>
+ *   <li><strong>expand templates</strong>, splicing each template a {@code requests} or {@code assertions}
+ *       list calls in where it is called, after substituting the args the call gives for the template's
+ *       placeholders, expanding the calls inside it, and merging the call's other keys over it; the index
+ *       places each of its values in the template's file;</li>
  *   <li><strong>apply {@code defaults:}</strong>, merging each block into the request definitions it
  *       covers and removing it, the index placing each inherited value where it was written;</li>
  *   <li><strong>reject an unconsumed {@code !remove}</strong> — one no merge found a key for — and an
@@ -150,32 +152,20 @@ public final class SuiteLoader {
      *         such value was written. For {@code defaults:} itself: a value that is not a mapping, a
      *         key that is not a protocol this loader knows (the message lists those it does), or a value
      *         under a protocol that is not a mapping. For {@code !remove}: one written with a value, and
-     *         one that no merge found a key to delete for — written under a request's own
-     *         {@code requestDefinition} with no such key inherited, or anywhere no merge reaches. For a
-     *         template call ({@code - template: <name>} in a {@code requests} list), each case
-     *         {@link TemplateExpander#expand} rejects: the call, its {@code args}, the template document,
-     *         its {@code args} declaration and its placeholders; and anything the template source throws.
+     *         one that no merge found a key to delete for — written at a template call's site or
+     *         under a request's own {@code requestDefinition} with no such key inherited, or anywhere no merge
+     *         reaches. For a template call ({@code - template: <name>} in a {@code requests} or
+     *         {@code assertions} list), each case {@link TemplateExpander#expand} rejects: the call, its
+     *         {@code args} and its other keys, the template document, its {@code args} declaration and its
+     *         placeholders, a template that uses itself, and a document expanding into too many items; and
+     *         anything the template source throws.
      *         An error about a value written in a template names the template's file, then where it was
      *         used. An unquoted placeholder ({@code b: {{status}}}) left in the suite, outside any template,
      *         saying the file is not a template. Also if {@code templates} is {@code null}
      */
     public TestSuite load(String yaml, String origin, TemplateSource templates) {
         Require.nonNull(templates, "The template source must not be null");
-        var composed = YamlComposer.compose(yaml, YamlLimits.SUITE);
-        if (!(composed.root() instanceof Map)) {
-            throw LoaderErrors.at(origin, composed, "", "A suite document must be a mapping");
-        }
-        var expanded = TemplateExpander.expand(composed, templates, origin);
-        var document = SuiteDefaults.apply(expanded, protocols, origin);
-        var unconsumed = MergePatchUtils.firstRemove(document.root());
-        if (unconsumed.isPresent()) {
-            throw LoaderErrors.nothingToRemove(origin, document, unconsumed.get());
-        }
-        var unquoted = YamlTreeUtils.first(document.root(), UnquotedPlaceholder.class::isInstance);
-        if (unquoted.isPresent()) {
-            var match = unquoted.get();
-            throw LoaderErrors.notATemplate(origin, document, match.pointer(), String.valueOf(match.value()));
-        }
+        var document = SuiteExpander.expand(yaml, origin, templates, protocols);
         var suite = bind(document, origin);
         SuiteChecks.check(suite, document, origin, authTypes);
         return suite;

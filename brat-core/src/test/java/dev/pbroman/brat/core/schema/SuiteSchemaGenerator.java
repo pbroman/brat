@@ -55,9 +55,10 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
 final class SuiteSchemaGenerator {
 
     private static final String TITLE = "BRAT suite";
-    private static final String TEMPLATE_CALL = "TemplateCall";
+    private static final String REQUEST_CALL = "RequestTemplateCall";
+    private static final String ASSERTION_CALL = "AssertionTemplateCall";
     private static final String PROTOCOL = "protocol";
-    private static final String FUNC = "func";
+    private static final String FUNC = SuiteKeys.FUNC;
     private static final String IS = "is";
     private static final String NOT = "not";
     private static final String ALREADY_NEGATIVE = "doesNot";
@@ -95,11 +96,14 @@ final class SuiteSchemaGenerator {
      *       so no constructor carries it — is an object whose {@code http} key is an
      *       {@code HttpRequestDefinition} and whose other keys, another protocol's defaults, are any
      *       object.</li>
-     *   <li><strong>A template call</strong> — {@code template}, the name a string, and optionally
-     *       {@code args}, a mapping of any values, and nothing else — is
-     *       accepted as an item of {@code requests}, beside a {@code Request}, and defined once as
-     *       {@code TemplateCall}. An item holding {@code template} is checked as a call, any other as a
-     *       request, so an error in either is reported against the one it is.</li>
+     *   <li><strong>A template call</strong> — {@code template}, the name a string; optionally
+     *       {@code args}, a mapping of any values; and, as call-site keys, any key of what it stands in for,
+     *       each described as there — is accepted as an item of {@code requests}, beside a {@code Request},
+     *       defined once as {@code RequestTemplateCall} with a {@code Request}'s keys; and as an item of a
+     *       request's {@code assertions}, beside an {@code Assertion}, defined once as
+     *       {@code AssertionTemplateCall} with an {@code Assertion}'s keys. An item holding {@code template}
+     *       is checked as a call, any other as a request or an assertion, so an error in either is reported
+     *       against the one it is.</li>
      *   <li><strong>An HTTP {@code body}</strong> holds exactly one of {@code raw}, {@code file},
      *       {@code form} and {@code json}. {@code json} accepts any value but {@code null}, which the
      *       loader refuses there.</li>
@@ -147,21 +151,52 @@ final class SuiteSchemaGenerator {
         defaults.put("type", "object");
         defaults.putObject("properties").putObject(HTTP).put("$ref", "#/$defs/HttpRequestDefinition");
         defaults.putObject("additionalProperties").put("type", "object");
-        var call = schema.withObject("$defs").putObject(TEMPLATE_CALL);
-        call.put("type", "object");
-        var callKeys = call.putObject("properties");
-        callKeys.putObject(SuiteKeys.TEMPLATE).put("type", "string");
-        callKeys.putObject(SuiteKeys.ARGS).put("type", "object");
-        call.putArray("required").add(SuiteKeys.TEMPLATE);
-        call.put("additionalProperties", false);
-        // Chosen by the key, so a mistyped request is reported as a request and never as a call.
-        var items =
-                schema.withObject("properties").withObject(SuiteKeys.REQUESTS).putObject("items");
-        items.putObject("if").putArray("required").add(SuiteKeys.TEMPLATE);
-        items.putObject("then").put("$ref", "#/$defs/" + TEMPLATE_CALL);
-        items.putObject("else").put("$ref", "#/$defs/Request");
+        var definitions = schema.withObject("$defs");
+        addCall(definitions, REQUEST_CALL, "Request");
+        addCall(definitions, ASSERTION_CALL, "Assertion");
+        callOrItem(schema.withObject("properties").withObject(SuiteKeys.REQUESTS), REQUEST_CALL, "Request");
+        callOrItem(
+                definitions
+                        .withObject("ResponseActions")
+                        .withObject("properties")
+                        .withObject(SuiteKeys.ASSERTIONS),
+                ASSERTION_CALL,
+                "Assertion");
         schema.put("title", TITLE);
         return schema;
+    }
+
+    /**
+     * Defines a template call standing in for an {@code item}: its keys, {@code template} and {@code args}.
+     *
+     * @param definitions the schema's {@code $defs}
+     * @param name the call's definition name
+     * @param item the definition name of what it stands in for, already defined
+     */
+    private static void addCall(ObjectNode definitions, String name, String item) {
+        var call = definitions.putObject(name);
+        call.put("type", "object");
+        var keys = call.putObject("properties");
+        keys.setAll(definitions.withObject(item).withObject("properties").deepCopy());
+        keys.putObject(SuiteKeys.TEMPLATE).put("type", "string");
+        keys.putObject(SuiteKeys.ARGS).put("type", "object");
+        call.putArray("required").add(SuiteKeys.TEMPLATE);
+        call.put("additionalProperties", false);
+    }
+
+    /**
+     * Makes {@code list}'s items either a call or an {@code item}, chosen by the key {@code template}, so a
+     * mistyped item is reported as an item and never as a call.
+     *
+     * @param list the list's schema
+     * @param call the call's definition name
+     * @param item the item's definition name
+     */
+    private static void callOrItem(ObjectNode list, String call, String item) {
+        var items = list.putObject("items");
+        items.putObject("if").putArray("required").add(SuiteKeys.TEMPLATE);
+        items.putObject("then").put("$ref", "#/$defs/" + call);
+        items.putObject("else").put("$ref", "#/$defs/" + item);
     }
 
     /** The type whose properties a field is collected for, which for an inherited field is the subclass. */

@@ -14,6 +14,7 @@ import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import dev.pbroman.brat.core.api.data.RequestDefinition;
+import dev.pbroman.brat.core.data.AssertionSeverity;
 import dev.pbroman.brat.core.data.ConfigData;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Phase;
@@ -1982,6 +1983,167 @@ class SuiteLoaderTest {
                 .hasMessageContaining("'temp-user'")
                 .hasMessageContaining("without a template source")
                 .hasMessageEndingWith("at line 3, column 5");
+    }
+
+    @Test
+    void load_bindsACallSiteKeyOverTheTemplatesRequest() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    name: create bob
+                    requestDefinition:
+                      method: PUT
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                      method: POST
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(suite.requests()).singleElement().satisfies(request -> {
+            assertThat(request.name()).isEqualTo("create bob");
+            var definition = (HttpRequestDefinition) request.requestDefinition();
+            assertThat(definition.getUrl()).isEqualTo("http://x/users");
+            assertThat(definition.getMethod()).isEqualTo("PUT");
+        });
+    }
+
+    @Test
+    void load_letsACallSiteRemoveADefaultTheTemplatesRequestWouldInherit() {
+        // given - the template has no X-Tenant, so the marker waits for the defaults
+        var yaml = """
+                name: users
+                defaults:
+                  http:
+                    headers:
+                      X-Tenant: acme
+                      Accept: application/json
+                requests:
+                  - template: temp-user
+                    requestDefinition:
+                      headers:
+                        X-Tenant: !remove
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(definitionOf(suite, 0).getHeaders()).isEqualTo(Map.of("Accept", "application/json"));
+    }
+
+    @Test
+    void load_rejectsACallSiteRemoveThatNothingConsumesSayingWhatItDeletes() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    requestDefinition:
+                      headers:
+                        X-Tenant: !remove
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessage("file:/work/api/users.brat.yaml: '!remove' found nothing to remove. It deletes a key"
+                        + " that would otherwise be inherited from a template or from defaults at line 6, column 9");
+    }
+
+    @Test
+    void load_bindsTheAssertionsAnAssertionsTemplateGivesOverriddenAtTheCallSite() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: read
+                    requestDefinition:
+                      url: http://x/users/1
+                    responseActions:
+                      assertions:
+                        - template: problem-json
+                          severity: WARN
+                """;
+        var template = """
+                assertions:
+                  - a: "${response.statusCode}"
+                    func: isEqualTo
+                    b: 404
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("problem-json", template));
+
+        // then
+        assertThat(suite.requests().getFirst().responseActions().getAssertions())
+                .singleElement()
+                .satisfies(assertion -> {
+                    assertThat(assertion.getFunc()).isEqualTo("isEqualTo");
+                    assertThat(assertion.getSeverity()).isEqualTo(AssertionSeverity.WARN);
+                });
+    }
+
+    @Test
+    void load_bindsTheRequestsOfNestedTemplates() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: outer
+                    args:
+                      user: bob
+                """;
+        var outer = """
+                args:
+                  user:
+                requests:
+                  - template: inner
+                    args:
+                      who: "{{user}}"
+                """;
+        var inner = """
+                args:
+                  who:
+                requests:
+                  - name: "create {{who}}"
+                    requestDefinition:
+                      url: "http://x/users/{{who}}"
+                """;
+        TemplateSource source = name -> Optional.ofNullable(
+                        Map.of("outer", outer, "inner", inner).get(name))
+                .map(content ->
+                        new TemplateDocument(content, "file:/work/api/templates/" + name + ".brat-template.yaml"));
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", source);
+
+        // then
+        assertThat(suite.requests()).singleElement().satisfies(request -> {
+            assertThat(request.name()).isEqualTo("create bob");
+            assertThat(((HttpRequestDefinition) request.requestDefinition()).getUrl())
+                    .isEqualTo("http://x/users/bob");
+        });
     }
 
     @Test

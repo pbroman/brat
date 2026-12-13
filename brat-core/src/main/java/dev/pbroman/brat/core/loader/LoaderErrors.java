@@ -87,7 +87,7 @@ final class LoaderErrors {
                 origin,
                 document,
                 pointer,
-                "'" + RemoveMarker.TAG + "' found nothing to remove. It deletes a key the request would otherwise"
-                        + " inherit from defaults");
+                "'" + RemoveMarker.TAG + "' found nothing to remove. It deletes a key that would otherwise be"
+                        + " inherited from a template or from defaults");
     }
 }

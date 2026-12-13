@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
@@ -185,15 +186,17 @@ class TemplateExpanderTest {
     }
 
     @Test
-    void expand_leavesATemplateKeyOutsideARequestsListForBinding() {
-        // given - binding rejects it as an unknown key
+    void expand_leavesATemplateKeyOutsideTheListsItIsSplicedIntoForBinding() {
+        // given - binding rejects each as an unknown key
         var document = YamlComposer.compose("""
                 name: users
                 requests:
                   - name: create user
+                    requestDefinition:
+                      template: problem-json
                     responseActions:
-                      assertions:
-                        - template: problem-json
+                      setVars:
+                        template: problem-json
                 """, YamlLimits.SUITE);
 
         // when
@@ -349,25 +352,6 @@ class TemplateExpanderTest {
     }
 
     @Test
-    void expand_rejectsAKeyBesideTemplateNamingItAtTheKey() {
-        // given
-        var document = YamlComposer.compose("""
-                name: users
-                requests:
-                  - template: temp-user
-                    name: renamed
-                """, YamlLimits.SUITE);
-
-        // then
-        assertThatThrownBy(
-                        () -> TemplateExpander.expand(document, source(Map.of("temp-user", TEMP_USER)), SUITE_ORIGIN))
-                .isInstanceOf(BratException.class)
-                .hasMessageContaining("'name'")
-                .hasMessageContaining("'template'")
-                .hasMessageEndingWith("at line 4, column 5");
-    }
-
-    @Test
     void expand_rejectsATemplateNotFoundListingWhereItWasLookedFor() {
         // given
         var document = YamlComposer.compose(CALLS_TEMP_USER, YamlLimits.SUITE);
@@ -495,12 +479,6 @@ class TemplateExpanderTest {
     void expand_rejectsATemplateWhoseRequestsAreNotAList() {
         // then
         assertTemplateRejected("requests:\n  name: create user\n", "'requests'", "list");
-    }
-
-    @Test
-    void expand_rejectsATemplateCallInsideATemplate() {
-        // then
-        assertTemplateRejected("requests:\n  - template: other\n", "'template'");
     }
 
     // ---------- args and substitution ----------
@@ -1242,6 +1220,881 @@ class TemplateExpanderTest {
                 "'{{b}}Id'");
     }
 
+    // ---------- call-site keys ----------
+
+    private static final String ONE = """
+            requests:
+              - name: create user
+                requestDefinition:
+                  url: http://x/users
+                  method: POST
+                  headers:
+                    Accept: application/json
+                    X-Trace: "1"
+                responseActions:
+                  setVars:
+                    id: "${response.json.$.id}"
+                  assertions:
+                    - a: "${response.statusCode}"
+                      func: isEqualTo
+                      b: 201
+                    - a: "${response.json.$.id}"
+                      func: isNotBlank
+            """;
+
+    @Test
+    void expand_mergesCallSiteKeysOverTheOneRequestKeyByKey() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: one
+                    name: create bob
+                    requestDefinition:
+                      url: http://x/admins
+                """, Map.of("one", ONE));
+
+        // then - the name and the url replaced, the method and headers kept
+        var request = firstRequest(result);
+        assertThat(request).containsEntry("name", "create bob");
+        assertThat(mapOf(request.get("requestDefinition")))
+                .containsEntry("url", "http://x/admins")
+                .containsEntry("method", "POST")
+                .containsKey("headers");
+    }
+
+    @Test
+    void expand_replacesAListAtTheCallSiteWholeAndMergesTheMapAroundIt() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: one
+                    responseActions:
+                      assertions:
+                        - a: "${response.statusCode}"
+                          func: isEqualTo
+                          b: 200
+                """, Map.of("one", ONE));
+
+        // then
+        var actions = (Map<?, ?>) firstRequest(result).get("responseActions");
+        assertThat((List<?>) actions.get("assertions"))
+                .singleElement()
+                .satisfies(assertion -> assertThat(mapOf(assertion)).containsEntry("b", new BigDecimal("200")));
+        assertThat(actions.get("setVars")).isEqualTo(Map.of("id", "${response.json.$.id}"));
+    }
+
+    @Test
+    void expand_replacesAuthWholeWhenTheCallSiteNamesItsType() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: authed
+                    auth:
+                      type: bearer
+                      args:
+                        token: t
+                """, Map.of("authed", AUTHED));
+
+        // then - nothing of basic's args leaks into bearer
+        assertThat(firstRequest(result).get("auth")).isEqualTo(Map.of("type", "bearer", "args", Map.of("token", "t")));
+    }
+
+    @Test
+    void expand_mergesAuthByKeyWhenTheCallSiteNamesNoType() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: authed
+                    auth:
+                      args:
+                        username: bob
+                """, Map.of("authed", AUTHED));
+
+        // then
+        assertThat(firstRequest(result).get("auth"))
+                .isEqualTo(Map.of("type", "basic", "args", Map.of("username", "bob", "password", "s3cret")));
+    }
+
+    private static final String AUTHED = """
+            requests:
+              - name: read user
+                auth:
+                  type: basic
+                  args:
+                    username: alice
+                    password: s3cret
+                skipCondition:
+                  a: "${env.stage}"
+                  func: isEqualTo
+                  b: prod
+                flowControl:
+                  repeatUntil:
+                    condition:
+                      a: "${response.statusCode}"
+                      func: isEqualTo
+                      b: 200
+                    maxAttempts: 5
+            """;
+
+    @Test
+    void expand_replacesASkipConditionAndAPollConditionWholeWhenTheCallSiteNamesTheirFunc() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: authed
+                    skipCondition:
+                      a: "${env.skipReads}"
+                      func: isTrue
+                    flowControl:
+                      repeatUntil:
+                        condition:
+                          a: "${response.json.$.state}"
+                          func: isNotBlank
+                """, Map.of("authed", AUTHED));
+
+        // then - no b left behind from the template's conditions; the poll's other keys kept
+        var request = firstRequest(result);
+        assertThat(request.get("skipCondition")).isEqualTo(Map.of("a", "${env.skipReads}", "func", "isTrue"));
+        var repeatUntil = (Map<?, ?>) ((Map<?, ?>) request.get("flowControl")).get("repeatUntil");
+        assertThat(repeatUntil.get("condition"))
+                .isEqualTo(Map.of("a", "${response.json.$.state}", "func", "isNotBlank"));
+        assertThat(repeatUntil.get("maxAttempts")).isEqualTo(new BigDecimal("5"));
+    }
+
+    @Test
+    void expand_mergesASkipConditionByKeyWhenTheCallSiteNamesNoFunc() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: authed
+                    skipCondition:
+                      b: test
+                """, Map.of("authed", AUTHED));
+
+        // then
+        assertThat(firstRequest(result).get("skipCondition"))
+                .isEqualTo(Map.of("a", "${env.stage}", "func", "isEqualTo", "b", "test"));
+    }
+
+    @Test
+    void expand_mergesAKeyNamedTypeOrFuncAnywhereElseByKey() {
+        // given
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                      body:
+                        json:
+                          type: user
+                          func: reader
+                          name: alice
+                """;
+
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: typed
+                    requestDefinition:
+                      body:
+                        json:
+                          type: admin
+                """, Map.of("typed", template));
+
+        // then - a body field is data, whatever it is called
+        var body = (Map<?, ?>) ((Map<?, ?>) firstRequest(result).get("requestDefinition")).get("body");
+        assertThat(body.get("json")).isEqualTo(Map.of("type", "admin", "func", "reader", "name", "alice"));
+    }
+
+    @Test
+    void expand_deletesAKeyTheCallSiteRemoves() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: one
+                    requestDefinition:
+                      headers:
+                        X-Trace: !remove
+                """, Map.of("one", ONE));
+
+        // then
+        var definition = (Map<?, ?>) firstRequest(result).get("requestDefinition");
+        assertThat(definition.get("headers")).isEqualTo(Map.of("Accept", "application/json"));
+    }
+
+    @Test
+    void expand_keepsACallSiteRemoveThatFindsNothingForALaterMerge() {
+        // when - defaults may still hold X-Tenant
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: one
+                    requestDefinition:
+                      headers:
+                        X-Tenant: !remove
+                """, Map.of("one", ONE));
+
+        // then
+        var definition = (Map<?, ?>) firstRequest(result).get("requestDefinition");
+        assertThat(mapOf(definition.get("headers"))).containsEntry("X-Tenant", RemoveMarker.INSTANCE);
+    }
+
+    @Test
+    void expand_sendsAPlaceholderInACallSiteKeyAsWrittenAndWarns() {
+        // given
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - template: greet
+                    args:
+                      who: bob
+                    name: "hello {{who}}"
+                """, YamlLimits.SUITE);
+        var warnings = new ArrayList<String>();
+
+        // when
+        var result = TemplateExpander.expand(document, source(Map.of("greet", GREET)), SUITE_ORIGIN, warnings::add);
+
+        // then
+        assertThat(firstRequest(result)).containsEntry("name", "hello {{who}}");
+        assertThat(warnings)
+                .anySatisfy(warning -> assertThat(warning)
+                        .contains("'{{who}}' is sent as written")
+                        .endsWith("at line 6, column 5"));
+    }
+
+    @Test
+    void expand_placesCallSiteValuesWhereTheCallWroteThemAndTheMergedItemAtTheCall() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: one
+                    name: create bob
+                    requestDefinition:
+                      method: PUT
+                """, Map.of("one", ONE));
+
+        // then
+        var call = new SourcePosition(3, 5);
+        var one = "file:/work/api/templates/one.brat-template.yaml";
+        assertThat(result.positions().at("/requests/0")).hasValue(call);
+        assertThat(result.positions().at("/requests/0/name")).hasValue(new SourcePosition(4, 5));
+        assertThat(result.positions().at("/requests/0/requestDefinition")).hasValue(new SourcePosition(5, 5));
+        assertThat(result.positions().at("/requests/0/requestDefinition/method"))
+                .hasValue(new SourcePosition(6, 7));
+        assertThat(result.positions().at("/requests/0/requestDefinition/url"))
+                .hasValue(new SourcePosition(4, 7).inFile(one).via(TemplateExpander.USED, call));
+    }
+
+    @Test
+    void expand_rejectsCallSiteKeysOnATemplateOfSeveralRequestsNamingTheKeyTheTemplateAndTheCount() {
+        // then
+        assertCallRejected("name: renamed", TEMP_USER, "at line 4, column 5", "'name'", "'temp-user'", "2");
+    }
+
+    @Test
+    void expand_rejectsCallSiteKeysOnATemplateOfNoItem() {
+        // then
+        assertCallRejected("name: renamed", "requests: []\n", "at line 4, column 5", "'name'", "'temp-user'", "0");
+    }
+
+    @Test
+    void expand_rejectsCallSiteKeysOnAnAssertionsTemplateOfSeveralAssertions() {
+        // given
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - name: read
+                    responseActions:
+                      assertions:
+                        - template: problem-json
+                          severity: WARN
+                """, YamlLimits.SUITE);
+
+        // then
+        assertThatThrownBy(() ->
+                        TemplateExpander.expand(document, source(Map.of("problem-json", PROBLEM_JSON)), SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SUITE_ORIGIN + ": ")
+                .hasMessageContainingAll("'severity'", "one assertion", "'problem-json'", "2")
+                .hasMessageEndingWith("at line 7, column 11");
+    }
+
+    @Test
+    void expand_countsTheItemsForCallSiteKeysAfterNesting() {
+        // given - one item in outer's own list, two once its call is expanded
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - template: outer
+                    name: renamed
+                """, YamlLimits.SUITE);
+        var source = source(Map.of("outer", "requests:\n  - template: temp-user\n", "temp-user", TEMP_USER));
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, source, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SUITE_ORIGIN + ": ")
+                .hasMessageContainingAll("'name'", "'outer'", "2")
+                .hasMessageEndingWith("at line 4, column 5");
+    }
+
+    // ---------- the assertions kind ----------
+
+    private static final String PROBLEM_JSON = """
+            assertions:
+              - a: "${response.statusCode}"
+                func: isEqualTo
+                b: 404
+              - a: "${response.json.$.error}"
+                func: isNotBlank
+            """;
+
+    private static final String CHECKS_AROUND_A_CALL = """
+            name: users
+            requests:
+              - name: read
+                responseActions:
+                  assertions:
+                    - func: isNotBlank
+                      a: before
+                    - template: problem-json
+                    - func: isNotBlank
+                      a: after
+            """;
+
+    @Test
+    void expand_splicesAnAssertionsTemplateIntoARequestsAssertionsInOrder() {
+        // when
+        var result = expandWith(CHECKS_AROUND_A_CALL, Map.of("problem-json", PROBLEM_JSON));
+
+        // then
+        assertThat(operandsOf(assertionsOf(firstRequest(result))))
+                .containsExactly("before", "${response.statusCode}", "${response.json.$.error}", "after");
+    }
+
+    @Test
+    void expand_splicesAnAssertionsTemplateIntoASubSuitesRequestBesideARequestsCall() {
+        // when
+        var result = expandWith("""
+                name: users
+                subSuites:
+                  - name: inner
+                    requests:
+                      - template: temp-user
+                      - name: read
+                        responseActions:
+                          assertions:
+                            - template: problem-json
+                """, Map.of("temp-user", TEMP_USER, "problem-json", PROBLEM_JSON));
+
+        // then
+        var requests = (List<?>) ((Map<?, ?>) ((List<?>) ((Map<?, ?>) result.root()).get("subSuites")).getFirst())
+                .get("requests");
+        assertThat(requests).hasSize(3);
+        assertThat((List<?>) assertionsOf(requests.get(2))).hasSize(2);
+    }
+
+    @Test
+    void expand_splicesAnAssertionsTemplateIntoARequestATemplateGives() {
+        // given
+        var checkedRead = """
+                requests:
+                  - name: read
+                    responseActions:
+                      assertions:
+                        - template: problem-json
+                """;
+
+        // when
+        var result = expandWith(
+                "name: users\nrequests:\n  - template: checked-read\n",
+                Map.of("checked-read", checkedRead, "problem-json", PROBLEM_JSON));
+
+        // then
+        assertThat((List<?>) assertionsOf(firstRequest(result))).hasSize(2);
+    }
+
+    private static final String ONE_CHECK = """
+            assertions:
+              - a: "${response.statusCode}"
+                func: isEqualTo
+                b: 200
+            """;
+
+    @Test
+    void expand_mergesCallSiteKeysOverTheOneAssertion() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - name: read
+                    responseActions:
+                      assertions:
+                        - template: one-check
+                          b: 204
+                          severity: WARN
+                """, Map.of("one-check", ONE_CHECK));
+
+        // then
+        assertThat((List<?>) assertionsOf(firstRequest(result)))
+                .singleElement()
+                .isEqualTo(Map.of(
+                        "a",
+                        "${response.statusCode}",
+                        "func",
+                        "isEqualTo",
+                        "b",
+                        new BigDecimal("204"),
+                        "severity",
+                        "WARN"));
+    }
+
+    @Test
+    void expand_replacesTheAssertionWholeWhenTheCallSiteNamesItsFunc() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - name: read
+                    responseActions:
+                      assertions:
+                        - template: one-check
+                          a: "${response.body}"
+                          func: isBlank
+                """, Map.of("one-check", ONE_CHECK));
+
+        // then
+        assertThat((List<?>) assertionsOf(firstRequest(result)))
+                .singleElement()
+                .isEqualTo(Map.of("a", "${response.body}", "func", "isBlank"));
+    }
+
+    @Test
+    void expand_rejectsARequestsTemplateInAnAssertionsListNamingItAndTheList() {
+        // given
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - name: read
+                    responseActions:
+                      assertions:
+                        - template: temp-user
+                """, YamlLimits.SUITE);
+
+        // then
+        assertThatThrownBy(
+                        () -> TemplateExpander.expand(document, source(Map.of("temp-user", TEMP_USER)), SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SUITE_ORIGIN + ": ")
+                .hasMessageContaining("'temp-user' holds requests, used in an assertions list")
+                .hasMessageEndingWith("at line 6, column 11");
+    }
+
+    @Test
+    void expand_keepsTheOtherResponseActionsAndTheirPositionsBesideAnAssertionsCall() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - name: read
+                    responseActions:
+                      setVars:
+                        id: "${response.json.$.id}"
+                      assertions:
+                        - template: problem-json
+                """, Map.of("problem-json", PROBLEM_JSON));
+
+        // then
+        var actions = (Map<?, ?>) firstRequest(result).get("responseActions");
+        assertThat(actions.get("setVars")).isEqualTo(Map.of("id", "${response.json.$.id}"));
+        assertThat(result.positions().at("/requests/0/responseActions/setVars/id"))
+                .hasValue(new SourcePosition(6, 9));
+    }
+
+    @Test
+    void expand_rejectsACasesTemplateInARequestsListNamingItsKind() {
+        // given
+        var document = YamlComposer.compose("name: users\nrequests:\n  - template: lobs\n", YamlLimits.SUITE);
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(
+                        document, source(Map.of("lobs", "cases:\n  - name: retail\n")), SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SUITE_ORIGIN + ": ")
+                .hasMessageContaining("'lobs' holds cases, used in a requests list")
+                .hasMessageEndingWith("at line 3, column 5");
+    }
+
+    @Test
+    void expand_rejectsATemplateWhoseAssertionsAreNotAList() {
+        // then
+        assertTemplateRejected("assertions:\n  func: isBlank\n", "'assertions'", "list");
+    }
+
+    @Test
+    void expand_placesAnAssertionsTemplatesValuesInItsFileUsedAtTheCall() {
+        // when
+        var result = expandWith(CHECKS_AROUND_A_CALL, Map.of("problem-json", PROBLEM_JSON));
+
+        // then
+        var call = new SourcePosition(8, 11);
+        assertThat(result.positions().at("/requests/0/responseActions/assertions/2/func"))
+                .hasValue(new SourcePosition(6, 5)
+                        .inFile("file:/work/api/templates/problem-json.brat-template.yaml")
+                        .via(TemplateExpander.USED, call));
+    }
+
+    @Test
+    void expand_placesTheSuitesOwnAssertionsAtTheirNewPointers() {
+        // when
+        var result = expandWith(CHECKS_AROUND_A_CALL, Map.of("problem-json", PROBLEM_JSON));
+
+        // then
+        assertThat(result.positions().at("/requests/0/responseActions/assertions/3/a"))
+                .hasValue(new SourcePosition(10, 11));
+        assertThat(result.positions().at("/requests/0/responseActions/assertions/0/a"))
+                .hasValue(new SourcePosition(7, 11));
+    }
+
+    // ---------- nesting ----------
+
+    private static final String GREET = """
+            args:
+              who:
+            requests:
+              - name: "greet {{who}}"
+            """;
+
+    private static final String TWICE = """
+            args:
+              user:
+            requests:
+              - template: greet
+                args:
+                  who: "{{user}}"
+              - name: "after {{user}}"
+            """;
+
+    private static final String CALLS_TWICE = """
+            name: users
+            requests:
+              - template: twice
+                args:
+                  user: bob
+            """;
+
+    @Test
+    void expand_expandsACallInsideATemplateWithTheOuterCallsArgs() {
+        // when
+        var result = expandWith(CALLS_TWICE, Map.of("twice", TWICE, "greet", GREET));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("greet bob", "after bob");
+    }
+
+    @Test
+    void expand_takesANestedTemplatesNameFromAPlaceholder() {
+        // given - the hook defaults to a template of no assertions
+        var hooked = """
+                args:
+                  checks: no-checks
+                requests:
+                  - name: read
+                    responseActions:
+                      assertions:
+                        - template: "{{checks}}"
+                """;
+
+        // when
+        var result = expandWith(
+                """
+                name: users
+                requests:
+                  - template: hooked
+                  - template: hooked
+                    args:
+                      checks: problem-json
+                """, Map.of("hooked", hooked, "no-checks", "assertions: []\n", "problem-json", PROBLEM_JSON));
+
+        // then
+        var requests = (List<?>) ((Map<?, ?>) result.root()).get("requests");
+        assertThat((List<?>) assertionsOf(requests.get(0))).isEmpty();
+        assertThat((List<?>) assertionsOf(requests.get(1))).hasSize(2);
+    }
+
+    @Test
+    void expand_asksTheSourceOnceForANameUsedAtSeveralDepths() {
+        // given
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - template: greet
+                    args:
+                      who: alice
+                  - template: twice
+                    args:
+                      user: bob
+                """, YamlLimits.SUITE);
+        var asked = new HashMap<String, Integer>();
+        var templates = source(Map.of("twice", TWICE, "greet", GREET));
+        TemplateSource counting = name -> {
+            asked.merge(name, 1, Integer::sum);
+            return templates.find(name);
+        };
+
+        // when
+        TemplateExpander.expand(document, counting, SUITE_ORIGIN);
+
+        // then
+        assertThat(asked).isEqualTo(Map.of("greet", 1, "twice", 1));
+    }
+
+    @Test
+    void expand_placesANestedTemplatesValuesUsedAtEachCallInnermostFirst() {
+        // when
+        var result = expandWith(CALLS_TWICE, Map.of("twice", TWICE, "greet", GREET));
+
+        // then
+        var expected = new SourcePosition(4, 5)
+                .inFile("file:/work/api/templates/greet.brat-template.yaml")
+                .via(
+                        TemplateExpander.USED,
+                        new SourcePosition(4, 5).inFile("file:/work/api/templates/twice.brat-template.yaml"))
+                .via(TemplateExpander.USED, new SourcePosition(3, 5));
+        assertThat(result.positions().at("/requests/0/name")).hasValue(expected);
+        assertThat(expected.render(SUITE_ORIGIN, "file:/work/api/templates/greet.brat-template.yaml"))
+                .isEqualTo(
+                        "line 4, column 5, used at file:/work/api/templates/twice.brat-template.yaml line 4, column 5,"
+                                + " used at " + SUITE_ORIGIN + " line 3, column 5");
+    }
+
+    @Test
+    void expand_rejectsAnErrorAtANestedCallInItsTemplateUsedAtTheOuterCall() {
+        // given
+        var twiceBad = """
+                requests:
+                  - template: greet
+                    args:
+                      whom: bob
+                """;
+        var document = YamlComposer.compose("name: users\nrequests:\n  - template: twice-bad\n", YamlLimits.SUITE);
+        var source = source(Map.of("twice-bad", twiceBad, "greet", GREET));
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, source, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/api/templates/twice-bad.brat-template.yaml: ")
+                .hasMessageContaining("'whom' is not an arg of 'greet'")
+                .hasMessageEndingWith("at line 4, column 7, used at " + SUITE_ORIGIN + " line 3, column 5");
+    }
+
+    @Test
+    void expand_rejectsATemplateThatCallsItselfShowingTheChain() {
+        // given
+        var document = YamlComposer.compose("name: users\nrequests:\n  - template: loop\n", YamlLimits.SUITE);
+        var source = source(Map.of("loop", "requests:\n  - template: loop\n"));
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, source, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/api/templates/loop.brat-template.yaml: ")
+                .hasMessageContainingAll("'loop'", "loop → loop")
+                .hasMessageEndingWith("at line 2, column 5, used at " + SUITE_ORIGIN + " line 3, column 5");
+    }
+
+    @Test
+    void expand_rejectsACycleThroughSeveralTemplatesShowingTheChain() {
+        // given
+        var document = YamlComposer.compose("name: users\nrequests:\n  - template: a\n", YamlLimits.SUITE);
+        var source = source(Map.of("a", "requests:\n  - template: b\n", "b", "requests:\n  - template: a\n"));
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, source, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/api/templates/b.brat-template.yaml: ")
+                .hasMessageContaining("a → b → a")
+                .hasMessageEndingWith("at line 2, column 5, used at file:/work/api/templates/a.brat-template.yaml"
+                        + " line 2, column 5, used at " + SUITE_ORIGIN + " line 3, column 5");
+    }
+
+    @Test
+    void expand_acceptsATemplateUsedTwiceWhereNoChainRepeatsIt() {
+        // given - greet side by side, and in two branches
+        var top = """
+                requests:
+                  - template: left
+                  - template: right
+                  - template: greet
+                    args:
+                      who: c
+                  - template: greet
+                    args:
+                      who: d
+                """;
+        var left = "requests:\n  - template: greet\n    args:\n      who: a\n";
+        var right = "requests:\n  - template: greet\n    args:\n      who: b\n";
+
+        // when
+        var result = expandWith(
+                "name: users\nrequests:\n  - template: top\n",
+                Map.of("top", top, "left", left, "right", right, "greet", GREET));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("greet a", "greet b", "greet c", "greet d");
+    }
+
+    @Test
+    void expand_warnsAboutAFunctionArgAtEachLevelCountingOnlyItsOwnTemplatesPlaces() {
+        // given - wrap places id once, as one arg; twice-used places x twice
+        var wrap = """
+                args:
+                  id:
+                requests:
+                  - template: twice-used
+                    args:
+                      x: "{{id}}"
+                """;
+        var twiceUsed = """
+                args:
+                  x:
+                requests:
+                  - name: a
+                    requestDefinition:
+                      url: "http://x/{{x}}"
+                      headers:
+                        X-Id: "{{x}}"
+                """;
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - template: wrap
+                    args:
+                      id: "${__uuid}"
+                """, YamlLimits.SUITE);
+        var warnings = new ArrayList<String>();
+
+        // when
+        TemplateExpander.expand(
+                document, source(Map.of("wrap", wrap, "twice-used", twiceUsed)), SUITE_ORIGIN, warnings::add);
+
+        // then
+        assertThat(warnings)
+                .filteredOn(warning -> warning.contains("function call"))
+                .singleElement()
+                .satisfies(warning -> assertThat(warning).contains("'x'", "2 places", "'twice-used'"));
+    }
+
+    // ---------- size ----------
+
+    @Test
+    void expand_rejectsADocumentSplicingMoreThanTheLimitAtTheCallThatPassesIt() {
+        // given - 99 calls splice 9,999 items, the 100th passes 10,000
+        var suite = new StringBuilder("name: users\nrequests:\n");
+        for (var i = 0; i < 100; i++) {
+            suite.append("  - template: many\n");
+        }
+        var document = YamlComposer.compose(suite.toString(), YamlLimits.SUITE);
+        var source = source(Map.of("many", requestsNamed(101)));
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, source, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SUITE_ORIGIN + ": ")
+                .hasMessageContaining("10000")
+                .hasMessageEndingWith("at line 102, column 5");
+    }
+
+    @Test
+    void expand_acceptsADocumentSplicingExactlyTheLimit() {
+        // when
+        var result = expandWith("name: users\nrequests:\n  - template: many\n", Map.of("many", requestsNamed(10_000)));
+
+        // then
+        assertThat((List<?>) ((Map<?, ?>) result.root()).get("requests")).hasSize(10_000);
+    }
+
+    @Test
+    void expand_countsAnItemTowardTheLimitAtEveryDepthItIsSplicedAt() {
+        // given - 5,001 requests in the result, spliced twice: 10,002
+        var document = YamlComposer.compose("name: users\nrequests:\n  - template: outer\n", YamlLimits.SUITE);
+        var source = source(Map.of("outer", "requests:\n  - template: many\n", "many", requestsNamed(5_001)));
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, source, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("10000");
+    }
+
+    // ---------- subtree ----------
+
+    @Test
+    void subtree_returnsThePointersEntryThenEverythingUnderIt() {
+        // given
+        var index = new TreeMap<String, SourcePosition>(Map.of(
+                "/a", new SourcePosition(1, 1),
+                "/a/b", new SourcePosition(2, 3),
+                "/a/b/0", new SourcePosition(3, 5),
+                "/c", new SourcePosition(4, 1)));
+
+        // when
+        var result = TemplateExpander.subtree(index, "/a");
+
+        // then
+        assertThat(result).containsOnlyKeys("/a", "/a/b", "/a/b/0");
+    }
+
+    @Test
+    void subtree_leavesOutAPointerThatOnlySharesThePrefix() {
+        // given
+        var index = new TreeMap<String, SourcePosition>(Map.of(
+                "/a/1", new SourcePosition(1, 1),
+                "/a/1/x", new SourcePosition(2, 1),
+                "/a/10", new SourcePosition(3, 1),
+                "/a/1x", new SourcePosition(4, 1)));
+
+        // when
+        var result = TemplateExpander.subtree(index, "/a/1");
+
+        // then
+        assertThat(result).containsOnlyKeys("/a/1", "/a/1/x");
+    }
+
+    @Test
+    void subtree_returnsWhatIsUnderAPointerWithNoEntryOfItsOwn() {
+        // given
+        var index = new TreeMap<String, SourcePosition>(
+                Map.of("/a/b", new SourcePosition(2, 3), "/c", new SourcePosition(4, 1)));
+
+        // when
+        var result = TemplateExpander.subtree(index, "/a");
+
+        // then
+        assertThat(result).containsOnlyKeys("/a/b");
+    }
+
+    @Test
+    void subtree_returnsTheWholeIndexForTheRoot() {
+        // given
+        var index = new TreeMap<String, SourcePosition>(
+                Map.of("", new SourcePosition(1, 1), "/a", new SourcePosition(2, 1)));
+
+        // when
+        var result = TemplateExpander.subtree(index, "");
+
+        // then
+        assertThat(result).containsOnlyKeys("", "/a");
+    }
+
     /**
      * The suite calling {@code temp-user} with {@code args}, written as the lines under {@code args:}.
      *
@@ -1346,6 +2199,55 @@ class TemplateExpanderTest {
         return name -> Optional.ofNullable(copy.get(name))
                 .map(content ->
                         new TemplateDocument(content, "file:/work/api/templates/" + name + ".brat-template.yaml"));
+    }
+
+    /**
+     * Expands {@code suite}, whose calls use the templates of {@code templates}.
+     *
+     * @param suite the suite document
+     * @param templates content by name
+     * @return the expanded document
+     */
+    private static YamlDocument expandWith(String suite, Map<String, String> templates) {
+        return TemplateExpander.expand(YamlComposer.compose(suite, YamlLimits.SUITE), source(templates), SUITE_ORIGIN);
+    }
+
+    /**
+     * A {@code requests} template of {@code count} requests, each with a name only.
+     *
+     * @param count how many
+     * @return the template document
+     */
+    private static String requestsNamed(int count) {
+        var template = new StringBuilder("requests:\n");
+        for (var i = 0; i < count; i++) {
+            template.append("  - name: r").append(i).append('\n');
+        }
+        return template.toString();
+    }
+
+    /**
+     * {@code node}, a mapping of the expanded tree, typed for assertions on its entries.
+     *
+     * @param node a mapping
+     * @return the same mapping
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> mapOf(Object node) {
+        return (Map<String, Object>) node;
+    }
+
+    /**
+     * The {@code a} operand of each assertion of a list.
+     *
+     * @param assertions an assertions list of the expanded tree
+     * @return each assertion's {@code a}, in order
+     */
+    private static List<Object> operandsOf(Object assertions) {
+        return ((List<?>) assertions)
+                .stream()
+                        .<Object>map(assertion -> ((Map<?, ?>) assertion).get("a"))
+                        .toList();
     }
 
     /**

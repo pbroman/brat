@@ -13,7 +13,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.Set;
 
@@ -61,7 +60,7 @@ final class TemplateSubstituter {
      * @param template the template it calls, checked
      * @param name the template's name
      * @param givenArgs the args the call gives, checked, by name
-     * @param callPointer the call's pointer in the suite document
+     * @param callPointer the call's pointer in the caller's document
      */
     TemplateSubstituter(
             TemplateExpander.Caller caller,
@@ -91,9 +90,9 @@ final class TemplateSubstituter {
         resolveDefaults();
         var items = new ArrayList<Object>();
         var positions = new LinkedHashMap<String, SourcePosition>();
-        var requests = template.requests();
-        for (var i = 0; i < requests.size(); i++) {
-            items.add(substitute(requests.get(i), "/" + SuiteKeys.REQUESTS + "/" + i, "/" + i, positions));
+        var written = template.items();
+        for (var i = 0; i < written.size(); i++) {
+            items.add(substitute(written.get(i), "/" + template.kind() + "/" + i, "/" + i, positions));
         }
         warnAboutRepeatedFunctions();
         return new Substituted(items, positions);
@@ -195,30 +194,12 @@ final class TemplateSubstituter {
         var source = writtenAt.get(arg);
         var fromCall = given.contains(arg);
         var index = fromCall ? caller.positions() : template.positions();
-        for (var entry : subtree(index, source).entrySet()) {
+        for (var entry : TemplateExpander.subtree(index, source).entrySet()) {
             var position = fromCall
                     ? entry.getValue()
                     : TemplateExpander.placed(entry.getValue(), template.origin(), callPosition);
             into.put(to + entry.getKey().substring(source.length()), position);
         }
-    }
-
-    /**
-     * The entries of {@code index} at {@code pointer} and under it.
-     *
-     * @param index positions sorted by pointer
-     * @param pointer a pointer
-     * @return its entry, if any, and every entry whose pointer starts with {@code pointer/}
-     */
-    private static Map<String, SourcePosition> subtree(NavigableMap<String, SourcePosition> index, String pointer) {
-        var result = new LinkedHashMap<String, SourcePosition>();
-        var own = index.get(pointer);
-        if (own != null) {
-            result.put(pointer, own);
-        }
-        // '0' follows '/', so this range holds exactly the pointers that start with pointer + "/".
-        result.putAll(index.subMap(pointer + "/", true, pointer + "0", false));
-        return result;
     }
 
     /** Warns about each arg holding a function call that lands in more than one place. */

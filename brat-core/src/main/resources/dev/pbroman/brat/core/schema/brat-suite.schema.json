@@ -242,7 +242,15 @@
         "assertions" : {
           "type" : "array",
           "items" : {
-            "$ref" : "#/$defs/Assertion"
+            "if" : {
+              "required" : [ "template" ]
+            },
+            "then" : {
+              "$ref" : "#/$defs/AssertionTemplateCall"
+            },
+            "else" : {
+              "$ref" : "#/$defs/Assertion"
+            }
           }
         },
         "setVars" : {
@@ -251,14 +259,85 @@
       },
       "additionalProperties" : false
     },
-    "TemplateCall" : {
+    "RequestTemplateCall" : {
       "type" : "object",
       "properties" : {
+        "auth" : {
+          "$ref" : "#/$defs/Auth"
+        },
+        "description" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "flowControl" : {
+          "$ref" : "#/$defs/FlowControl"
+        },
+        "followRedirects" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "id" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "name" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "phase" : {
+          "enum" : [ "setup", "SETUP", "main", "MAIN", "teardown", "TEARDOWN" ]
+        },
+        "requestDefinition" : {
+          "$ref" : "#/$defs/RequestDefinition"
+        },
+        "requestHandlers" : {
+          "$ref" : "#/$defs/Map(String,String)"
+        },
+        "responseActions" : {
+          "$ref" : "#/$defs/ResponseActions"
+        },
+        "skipCondition" : {
+          "$ref" : "#/$defs/Condition"
+        },
+        "timeout" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
         "template" : {
           "type" : "string"
         },
         "args" : {
           "type" : "object"
+        }
+      },
+      "required" : [ "template" ],
+      "additionalProperties" : false
+    },
+    "AssertionTemplateCall" : {
+      "type" : "object",
+      "properties" : {
+        "a" : { },
+        "args" : {
+          "type" : "object"
+        },
+        "b" : { },
+        "chain" : {
+          "type" : "array",
+          "items" : {
+            "$ref" : "#/$defs/ChainedCondition"
+          }
+        },
+        "func" : {
+          "anyOf" : [ {
+            "enum" : [ "<", "<=", "=", ">", ">=", "contains", "containsAnyOf", "containsExactly", "containsExactlyInAnyOrder", "containsIgnoringCase", "containsKey", "containsOnly", "doesNotHaveDuplicates", "endsWith", "equals", "equalsIgnoreCase", "hasSize", "hasSizeBetween", "hasSizeGreaterThan", "isAfter", "isBefore", "isBetween", "isBlank", "isCloseTo", "isEmail", "isEmpty", "isEqual", "isEqualTo", "isEqualToIgnoringCase", "isFalse", "isFuture", "isGreaterThan", "isGreaterThanOrEqualTo", "isIsoDateTime", "isLessThan", "isLessThanOrEqualTo", "isMediaType", "isNotAfter", "isNotBefore", "isNotBetween", "isNotBlank", "isNotCloseTo", "isNotEmail", "isNotEmpty", "isNotEqual", "isNotEqualTo", "isNotEqualToIgnoringCase", "isNotFalse", "isNotFuture", "isNotGreaterThan", "isNotGreaterThanOrEqualTo", "isNotIsoDateTime", "isNotLessThan", "isNotLessThanOrEqualTo", "isNotMediaType", "isNotNull", "isNotOneOf", "isNotPast", "isNotSorted", "isNotSortedDescending", "isNotTrue", "isNotUrl", "isNotUuid", "isNull", "isOneOf", "isPast", "isSorted", "isSortedDescending", "isTrue", "isUrl", "isUuid", "matches", "notContains", "notContainsAnyOf", "notContainsExactly", "notContainsExactlyInAnyOrder", "notContainsIgnoringCase", "notContainsKey", "notContainsOnly", "notEndsWith", "notEquals", "notEqualsIgnoreCase", "notHasSize", "notHasSizeBetween", "notHasSizeGreaterThan", "notMatches", "notStartsWith", "startsWith" ]
+          }, {
+            "type" : "string"
+          } ],
+          "additionalProperties" : false
+        },
+        "message" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "severity" : {
+          "enum" : [ "warn", "WARN", "fail", "FAIL" ]
+        },
+        "template" : {
+          "type" : "string"
         }
       },
       "required" : [ "template" ],
@@ -292,7 +371,7 @@
           "required" : [ "template" ]
         },
         "then" : {
-          "$ref" : "#/$defs/TemplateCall"
+          "$ref" : "#/$defs/RequestTemplateCall"
         },
         "else" : {
           "$ref" : "#/$defs/Request"

@@ -37,6 +37,30 @@ public final class SuiteKeys {
     /** A list of case variations, and a template kind spliced into one. */
     public static final String CASES = "cases";
 
+    /** A request's response actions, which hold its {@value #ASSERTIONS}. */
+    public static final String RESPONSE_ACTIONS = "responseActions";
+
+    /** The principal a suite or request runs as, discriminated by {@value #TYPE}. */
+    public static final String AUTH = "auth";
+
+    /** The condition that skips a suite or request, discriminated by {@value #FUNC}. */
+    public static final String SKIP_CONDITION = "skipCondition";
+
+    /** A request's flow control, which holds its {@value #REPEAT_UNTIL}. */
+    public static final String FLOW_CONTROL = "flowControl";
+
+    /** A request's poll, which holds its {@value #CONDITION}. */
+    public static final String REPEAT_UNTIL = "repeatUntil";
+
+    /** A poll's condition, discriminated by {@value #FUNC}. */
+    public static final String CONDITION = "condition";
+
+    /** The discriminator of an {@value #AUTH}: the auth type. */
+    public static final String TYPE = "type";
+
+    /** The discriminator of a condition or an assertion: the func it applies. */
+    public static final String FUNC = "func";
+
     private SuiteKeys() {
         // constants only
     }
