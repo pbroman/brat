@@ -405,9 +405,36 @@ class SuiteSchemaGeneratorTest {
     }
 
     @Test
-    void generate_rejectsAKeyBesideTemplateInACall() {
+    void generate_acceptsArgsOfAnyValueInACall() {
         // when
-        var errors = validate("requests:\n  - template: temp-user\n    args: {}\n");
+        var errors = validate("""
+                requests:
+                  - template: temp-user
+                    args:
+                      user: alice
+                      body:
+                        name: alice
+                      tags: [a, b]
+                      nothing: null
+                """);
+
+        // then
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void generate_rejectsArgsThatAreNotAMapping() {
+        // when
+        var errors = validate("requests:\n  - template: temp-user\n    args: alice\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_rejectsAKeyBesideTemplateAndArgsInACall() {
+        // when
+        var errors = validate("requests:\n  - template: temp-user\n    name: renamed\n");
 
         // then
         assertThat(errors).isNotEmpty();

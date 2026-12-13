@@ -188,29 +188,7 @@ final class MergePatchUtils {
      * @return the JSON Pointer of the first marker, or empty when there is none
      */
     static Optional<String> firstRemove(Object tree) {
-        return firstRemove(tree, "");
-    }
-
-    private static Optional<String> firstRemove(Object node, String pointer) {
-        if (node == RemoveMarker.INSTANCE) {
-            return Optional.of(pointer);
-        }
-        if (node instanceof Map<?, ?> map) {
-            for (var entry : map.entrySet()) {
-                var found = firstRemove(
-                        entry.getValue(), pointer + "/" + JacksonUtils.pointerToken(String.valueOf(entry.getKey())));
-                if (found.isPresent()) {
-                    return found;
-                }
-            }
-        } else if (node instanceof List<?> list) {
-            for (var i = 0; i < list.size(); i++) {
-                var found = firstRemove(list.get(i), pointer + "/" + i);
-                if (found.isPresent()) {
-                    return found;
-                }
-            }
-        }
-        return Optional.empty();
+        return YamlTreeUtils.first(tree, value -> value == RemoveMarker.INSTANCE)
+                .map(YamlTreeUtils.Match::pointer);
     }
 }

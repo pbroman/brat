@@ -37,11 +37,41 @@ final class LoaderErrors {
      * @return the exception to throw
      */
     static BratException at(String origin, YamlDocument document, String pointer, String message) {
+        return new BratException(placed(origin, document, pointer, message));
+    }
+
+    /**
+     * Places a message as {@link #at} does, for a warning rather than an error.
+     *
+     * @param origin what to call the document being loaded, or {@code null} for content with no name
+     * @param document the converted document, for its position index
+     * @param pointer the JSON Pointer of the value the message is about
+     * @param message what to say, naming keys but never values
+     * @return the message, led by the document and followed by the position
+     */
+    static String placed(String origin, YamlDocument document, String pointer, String message) {
         var position = document.positions().at(pointer);
         var lead = position.map(found -> found.fileOr(origin)).orElse(origin);
         var where = position.map(found -> " at " + found.render(origin, lead)).orElse("");
         var named = lead == null ? "" : lead + ": ";
-        return new BratException(named + message + where);
+        return named + message + where;
+    }
+
+    /**
+     * Builds the error for a placeholder left in a document that is not a template.
+     *
+     * @param origin what to call the document, or {@code null} for content with no name
+     * @param document the document, for its position index
+     * @param pointer the JSON Pointer of the placeholder
+     * @param placeholder the placeholder as written
+     * @return the exception to throw
+     */
+    static BratException notATemplate(String origin, YamlDocument document, String pointer, String placeholder) {
+        return at(
+                origin,
+                document,
+                pointer,
+                "'" + placeholder + "' is a template placeholder, and this file is not a template");
     }
 
     /**

@@ -54,10 +54,12 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
  *   <li><strong>convert</strong> that node tree into plain maps and lists, indexing where each value
  *       sat and rejecting a key written twice — both of which are only possible here;</li>
  *   <li><strong>expand templates</strong>, splicing each template a request list calls in where it is
- *       called, the index placing each of its values in the template's file;</li>
+ *       called, the index placing each of its values in the template's file, after substituting the args the call
+ *       gives for the template's placeholders;</li>
  *   <li><strong>apply {@code defaults:}</strong>, merging each block into the request definitions it
  *       covers and removing it, the index placing each inherited value where it was written;</li>
- *   <li><strong>reject an unconsumed {@code !remove}</strong> — one no merge found a key for;</li>
+ *   <li><strong>reject an unconsumed {@code !remove}</strong> — one no merge found a key for — and an
+ *       unquoted placeholder left in the suite;</li>
  *   <li><strong>bind</strong> the tree to {@link TestSuite} with Jackson, rejecting a key it does not
  *       know and a value of the wrong shape;</li>
  *   <li><strong>check addressability</strong> — names, uniqueness, and the rules a path depends on —
@@ -150,14 +152,12 @@ public final class SuiteLoader {
      *         under a protocol that is not a mapping. For {@code !remove}: one written with a value, and
      *         one that no merge found a key to delete for — written under a request's own
      *         {@code requestDefinition} with no such key inherited, or anywhere no merge reaches. For a
-     *         template call ({@code - template: <name>} in a {@code requests} list): a name that is not a
-     *         string or not a valid name, as {@link TemplateSource} defines one; a key beside
-     *         {@code template}; a template not found, listing where it was looked for; a template that is
-     *         not a mapping, holds an unknown key, not exactly one kind, a kind other than
-     *         {@code requests}, {@code args}, a {@code requests} that is not a list, or a template call of
-     *         its own; and anything the template source throws. An error about a value written in a
-     *         template names the template's file, then where it was used. Also if {@code templates} is
-     *         {@code null}
+     *         template call ({@code - template: <name>} in a {@code requests} list), each case
+     *         {@link TemplateExpander#expand} rejects: the call, its {@code args}, the template document,
+     *         its {@code args} declaration and its placeholders; and anything the template source throws.
+     *         An error about a value written in a template names the template's file, then where it was
+     *         used. An unquoted placeholder ({@code b: {{status}}}) left in the suite, outside any template,
+     *         saying the file is not a template. Also if {@code templates} is {@code null}
      */
     public TestSuite load(String yaml, String origin, TemplateSource templates) {
         Require.nonNull(templates, "The template source must not be null");
@@ -170,6 +170,11 @@ public final class SuiteLoader {
         var unconsumed = MergePatchUtils.firstRemove(document.root());
         if (unconsumed.isPresent()) {
             throw LoaderErrors.nothingToRemove(origin, document, unconsumed.get());
+        }
+        var unquoted = YamlTreeUtils.first(document.root(), UnquotedPlaceholder.class::isInstance);
+        if (unquoted.isPresent()) {
+            var match = unquoted.get();
+            throw LoaderErrors.notATemplate(origin, document, match.pointer(), String.valueOf(match.value()));
         }
         var suite = bind(document, origin);
         SuiteChecks.check(suite, document, origin, authTypes);

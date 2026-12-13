@@ -13,6 +13,8 @@ import java.util.Optional;
 
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.snakeyaml.engine.v2.exceptions.Mark;
 import org.snakeyaml.engine.v2.exceptions.ParserException;
 import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
@@ -386,5 +388,124 @@ class YamlComposerTest {
 
         // then
         assertThat(tree).containsEntry("a", "").containsEntry("b", "x");
+    }
+
+    // --- nulls written out ---
+
+    @Test
+    void compose_recordsTheNullsWrittenOutAndNotTheValuesLeftEmpty() {
+        // when
+        var document = YamlComposer.compose("""
+                empty:
+                word: null
+                tilde: ~
+                capital: Null
+                quoted: "null"
+                list:
+                  - ~
+                  -
+                """, YamlLimits.SUITE);
+
+        // then
+        assertThat(document.writtenNulls()).containsExactlyInAnyOrder("/word", "/tilde", "/capital", "/list/0");
+        assertThat(asMap(document.root())).containsEntry("empty", null).containsEntry("word", null);
+    }
+
+    @Test
+    void yamlDocument_builtWithoutNullsHasNone() {
+        // when
+        var document = new YamlDocument(Map.of(), new SourceIndex(Map.of()));
+
+        // then
+        assertThat(document.writtenNulls()).isEmpty();
+    }
+
+    // --- unquoted placeholders ---
+
+    @Test
+    void compose_turnsAnUnquotedPlaceholderValueIntoAMarkerAndIndexesIt() {
+        // when
+        var document = YamlComposer.compose("a: 1\nb: {{status}}\nc: {{ status }}\n", YamlLimits.SUITE);
+
+        // then
+        assertThat(asMap(document.root()))
+                .containsEntry("b", new UnquotedPlaceholder("status"))
+                .containsEntry("c", new UnquotedPlaceholder("status"));
+        assertThat(new UnquotedPlaceholder("status")).hasToString("{{status}}");
+        assertThat(document.positions().at("/b"))
+                .hasValueSatisfying(position -> assertThat(position.line()).isEqualTo(2));
+    }
+
+    @Test
+    void compose_keepsWhatAnUnquotedPlaceholderNamingNothingHolds() {
+        // when
+        var root = asMap(YamlComposer.compose("a: {{}}\nb: {{ a b }}\nc: {{1x}}\n", YamlLimits.SUITE)
+                .root());
+
+        // then
+        assertThat(root)
+                .containsEntry("a", new UnquotedPlaceholder(""))
+                .containsEntry("b", new UnquotedPlaceholder("a b"))
+                .containsEntry("c", new UnquotedPlaceholder("1x"));
+    }
+
+    @Test
+    void compose_turnsAnUnquotedPlaceholderListItemIntoAMarker() {
+        // when
+        var root =
+                asMap(YamlComposer.compose("a:\n  - {{x}}\n", YamlLimits.SUITE).root());
+
+        // then
+        assertThat(root.get("a")).isEqualTo(java.util.List.of(new UnquotedPlaceholder("x")));
+    }
+
+    @Test
+    void compose_leavesAQuotedPlaceholderAndAnOrdinaryFlowMappingAlone() {
+        // when
+        var root = asMap(YamlComposer.compose("a: \"{{x}}\"\nb: {c: 1}\n", YamlLimits.SUITE)
+                .root());
+
+        // then
+        assertThat(root).containsEntry("a", "{{x}}").containsEntry("b", Map.of("c", BigDecimal.ONE));
+    }
+
+    @Test
+    void compose_rejectsAnUnquotedPlaceholderKeySayingToQuoteItAndThatASuiteTakesNone() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\n{{user}}: x\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'{{user}}'")
+                .hasMessageContaining("quoted")
+                .hasMessageContaining("suite")
+                .hasMessageContaining("line 2");
+    }
+
+    @Test
+    void compose_rejectsAMappingOrAListAsAKeySayingAKeyMustBeText() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\n? {b: 1}\n: x\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("key must be text")
+                .hasMessageContaining("line 2");
+        assertThatThrownBy(() -> YamlComposer.compose("? [b, c]\n: x\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("key must be text");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{{a: 1}}", "{{\"x\"}}", "{{a, b}}", "{{a}: 1}", "{[a]}", "\n  ? {a}\n  :"})
+    void compose_refusesAMappingKeyedByAnotherShapeAsAKeyThatIsNotText(String value) {
+        // when / then - not an unquoted placeholder, so a mapping holding a key that is not text
+        assertThatThrownBy(() -> YamlComposer.compose("b: " + value + "\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("key must be text");
+    }
+
+    @Test
+    void tree_refusesAnUnquotedPlaceholderAsAMappingKey() {
+        // when / then - outside the suite grammar it is a mapping whose key is a mapping
+        assertThatThrownBy(() -> YamlComposer.tree("b: {{status}}\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("key must be text");
     }
 }

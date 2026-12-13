@@ -256,6 +256,9 @@
       "properties" : {
         "template" : {
           "type" : "string"
+        },
+        "args" : {
+          "type" : "object"
         }
       },
       "required" : [ "template" ],

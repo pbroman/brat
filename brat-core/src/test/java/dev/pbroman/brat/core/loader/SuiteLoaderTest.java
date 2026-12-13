@@ -7,6 +7,7 @@
  */
 package dev.pbroman.brat.core.loader;
 
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -1842,6 +1843,128 @@ class SuiteLoaderTest {
                 .isInstanceOf(BratException.class)
                 .hasMessage(TEMPLATE_ORIGIN + ": Unknown key 'requestDefnition' at line 3, column 5, "
                         + "used at file:/work/api/users.brat.yaml line 3, column 5");
+    }
+
+    @Test
+    void load_bindsTheRequestsATemplateGivesWithTheCallsArgsSubstituted() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    args:
+                      user: alice
+                      age: 30
+                """;
+        var template = """
+                args:
+                  user:
+                  age:
+                requests:
+                  - name: create {{user}}
+                    requestDefinition:
+                      url: http://x/users
+                      method: POST
+                      body:
+                        json:
+                          username: "{{user}}"
+                          age: "{{age}}"
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        var request = suite.requests().getFirst();
+        assertThat(request.name()).isEqualTo("create alice");
+        assertThat(((HttpRequestDefinition) request.requestDefinition())
+                        .getBody()
+                        .getJson())
+                .isEqualTo(Map.of("username", "alice", "age", new BigDecimal("30")));
+    }
+
+    @Test
+    void load_placesAnErrorInAWholeValueArgWhereTheCallerWroteIt() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    args:
+                      phase: setp
+                """;
+        var template = """
+                args:
+                  phase:
+                requests:
+                  - name: create user
+                    phase: "{{phase}}"
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/api/users.brat.yaml: ")
+                .hasMessageContaining("'phase'")
+                .hasMessageContaining("at line 5, column 7");
+    }
+
+    @Test
+    void load_rejectsAnUnquotedPlaceholderInTheSuiteSayingItIsNotATemplate() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: read
+                    phase: {{phase}}
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "users.brat.yaml"))
+                .isInstanceOf(BratException.class)
+                .hasMessage("users.brat.yaml: '{{phase}}' is a template placeholder, and this file is not a template"
+                        + " at line 4, column 5");
+    }
+
+    @Test
+    void load_rejectsAnUnquotedPlaceholderTheCallPassesAsAnArgAtTheArg() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    args:
+                      user: {{name}}
+                """;
+        var template = """
+                args:
+                  user:
+                requests:
+                  - name: "{{user}}"
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'{{name}}'")
+                .hasMessageContaining("not a template")
+                .hasMessageEndingWith("at line 5, column 7");
+    }
+
+    @Test
+    void load_sendsAQuotedPlaceholderInTheSuiteAsWritten() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: read {{user}}
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "users.brat.yaml");
+
+        // then
+        assertThat(suite.requests().getFirst().name()).isEqualTo("read {{user}}");
     }
 
     @Test

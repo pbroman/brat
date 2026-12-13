@@ -34,6 +34,7 @@ public final class Constants {
     public static final String SECRETS = "secrets";
     public static final String FALLBACK_DELIMITER = ":-";
     public static final String TOKEN_PREFIX = "${";
+    public static final String TOKEN_SUFFIX = "}";
     public static final String CLASSPATH_PREFIX = "classpath:";
     public static final String FILE_PREFIX = "file:";
 
@@ -57,8 +58,6 @@ public final class Constants {
      */
     public static final List<String> TEMPLATE_EXTENSIONS =
             YAML_EXTENSIONS.stream().map(".brat-template"::concat).toList();
-
-    public static final String TOKEN_SUFFIX = "}";
 
     /** The HTTP header that carries a request's credentials. */
     public static final String AUTHORIZATION = "Authorization";

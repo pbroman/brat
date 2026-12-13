@@ -95,7 +95,8 @@ final class SuiteSchemaGenerator {
      *       so no constructor carries it — is an object whose {@code http} key is an
      *       {@code HttpRequestDefinition} and whose other keys, another protocol's defaults, are any
      *       object.</li>
-     *   <li><strong>A template call</strong> — {@code template} and nothing else, the name a string — is
+     *   <li><strong>A template call</strong> — {@code template}, the name a string, and optionally
+     *       {@code args}, a mapping of any values, and nothing else — is
      *       accepted as an item of {@code requests}, beside a {@code Request}, and defined once as
      *       {@code TemplateCall}. An item holding {@code template} is checked as a call, any other as a
      *       request, so an error in either is reported against the one it is.</li>
@@ -148,7 +149,9 @@ final class SuiteSchemaGenerator {
         defaults.putObject("additionalProperties").put("type", "object");
         var call = schema.withObject("$defs").putObject(TEMPLATE_CALL);
         call.put("type", "object");
-        call.putObject("properties").putObject(SuiteKeys.TEMPLATE).put("type", "string");
+        var callKeys = call.putObject("properties");
+        callKeys.putObject(SuiteKeys.TEMPLATE).put("type", "string");
+        callKeys.putObject(SuiteKeys.ARGS).put("type", "object");
         call.putArray("required").add(SuiteKeys.TEMPLATE);
         call.put("additionalProperties", false);
         // Chosen by the key, so a mistyped request is reported as a request and never as a call.
