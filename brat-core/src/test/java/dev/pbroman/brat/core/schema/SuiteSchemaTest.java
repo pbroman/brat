@@ -162,6 +162,15 @@ class SuiteSchemaTest {
         assertThat(schemaKeys(definition)).isEqualTo(expected);
     }
 
+    @Test
+    void committedSchema_aCaseCallHoldsTemplateAndArgsOnly() throws IOException {
+        // when - a shared case set's cases carry name and args only, so its call has nothing to change
+        var definition = JSON.readTree(committed()).path("$defs").path("CaseTemplateCall");
+
+        // then
+        assertThat(schemaKeys(definition)).containsExactlyInAnyOrder(SuiteKeys.TEMPLATE, SuiteKeys.ARGS);
+    }
+
     @ParameterizedTest
     @ValueSource(classes = {Request.class, Assertion.class})
     void committedSchema_callKeysAreTheKeysOfWhatItStandsInForPlusTemplateAndArgs(Class<?> type) throws IOException {

@@ -572,6 +572,38 @@ class SuiteSchemaGeneratorTest {
         assertThat(errors).isNotEmpty();
     }
 
+    @Test
+    void generate_acceptsASharedCaseSetBesideARequestsOwnCases() {
+        // when
+        var errors = validate("""
+                requests:
+                  - name: create
+                    cases:
+                      - template: invalid-usernames
+                        args:
+                          prefix: x
+                      - name: taken
+                        args:
+                          username: alice
+                  - template: read-user
+                    cases:
+                      - template: invalid-usernames
+                """);
+
+        // then
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void generate_rejectsAKeyBesideTemplateInACasesList() {
+        // when
+        var errors = validate(
+                "requests:\n  - name: read\n    cases:\n      - template: invalid-usernames\n        name: x\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
     // --- defaults ---
 
     @Test

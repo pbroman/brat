@@ -2337,14 +2337,22 @@ class TemplateExpanderTest {
                 "'a'");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"template", "cases"})
-    void expand_rejectsACaseHoldingTemplateOrCases(String key) {
+    @Test
+    void expand_rejectsACaseHoldingCases() {
         // then
         assertCasesRejected(
-                "\n      - name: a\n        args:\n          v: 1\n        " + key + ": x\n",
+                "\n      - name: a\n        args:\n          v: 1\n        cases: x\n",
                 "at line 10, column 9",
-                "'" + key + "'");
+                "'cases'");
+    }
+
+    @Test
+    void expand_readsACaseHoldingTemplateAsASetCallRejectingItsOtherKeys() {
+        // then - a case's own keys cannot sit beside a set's call, which has no one case to change
+        assertCasesRejected(
+                "\n      - name: a\n        args:\n          v: 1\n        template: x\n",
+                "at line 7, column 9",
+                "'name' beside 'template' in a cases list");
     }
 
     @Test
@@ -2589,6 +2597,346 @@ class TemplateExpanderTest {
                 .hasSize(2)
                 .anySatisfy(warning -> assertThat(warning).contains("'{{one}}'"))
                 .anySatisfy(warning -> assertThat(warning).contains("'{{two}}'"));
+    }
+
+    // ---------- cases: shared case sets ----------
+
+    private static final String SET_ORIGIN = "file:/work/api/templates/invalid-usernames.brat-template.yaml";
+
+    private static final String INVALID_USERNAMES = """
+            cases:
+              - name: empty
+                args:
+                  username: ""
+              - name: blank
+                args:
+                  username: "   "
+            """;
+
+    private static final String CREATE_WITH_SET = """
+            name: users
+            requests:
+              - name: create
+                requestDefinition:
+                  url: http://x/create
+                  body:
+                    json:
+                      username: "{{username}}"
+                cases:
+                  - template: invalid-usernames
+                  - name: taken
+                    args:
+                      username: alice
+            """;
+
+    @Test
+    void expand_splicesASetsCasesInPlaceBesideTheRequestsOwn() {
+        // when
+        var result = expandWith(CREATE_WITH_SET, Map.of("invalid-usernames", INVALID_USERNAMES));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests"))
+                .containsExactly("create [empty]", "create [blank]", "create [taken]");
+        assertThat(jsonBodyOf(firstRequest(result))).isEqualTo(Map.of("username", ""));
+    }
+
+    @Test
+    void expand_placesASplicedCaseInTheSetUsedAtTheCall() {
+        // when
+        var result = expandWith(CREATE_WITH_SET, Map.of("invalid-usernames", INVALID_USERNAMES));
+
+        // then - the case's own values are in the set, used at the call; the request's values pass through both
+        var inSet = new SourcePosition(2, 5).inFile(SET_ORIGIN);
+        assertThat(result.positions().at("/requests/0/name"))
+                .hasValue(inSet.via(TemplateExpander.USED, new SourcePosition(10, 9)));
+        assertThat(result.positions().at("/requests/0/requestDefinition/url"))
+                .hasValue(new SourcePosition(5, 7)
+                        .via(TemplateExpander.IN_CASE + " 'empty'", inSet)
+                        .via(TemplateExpander.USED, new SourcePosition(10, 9)));
+    }
+
+    @Test
+    void expand_splicesASetIntoTheCasesOfACall() {
+        // given
+        var set = "cases:\n  - name: alice\n    args:\n      id: alice\n  - name: bob\n    args:\n      id: bob\n";
+
+        // when
+        var result = expandWith(
+                "name: users\nrequests:\n  - template: read-user\n    cases:\n      - template: people\n",
+                Map.of("read-user", READ_USER, "people", set));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("read alice [alice]", "read bob [bob]");
+    }
+
+    @Test
+    void expand_substitutesASetWithItsCallsArgs() {
+        // given
+        var set = """
+                args:
+                  prefix:
+                cases:
+                  - name: "{{prefix}} only"
+                    args:
+                      username: "{{prefix}}"
+                """;
+        var suite = CREATE_WITH_SET.replace(
+                "      - template: invalid-usernames\n",
+                "      - template: invalid-usernames\n        args:\n          prefix: x\n");
+
+        // when
+        var result = expandWith(suite, Map.of("invalid-usernames", set));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("create [x only]", "create [taken]");
+        assertThat(jsonBodyOf(firstRequest(result))).isEqualTo(Map.of("username", "x"));
+    }
+
+    @Test
+    void expand_splicesTheSetsASetLists() {
+        // given
+        var more = "cases:\n  - template: fewer\n  - name: long\n    args:\n      username: aaaaaaaa\n";
+        var suite = CREATE_WITH_SET.replace("template: invalid-usernames", "template: more");
+
+        // when
+        var result = expandWith(suite, Map.of("more", more, "fewer", INVALID_USERNAMES));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests"))
+                .containsExactly("create [empty]", "create [blank]", "create [long]", "create [taken]");
+    }
+
+    @Test
+    void expand_rejectsASetThatUsesItself() {
+        // given
+        var suite = CREATE_WITH_SET.replace("template: invalid-usernames", "template: loop");
+
+        // then
+        assertThatThrownBy(() -> expandWith(suite, Map.of("loop", "cases:\n  - template: loop\n")))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'loop' uses itself: loop → loop");
+    }
+
+    @Test
+    void expand_ignoresAnArgFromASetThatTheRequestDoesNotUse() {
+        // given
+        var set = "cases:\n  - name: empty\n    args:\n      username: \"\"\n      password: secret\n";
+
+        // when
+        var result = expandWith(CREATE_WITH_SET, Map.of("invalid-usernames", set));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("create [empty]", "create [taken]");
+    }
+
+    @Test
+    void expand_ignoresAnArgFromASetThatTheCalledTemplateDoesNotDeclare() {
+        // given
+        var set = "cases:\n  - name: alice\n    args:\n      id: alice\n      password: secret\n";
+
+        // when
+        var result = expandWith(
+                "name: users\nrequests:\n  - template: read-user\n    cases:\n      - template: people\n",
+                Map.of("read-user", READ_USER, "people", set));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("read alice [alice]");
+    }
+
+    @Test
+    void expand_stillRejectsAnUnusedArgOfTheRequestsOwnCaseBesideASet() {
+        // given
+        var suite = CREATE_WITH_SET + "          password: secret\n";
+
+        // then
+        assertThatThrownBy(() -> expandWith(suite, Map.of("invalid-usernames", INVALID_USERNAMES)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'password' of case 'taken'")
+                .hasMessageEndingWith("at line 14, column 11");
+    }
+
+    @Test
+    void expand_rejectsAPlaceholderACaseFromASetDoesNotGiveNamingTheCase() {
+        // given
+        var suite = CREATE_WITH_SET.replace(
+                "          username: \"{{username}}\"\n",
+                "          username: \"{{username}}\"\n          age: \"{{age}}\"\n");
+
+        // then
+        assertThatThrownBy(() -> expandWith(suite, Map.of("invalid-usernames", INVALID_USERNAMES)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'{{age}}'", "'empty'");
+    }
+
+    @Test
+    void expand_rejectsACaseOfASetNamedAsAnEarlierCaseInTheSet() {
+        // given
+        var suite = """
+                name: users
+                requests:
+                  - name: create
+                    requestDefinition:
+                      url: "http://x/{{username}}"
+                    cases:
+                      - name: blank
+                        args:
+                          username: x
+                      - template: invalid-usernames
+                """;
+
+        // then - the later of the two is in the set, so the error names the set's file and the call
+        assertThatThrownBy(() -> expandWith(suite, Map.of("invalid-usernames", INVALID_USERNAMES)))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SET_ORIGIN + ": ")
+                .hasMessageContaining("Two cases are named 'blank'")
+                .hasMessageEndingWith("at line 5, column 5, used at " + SUITE_ORIGIN + " line 10, column 9");
+    }
+
+    @Test
+    void expand_rejectsAKeyBesideTemplateInACasesListAtTheKey() {
+        // given
+        var suite = CREATE_WITH_SET.replace(
+                "      - template: invalid-usernames\n", "      - template: invalid-usernames\n        name: x\n");
+
+        // then
+        assertThatThrownBy(() -> expandWith(suite, Map.of("invalid-usernames", INVALID_USERNAMES)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'name' beside 'template' in a cases list", "'args' only")
+                .hasMessageEndingWith("at line 11, column 9");
+    }
+
+    @Test
+    void expand_rejectsAKeyBesideANestedSetCallInTheSet() {
+        // given
+        var more = "cases:\n  - template: fewer\n    cases: []\n";
+        var suite = CREATE_WITH_SET.replace("template: invalid-usernames", "template: more");
+
+        // then
+        assertThatThrownBy(() -> expandWith(suite, Map.of("more", more, "fewer", INVALID_USERNAMES)))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/api/templates/more.brat-template.yaml: ")
+                .hasMessageContaining("'cases' beside 'template' in a cases list");
+    }
+
+    @Test
+    void expand_rejectsAKeyOfACaseInASetOtherThanNameAndArgs() {
+        // given
+        var set = "cases:\n  - name: empty\n    requestDefinition:\n      method: PUT\n";
+
+        // then
+        assertThatThrownBy(() -> expandWith(CREATE_WITH_SET, Map.of("invalid-usernames", set)))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SET_ORIGIN + ": ")
+                .hasMessageContainingAll("'requestDefinition'", "own cases")
+                .hasMessageEndingWith("at line 3, column 5, used at " + SUITE_ORIGIN + " line 10, column 9");
+    }
+
+    @Test
+    void expand_rejectsATemplateOfAnotherKindInACasesList() {
+        // given
+        var suite = CREATE_WITH_SET.replace("template: invalid-usernames", "template: temp-user");
+
+        // then
+        assertThatThrownBy(() -> expandWith(suite, Map.of("temp-user", TEMP_USER)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'temp-user' holds requests, used in a cases list")
+                .hasMessageEndingWith("at line 10, column 9");
+    }
+
+    @Test
+    void expand_rejectsASetInTheCasesOfARequestInATemplatesList() {
+        // then
+        assertTemplateRejected(
+                "requests:\n  - name: r\n    cases:\n      - template: invalid-usernames\n",
+                "shared case set",
+                "takes none");
+    }
+
+    @Test
+    void expand_rejectsASetInTheCasesOfACallInATemplatesList() {
+        // given
+        var outer = "requests:\n  - template: read-user\n    cases:\n      - template: people\n";
+        var people = "cases:\n  - name: alice\n    args:\n      id: alice\n";
+
+        // then - the set is refused before it is looked up, in the outer template, used at the suite's call
+        assertThatThrownBy(() -> expandWith(
+                        "name: users\nrequests:\n  - template: outer\n",
+                        Map.of("outer", outer, "read-user", READ_USER, "people", people)))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/api/templates/outer.brat-template.yaml: ")
+                .hasMessageContainingAll("shared case set", "takes none")
+                .hasMessageEndingWith("at line 4, column 9, used at " + SUITE_ORIGIN + " line 3, column 5");
+    }
+
+    @Test
+    void expand_rejectsACasesListASetLeavesEmpty() {
+        // given
+        var suite = """
+                name: users
+                requests:
+                  - name: create
+                    cases:
+                      - template: nothing
+                """;
+
+        // then
+        assertThatThrownBy(() -> expandWith(suite, Map.of("nothing", "cases: []\n")))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'cases' holds no case")
+                .hasMessageEndingWith("at line 4, column 5");
+    }
+
+    @Test
+    void expand_countsEachCaseASetSplicesTowardTheLimit() {
+        // given
+        var set = new StringBuilder("cases:\n");
+        for (var i = 0; i <= 10_000; i++) {
+            set.append("  - name: c").append(i).append('\n');
+        }
+        var suite = "name: users\nrequests:\n  - name: r\n    cases:\n      - template: many\n";
+
+        // then
+        assertThatThrownBy(() -> expandWith(suite, Map.of("many", set.toString())))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("10000")
+                .hasMessageEndingWith("at line 5, column 9");
+    }
+
+    @Test
+    void expand_rejectsAnItemOfASetThatIsNoMappingAsACaseInTheSet() {
+        // given
+        var set = "cases:\n  - just text\n";
+
+        // then
+        assertThatThrownBy(() -> expandWith(CREATE_WITH_SET, Map.of("invalid-usernames", set)))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SET_ORIGIN + ": ")
+                .hasMessageContaining("A case must be a mapping")
+                .hasMessageEndingWith("at line 2, column 5, used at " + SUITE_ORIGIN + " line 10, column 9");
+    }
+
+    @Test
+    void expand_passesArgsToASetASetLists() {
+        // given
+        var inner = "args:\n  value:\ncases:\n  - name: \"is {{value}}\"\n    args:\n      username: \"{{value}}\"\n";
+        var outer = "cases:\n  - template: inner\n    args:\n      value: x\n";
+        var suite = CREATE_WITH_SET.replace("template: invalid-usernames", "template: outer");
+
+        // when
+        var result = expandWith(suite, Map.of("outer", outer, "inner", inner));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("create [is x]", "create [taken]");
+    }
+
+    @Test
+    void expand_rejectsASubSuitesTemplateInARequestsList() {
+        // then
+        assertThatThrownBy(() -> expandWith(
+                        "name: users\nrequests:\n  - template: flow\n",
+                        Map.of("flow", "subSuites:\n  - name: inner\n")))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'flow' holds subSuites, used in a requests list");
     }
 
     // ---------- cases on a call ----------

@@ -58,6 +58,7 @@ final class SuiteSchemaGenerator {
     private static final String REQUEST_CALL = "RequestTemplateCall";
     private static final String ASSERTION_CALL = "AssertionTemplateCall";
     private static final String CASE = "Case";
+    private static final String CASE_CALL = "CaseTemplateCall";
     private static final String PROTOCOL = "protocol";
     private static final String FUNC = SuiteKeys.FUNC;
     private static final String IS = "is";
@@ -107,7 +108,8 @@ final class SuiteSchemaGenerator {
      *       against the one it is.</li>
      *   <li><strong>{@code cases}</strong> on a {@code Request}, and so on a {@code RequestTemplateCall}, is a
      *       list of at least one {@code Case}: a {@code Request}'s keys but {@code cases}, plus {@code args},
-     *       a mapping of any values; {@code name} is required.</li>
+     *       a mapping of any values; {@code name} is required. An item holding {@code template} is a
+     *       {@code CaseTemplateCall} instead: {@code template}, required, and {@code args}, nothing else.</li>
      *   <li><strong>An HTTP {@code body}</strong> holds exactly one of {@code raw}, {@code file},
      *       {@code form} and {@code json}. {@code json} accepts any value but {@code null}, which the
      *       loader refuses there.</li>
@@ -172,7 +174,8 @@ final class SuiteSchemaGenerator {
     }
 
     /**
-     * Defines a {@code Case} from a {@code Request}'s keys, then gives the {@code Request} its {@code cases}.
+     * Defines a {@code Case} from a {@code Request}'s keys and a {@code CaseTemplateCall}, then gives the
+     * {@code Request} its {@code cases}.
      *
      * @param definitions the schema's {@code $defs}, holding {@code Request}
      */
@@ -185,10 +188,17 @@ final class SuiteSchemaGenerator {
         keys.putObject(SuiteKeys.ARGS).put("type", "object");
         caseDefinition.putArray("required").add(SuiteKeys.NAME);
         caseDefinition.put("additionalProperties", false);
+        var call = definitions.putObject(CASE_CALL);
+        call.put("type", "object");
+        var callKeys = call.putObject("properties");
+        callKeys.putObject(SuiteKeys.TEMPLATE).put("type", "string");
+        callKeys.putObject(SuiteKeys.ARGS).put("type", "object");
+        call.putArray("required").add(SuiteKeys.TEMPLATE);
+        call.put("additionalProperties", false);
         var cases = requestKeys.putObject(SuiteKeys.CASES);
         cases.put("type", "array");
         cases.put("minItems", 1);
-        cases.putObject("items").put("$ref", "#/$defs/" + CASE);
+        callOrItem(cases, CASE_CALL, CASE);
     }
 
     /**

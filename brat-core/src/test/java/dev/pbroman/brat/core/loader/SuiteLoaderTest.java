@@ -2278,6 +2278,34 @@ class SuiteLoaderTest {
     }
 
     @Test
+    void load_bindsTheRequestsASharedCaseSetMakesBesideTheRequestsOwnCases() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: create
+                    requestDefinition:
+                      url: http://x/create
+                      method: POST
+                      body:
+                        json:
+                          username: "{{username}}"
+                    cases:
+                      - template: invalid-usernames
+                      - name: taken
+                        args:
+                          username: alice
+                """;
+        var set = "cases:\n  - name: empty\n    args:\n      username: \"\"\n      password: unused\n";
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("invalid-usernames", set));
+
+        // then
+        assertThat(suite.requests()).extracting(Request::name).containsExactly("create [empty]", "create [taken]");
+    }
+
+    @Test
     void load_throwsForANullTemplateSource() {
         // when / then
         assertThatThrownBy(() -> underTest.load("name: s\n", "s.brat.yaml", null))

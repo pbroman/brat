@@ -219,7 +219,15 @@
           "type" : "array",
           "minItems" : 1,
           "items" : {
-            "$ref" : "#/$defs/Case"
+            "if" : {
+              "required" : [ "template" ]
+            },
+            "then" : {
+              "$ref" : "#/$defs/CaseTemplateCall"
+            },
+            "else" : {
+              "$ref" : "#/$defs/Case"
+            }
           }
         }
       },
@@ -312,6 +320,19 @@
       "required" : [ "name" ],
       "additionalProperties" : false
     },
+    "CaseTemplateCall" : {
+      "type" : "object",
+      "properties" : {
+        "template" : {
+          "type" : "string"
+        },
+        "args" : {
+          "type" : "object"
+        }
+      },
+      "required" : [ "template" ],
+      "additionalProperties" : false
+    },
     "RequestTemplateCall" : {
       "type" : "object",
       "properties" : {
@@ -355,7 +376,15 @@
           "type" : "array",
           "minItems" : 1,
           "items" : {
-            "$ref" : "#/$defs/Case"
+            "if" : {
+              "required" : [ "template" ]
+            },
+            "then" : {
+              "$ref" : "#/$defs/CaseTemplateCall"
+            },
+            "else" : {
+              "$ref" : "#/$defs/Case"
+            }
           }
         },
         "template" : {
