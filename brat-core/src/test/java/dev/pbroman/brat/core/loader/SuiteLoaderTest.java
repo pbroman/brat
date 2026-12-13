@@ -18,6 +18,7 @@ import dev.pbroman.brat.core.data.AssertionSeverity;
 import dev.pbroman.brat.core.data.ConfigData;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Phase;
+import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.TestSuite;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
@@ -2144,6 +2145,136 @@ class SuiteLoaderTest {
             assertThat(((HttpRequestDefinition) request.requestDefinition()).getUrl())
                     .isEqualTo("http://x/users/bob");
         });
+    }
+
+    @Test
+    void load_namesWhereTheFirstOfTwoSiblingsSharingANameIsAndGivesNoHintForTwoWrittenApart() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load("name: s\nrequests:\n  - name: a\n  - name: a\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("Two siblings are named 'a'", "line 3, column 5")
+                .hasMessageNotContaining("arg")
+                .hasMessageEndingWith("at line 4, column 5");
+    }
+
+    @Test
+    void load_namesWhereTheFirstOfTwoRequestsSharingAnIdIs() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load("name: s\nrequests:\n  - name: a\n    id: x\n  - name: b\n    id: x\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("the id 'x'", "line 4, column 5")
+                .hasMessageNotContaining("case")
+                .hasMessageEndingWith("at line 6, column 5");
+    }
+
+    @Test
+    void load_hintsAtAnArgOrANameBesideTheCallForANameATemplateGivesAtEachUse() {
+        // given
+        var yaml = "name: users\nrequests:\n  - template: temp-user\n  - template: temp-user\n";
+        var template = "requests:\n  - name: create user\n";
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("Two siblings are named 'create user'", "arg", "'name:' beside 'template:'");
+    }
+
+    @Test
+    void load_hintsAtAnArgForAnIdATemplateGivesAtEachUse() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    args:
+                      user: alice
+                  - template: temp-user
+                    args:
+                      user: bob
+                """;
+        var template = "args:\n  user:\nrequests:\n  - name: \"create {{user}}\"\n    id: create-user\n";
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("the id 'create-user'", "arg")
+                .hasMessageNotContaining("'name:'");
+    }
+
+    @Test
+    void load_hintsAtAnIdOnEachCaseForAnIdCopiedIntoEveryCase() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: read
+                    id: read-user
+                    cases:
+                      - name: a
+                      - name: b
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("the id 'read-user'", "'id:' on each case");
+    }
+
+    @Test
+    void load_bindsTheRequestsACasesListMakes() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: read
+                    requestDefinition:
+                      url: "http://x/users/{{id}}"
+                    cases:
+                      - name: alice
+                        args:
+                          id: 1
+                      - name: bob
+                        id: read-bob
+                        args:
+                          id: 2
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(suite.requests()).extracting(Request::name).containsExactly("read [alice]", "read [bob]");
+        assertThat(definitionOf(suite, 1).getUrl()).isEqualTo("http://x/users/2");
+        assertThat(suite.requests().get(1).id()).isEqualTo("read-bob");
+    }
+
+    @Test
+    void load_letsACaseRemoveADefaultHeader() {
+        // given
+        var yaml = """
+                name: users
+                defaults:
+                  http:
+                    headers:
+                      X-Tenant: acme
+                requests:
+                  - name: read
+                    requestDefinition:
+                      url: http://x
+                    cases:
+                      - name: with tenant
+                      - name: without tenant
+                        requestDefinition:
+                          headers:
+                            X-Tenant: !remove
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(definitionOf(suite, 0).getHeaders()).containsEntry("X-Tenant", "acme");
+        assertThat(definitionOf(suite, 1).getHeaders()).doesNotContainKey("X-Tenant");
     }
 
     @Test

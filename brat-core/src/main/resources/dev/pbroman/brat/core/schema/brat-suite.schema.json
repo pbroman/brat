@@ -214,6 +214,13 @@
         },
         "timeout" : {
           "type" : [ "string", "number", "boolean" ]
+        },
+        "cases" : {
+          "type" : "array",
+          "minItems" : 1,
+          "items" : {
+            "$ref" : "#/$defs/Case"
+          }
         }
       },
       "additionalProperties" : false
@@ -259,6 +266,52 @@
       },
       "additionalProperties" : false
     },
+    "Case" : {
+      "type" : "object",
+      "properties" : {
+        "auth" : {
+          "$ref" : "#/$defs/Auth"
+        },
+        "description" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "flowControl" : {
+          "$ref" : "#/$defs/FlowControl"
+        },
+        "followRedirects" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "id" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "name" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "phase" : {
+          "enum" : [ "setup", "SETUP", "main", "MAIN", "teardown", "TEARDOWN" ]
+        },
+        "requestDefinition" : {
+          "$ref" : "#/$defs/RequestDefinition"
+        },
+        "requestHandlers" : {
+          "$ref" : "#/$defs/Map(String,String)"
+        },
+        "responseActions" : {
+          "$ref" : "#/$defs/ResponseActions"
+        },
+        "skipCondition" : {
+          "$ref" : "#/$defs/Condition"
+        },
+        "timeout" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "args" : {
+          "type" : "object"
+        }
+      },
+      "required" : [ "name" ],
+      "additionalProperties" : false
+    },
     "RequestTemplateCall" : {
       "type" : "object",
       "properties" : {
@@ -297,6 +350,13 @@
         },
         "timeout" : {
           "type" : [ "string", "number", "boolean" ]
+        },
+        "cases" : {
+          "type" : "array",
+          "minItems" : 1,
+          "items" : {
+            "$ref" : "#/$defs/Case"
+          }
         },
         "template" : {
           "type" : "string"

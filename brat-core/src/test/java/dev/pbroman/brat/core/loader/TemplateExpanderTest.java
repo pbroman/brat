@@ -2035,6 +2035,709 @@ class TemplateExpanderTest {
                 .hasMessageContaining("10000");
     }
 
+    // ---------- cases ----------
+
+    private static final String INLINE = """
+            name: users
+            requests:
+              - name: create refuses
+                requestDefinition:
+                  url: http://x/create
+                  body:
+                    json:
+                      username: carol
+                      age: 30
+                responseActions:
+                  assertions:
+                    - a: "${response.statusCode}"
+                      func: isEqualTo
+                      b: "{{status}}"
+                cases:
+                  - name: username missing
+                    requestDefinition:
+                      body:
+                        json:
+                          username: !remove
+                    args:
+                      status: 400
+                  - name: age of the wrong type
+                    requestDefinition:
+                      body:
+                        json:
+                          age: thirty
+                    args:
+                      status: 422
+            """;
+
+    @Test
+    void expand_replacesARequestWithCasesByOneRequestPerCaseNamedAfterIt() {
+        // when
+        var result = expandWith(INLINE, Map.of());
+
+        // then
+        assertThat(namesOf(result.root(), "/requests"))
+                .containsExactly("create refuses [username missing]", "create refuses [age of the wrong type]");
+        assertThat(firstRequest(result)).doesNotContainKey("cases");
+    }
+
+    @Test
+    void expand_keepsTheRequestsAroundARequestWithCasesInOrder() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - name: before
+                  - name: read
+                    cases:
+                      - name: a
+                      - name: b
+                  - name: after
+                """, Map.of());
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("before", "read [a]", "read [b]", "after");
+    }
+
+    @Test
+    void expand_substitutesEachCasesArgsIntoTheRequest() {
+        // when
+        var result = expandWith(INLINE, Map.of());
+
+        // then
+        var requests = (List<?>) ((Map<?, ?>) result.root()).get("requests");
+        assertThat(operandsB(assertionsOf(requests.get(0)))).containsExactly(new BigDecimal("400"));
+        assertThat(operandsB(assertionsOf(requests.get(1)))).containsExactly(new BigDecimal("422"));
+    }
+
+    @Test
+    void expand_mergesEachCasesKeysOverTheRequest() {
+        // when
+        var result = expandWith(INLINE, Map.of());
+
+        // then - the first case removes a field, the second replaces one
+        var requests = (List<?>) ((Map<?, ?>) result.root()).get("requests");
+        assertThat(jsonBodyOf(requests.get(0))).isEqualTo(Map.of("age", new BigDecimal("30")));
+        assertThat(jsonBodyOf(requests.get(1))).isEqualTo(Map.of("username", "carol", "age", "thirty"));
+    }
+
+    @Test
+    void expand_replacesAnAuthWholeWhenACaseNamesItsType() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - name: read
+                    auth:
+                      type: basic
+                      args:
+                        username: alice
+                    cases:
+                      - name: anonymous
+                        auth:
+                          type: none
+                """, Map.of());
+
+        // then
+        assertThat(firstRequest(result).get("auth")).isEqualTo(Map.of("type", "none"));
+    }
+
+    @Test
+    void expand_keepsACaseRemoveThatFindsNothingForALaterMerge() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - name: read
+                    requestDefinition:
+                      url: http://x
+                    cases:
+                      - name: no tenant
+                        requestDefinition:
+                          headers:
+                            X-Tenant: !remove
+                """, Map.of());
+
+        // then
+        var definition = (Map<?, ?>) firstRequest(result).get("requestDefinition");
+        assertThat(mapOf(definition.get("headers"))).containsEntry("X-Tenant", RemoveMarker.INSTANCE);
+    }
+
+    @Test
+    void expand_placesARequestsValuesInEachCaseAndACasesValuesWhereTheCaseWroteThem() {
+        // when
+        var result = expandWith(INLINE, Map.of());
+
+        // then
+        var firstCase = new SourcePosition(16, 9);
+        assertThat(result.positions().at("/requests/0/requestDefinition/url"))
+                .hasValue(new SourcePosition(5, 7).via(TemplateExpander.IN_CASE + " 'username missing'", firstCase));
+        assertThat(result.positions().at("/requests/0/name")).hasValue(firstCase);
+        assertThat(result.positions().at("/requests/0/responseActions/assertions/0/b"))
+                .hasValue(new SourcePosition(22, 11));
+        assertThat(result.positions().at("/requests/1/requestDefinition/body/json/age"))
+                .hasValue(new SourcePosition(27, 15));
+    }
+
+    @Test
+    void expand_warnsAboutAPlaceholderInACaseButNotInTheRequestItFillsIn() {
+        // given
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - name: read
+                    requestDefinition:
+                      url: "http://x/{{id}}"
+                    cases:
+                      - name: a
+                        requestDefinition:
+                          method: "{{id}}"
+                        args:
+                          id: "{{literal}}"
+                """, YamlLimits.SUITE);
+        var warnings = new ArrayList<String>();
+
+        // when
+        var result = TemplateExpander.expand(document, TemplateSource.NONE, SUITE_ORIGIN, warnings::add);
+
+        // then - a case's key and its args' values are sent as written
+        var definition = (Map<?, ?>) firstRequest(result).get("requestDefinition");
+        assertThat(definition.get("method")).isEqualTo("{{id}}");
+        assertThat(definition.get("url")).isEqualTo("http://x/{{literal}}");
+        assertThat(warnings)
+                .hasSize(2)
+                .allSatisfy(warning -> assertThat(warning).contains("is sent as written"))
+                .noneSatisfy(warning -> assertThat(warning).endsWith("at line 5, column 7"));
+    }
+
+    @Test
+    void expand_warnsAboutAFunctionArgOncePerCaseItLandsInSeveralPlacesOf() {
+        // given
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - name: create
+                    requestDefinition:
+                      url: "http://x/{{id}}"
+                      headers:
+                        X-Id: "{{id}}"
+                    cases:
+                      - name: a
+                        args:
+                          id: "${__uuid}"
+                      - name: b
+                        args:
+                          id: "${__uuid}"
+                """, YamlLimits.SUITE);
+        var warnings = new ArrayList<String>();
+
+        // when
+        TemplateExpander.expand(document, TemplateSource.NONE, SUITE_ORIGIN, warnings::add);
+
+        // then
+        assertThat(warnings)
+                .filteredOn(warning -> warning.contains("function call"))
+                .hasSize(2)
+                .allSatisfy(warning -> assertThat(warning).contains("'id'", "2 places of the request"));
+    }
+
+    @Test
+    void expand_expandsCasesOnARequestInATemplatesListWithTheirKeys() {
+        // given
+        var template = """
+                args:
+                  user:
+                requests:
+                  - name: "read {{user}}"
+                    requestDefinition:
+                      url: "http://x/users/{{user}}"
+                    cases:
+                      - name: as admin
+                        auth:
+                          type: bearer
+                          args:
+                            token: "{{user}}-admin"
+                      - name: anonymous
+                        auth:
+                          type: none
+                """;
+
+        // when
+        var result = expandWith(
+                "name: users\nrequests:\n  - template: reads\n    args:\n      user: bob\n", Map.of("reads", template));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("read bob [as admin]", "read bob [anonymous]");
+        assertThat(firstRequest(result).get("auth"))
+                .isEqualTo(Map.of("type", "bearer", "args", Map.of("token", "bob-admin")));
+    }
+
+    @Test
+    void expand_rejectsACasesArgsInATemplatesListSayingWhereValuesComeFrom() {
+        // then
+        assertTemplateRejected(
+                "requests:\n  - name: r\n    cases:\n      - name: a\n        args:\n          x: 1\n",
+                "'args'",
+                "template's args");
+    }
+
+    @Test
+    void expand_countsEachRequestACaseMakesTowardTheLimit() {
+        // given
+        var suite = new StringBuilder("name: users\nrequests:\n  - name: r\n    cases:\n");
+        for (var i = 0; i <= 10_000; i++) {
+            suite.append("      - name: c").append(i).append('\n');
+        }
+        var document = YamlComposer.compose(suite.toString(), YamlLimits.SUITE);
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, TemplateSource.NONE, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("10000");
+    }
+
+    // ---------- cases: what an inline request and its cases may hold ----------
+
+    @Test
+    void expand_rejectsCasesThatAreNotAList() {
+        // then
+        assertCasesRejected(" none\n", "at line 6, column 5", "'cases'", "list");
+    }
+
+    @Test
+    void expand_rejectsAnEmptyListOfCases() {
+        // then
+        assertCasesRejected(" []\n", "at line 6, column 5", "'cases'", "at least one");
+    }
+
+    @Test
+    void expand_rejectsACaseThatIsNotAMapping() {
+        // then
+        assertCasesRejected("\n      - just text\n", "at line 7, column 9", "mapping");
+    }
+
+    @Test
+    void expand_rejectsACaseWithoutANameAtTheCase() {
+        // then
+        assertCasesRejected("\n      - args:\n          v: 1\n", "at line 7, column 9", "'name'");
+    }
+
+    @Test
+    void expand_rejectsACaseNameHoldingASlash() {
+        // then
+        assertCasesRejected(
+                "\n      - name: a/b\n        args:\n          v: 1\n", "at line 7, column 9", "'a/b'", "'/'");
+    }
+
+    @Test
+    void expand_rejectsACaseNamedAsAnEarlierOneAtTheLaterOne() {
+        // then
+        assertCasesRejected(
+                "\n      - name: a\n        args:\n          v: 1\n      - name: a\n        args:\n          v: 2\n",
+                "at line 10, column 9",
+                "'a'");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"template", "cases"})
+    void expand_rejectsACaseHoldingTemplateOrCases(String key) {
+        // then
+        assertCasesRejected(
+                "\n      - name: a\n        args:\n          v: 1\n        " + key + ": x\n",
+                "at line 10, column 9",
+                "'" + key + "'");
+    }
+
+    @Test
+    void expand_rejectsACasesArgsThatAreNotAMapping() {
+        // then
+        assertCasesRejected("\n      - name: a\n        args: 1\n", "at line 8, column 9", "'args'");
+    }
+
+    @Test
+    void expand_rejectsRemoveAsACasesArg() {
+        // then
+        assertCasesRejected(
+                "\n      - name: a\n        args:\n          v: !remove\n", "at line 9, column 11", "'!remove'");
+    }
+
+    @Test
+    void expand_rejectsACasesArgThatNoPlaceholderInTheRequestUses() {
+        // then
+        assertCasesRejected(
+                "\n      - name: a\n        args:\n          v: 1\n          w: 2\n",
+                "at line 10, column 11",
+                "'w'",
+                "'a'");
+    }
+
+    @Test
+    void expand_rejectsAPlaceholderACaseDoesNotGiveNamingTheFirstSuchCase() {
+        // then
+        assertCasesRejected(
+                "\n      - name: a\n        args:\n          v: 1\n      - name: b\n      - name: c\n",
+                "at line 5, column 7",
+                "'{{v}}'",
+                "'b'");
+    }
+
+    @Test
+    void expand_rejectsAnUnquotedPlaceholderInARequestWithCasesSayingItMustBeQuoted() {
+        // given
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - name: read
+                    requestDefinition:
+                      method: {{verb}}
+                    cases:
+                      - name: a
+                        args:
+                          verb: GET
+                """, YamlLimits.SUITE);
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, TemplateSource.NONE, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("must be quoted")
+                .hasMessageEndingWith("at line 5, column 7");
+    }
+
+    @Test
+    void expand_rejectsAnArgWrittenAsATokenInARequestWithCases() {
+        // then
+        assertThatThrownBy(() -> expandWith("""
+                        name: users
+                        requests:
+                          - name: read
+                            requestDefinition:
+                              url: "http://x/${args.v}"
+                            cases:
+                              - name: a
+                                args:
+                                  v: 1
+                        """, Map.of()))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("template args are written {{v}}");
+    }
+
+    @Test
+    void expand_rejectsARequestWithCasesAndNoName() {
+        // then
+        assertThatThrownBy(() -> expandWith("""
+                        name: users
+                        requests:
+                          - requestDefinition:
+                              url: http://x
+                            cases:
+                              - name: a
+                        """, Map.of()))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'name'")
+                .hasMessageEndingWith("at line 3, column 5");
+    }
+
+    @Test
+    void expand_rejectsABlankCaseNameAtTheName() {
+        // then
+        assertCasesRejected("\n      - name: \" \"\n        args:\n          v: 1\n", "at line 7, column 9", "'name'");
+    }
+
+    @Test
+    void expand_rejectsAnUnquotedPlaceholderInACasesArg() {
+        // then
+        assertCasesRejected(
+                "\n      - name: a\n        args:\n          v: {{w}}\n",
+                "at line 9, column 11",
+                "'{{w}}' is a template placeholder");
+    }
+
+    @Test
+    void expand_rejectsAPlaceholderNamingNothingInARequestWithCases() {
+        // given
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - name: read
+                    requestDefinition:
+                      url: "http://x/{{}}"
+                    cases:
+                      - name: a
+                """, YamlLimits.SUITE);
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, TemplateSource.NONE, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("is not a placeholder name")
+                .hasMessageEndingWith("at line 5, column 7");
+    }
+
+    @Test
+    void expand_expandsAnAssertionsCallInARequestWithCasesWithEachCasesValues() {
+        // given
+        var checks = "args:\n  status:\nassertions:\n  - a: \"${response.statusCode}\"\n    func: isEqualTo\n"
+                + "    b: \"{{status}}\"\n";
+
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - name: read
+                    responseActions:
+                      assertions:
+                        - template: status-is
+                          args:
+                            status: "{{status}}"
+                    cases:
+                      - name: found
+                        args:
+                          status: 200
+                      - name: gone
+                        args:
+                          status: 410
+                """, Map.of("status-is", checks));
+
+        // then
+        var requests = (List<?>) ((Map<?, ?>) result.root()).get("requests");
+        assertThat(operandsB(assertionsOf(requests.get(0)))).containsExactly(new BigDecimal("200"));
+        assertThat(operandsB(assertionsOf(requests.get(1)))).containsExactly(new BigDecimal("410"));
+    }
+
+    @Test
+    void expand_expandsTheCallsInTheTemplateACallWithCasesUses() {
+        // given
+        var checks = "assertions:\n  - a: \"${response.statusCode}\"\n    func: isEqualTo\n    b: 200\n";
+        var read = """
+                args:
+                  id:
+                requests:
+                  - name: "read {{id}}"
+                    responseActions:
+                      assertions:
+                        - template: ok
+                """;
+
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: read
+                    cases:
+                      - name: alice
+                        args:
+                          id: alice
+                """, Map.of("read", read, "ok", checks));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("read alice [alice]");
+        assertThat(operandsB(assertionsOf(firstRequest(result)))).containsExactly(new BigDecimal("200"));
+    }
+
+    @Test
+    void expand_expandsACallWithCasesInATemplatesListWithTheirKeys() {
+        // given
+        var inner = "args:\n  id:\nrequests:\n  - name: \"read {{id}}\"\n";
+        var outer = """
+                requests:
+                  - template: inner
+                    args:
+                      id: bob
+                    cases:
+                      - name: anonymous
+                        auth:
+                          type: none
+                """;
+
+        // when
+        var result =
+                expandWith("name: users\nrequests:\n  - template: outer\n", Map.of("outer", outer, "inner", inner));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("read bob [anonymous]");
+        assertThat(firstRequest(result).get("auth")).isEqualTo(Map.of("type", "none"));
+    }
+
+    @Test
+    void expand_warnsAboutAPlaceholderInACallsCasesAndInARequestsCasesInASubSuite() {
+        // given
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - template: read-user
+                    cases:
+                      - name: a
+                        args:
+                          id: "{{one}}"
+                subSuites:
+                  - name: inner
+                    requests:
+                      - name: read
+                        requestDefinition:
+                          url: "http://x/{{id}}"
+                        cases:
+                          - name: b
+                            args:
+                              id: "{{two}}"
+                """, YamlLimits.SUITE);
+        var warnings = new ArrayList<String>();
+
+        // when
+        TemplateExpander.expand(document, source(Map.of("read-user", READ_USER)), SUITE_ORIGIN, warnings::add);
+
+        // then - the sub-suite request's own url is substituted, so it is not warned about
+        assertThat(warnings)
+                .filteredOn(warning -> warning.contains("is sent as written"))
+                .hasSize(2)
+                .anySatisfy(warning -> assertThat(warning).contains("'{{one}}'"))
+                .anySatisfy(warning -> assertThat(warning).contains("'{{two}}'"));
+    }
+
+    // ---------- cases on a call ----------
+
+    private static final String READ_USER = """
+            args:
+              id:
+              role: reader
+            requests:
+              - name: "read {{id}}"
+                requestDefinition:
+                  url: "http://x/user/{{id}}"
+                  headers:
+                    X-Role: "{{role}}"
+            """;
+
+    private static final String CALL_WITH_CASES = """
+            name: users
+            requests:
+              - template: read-user
+                args:
+                  id: alice
+                cases:
+                  - name: as admin
+                    args:
+                      role: admin
+                  - name: as reader
+            """;
+
+    @Test
+    void expand_expandsACallsCasesWithEachCasesArgsOverTheCalls() {
+        // when
+        var result = expandWith(CALL_WITH_CASES, Map.of("read-user", READ_USER));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests"))
+                .containsExactly("read alice [as admin]", "read alice [as reader]");
+        var requests = (List<?>) ((Map<?, ?>) result.root()).get("requests");
+        assertThat(headersOf(requests.get(0))).containsEntry("X-Role", "admin");
+        assertThat(headersOf(requests.get(1))).containsEntry("X-Role", "reader");
+    }
+
+    @Test
+    void expand_letsEveryCaseGiveARequiredArgTheCallLeavesOut() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: read-user
+                    cases:
+                      - name: first
+                        args:
+                          id: alice
+                      - name: second
+                        args:
+                          id: bob
+                """, Map.of("read-user", READ_USER));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("read alice [first]", "read bob [second]");
+    }
+
+    @Test
+    void expand_rejectsARequiredArgNeitherTheCallNorACaseGivesNamingTheCase() {
+        // then
+        assertThatThrownBy(() -> expandWith("""
+                        name: users
+                        requests:
+                          - template: read-user
+                            cases:
+                              - name: first
+                                args:
+                                  id: alice
+                              - name: second
+                        """, Map.of("read-user", READ_USER)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'id'", "'second'")
+                .hasMessageEndingWith("at line 3, column 5");
+    }
+
+    @Test
+    void expand_rejectsACasesArgTheTemplateDoesNotDeclareAtTheArg() {
+        // then
+        assertThatThrownBy(() -> expandWith("""
+                        name: users
+                        requests:
+                          - template: read-user
+                            args:
+                              id: alice
+                            cases:
+                              - name: first
+                                args:
+                                  rol: admin
+                        """, Map.of("read-user", READ_USER)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'rol' is not an arg of 'read-user'")
+                .hasMessageEndingWith("at line 9, column 11");
+    }
+
+    @Test
+    void expand_mergesTheCallSiteKeysThenEachCasesKeys() {
+        // when
+        var result = expandWith("""
+                name: users
+                requests:
+                  - template: read-user
+                    args:
+                      id: alice
+                    requestDefinition:
+                      method: GET
+                    cases:
+                      - name: head
+                        requestDefinition:
+                          method: HEAD
+                      - name: get
+                """, Map.of("read-user", READ_USER));
+
+        // then
+        var requests = (List<?>) ((Map<?, ?>) result.root()).get("requests");
+        assertThat(((Map<?, ?>) ((Map<?, ?>) requests.get(0)).get("requestDefinition")).get("method"))
+                .isEqualTo("HEAD");
+        assertThat(((Map<?, ?>) ((Map<?, ?>) requests.get(1)).get("requestDefinition")).get("method"))
+                .isEqualTo("GET");
+    }
+
+    @Test
+    void expand_rejectsCasesOnATemplateOfSeveralRequestsAtCases() {
+        // then
+        assertThatThrownBy(() -> expandWith(
+                        "name: users\nrequests:\n  - template: temp-user\n    cases:\n      - name: a\n",
+                        Map.of("temp-user", TEMP_USER)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'cases'", "'temp-user'", "2")
+                .hasMessageEndingWith("at line 4, column 5");
+    }
+
+    @Test
+    void expand_placesACallsTemplateValuesUsedAtTheCallThenInTheCase() {
+        // when
+        var result = expandWith(CALL_WITH_CASES, Map.of("read-user", READ_USER));
+
+        // then
+        assertThat(result.positions().at("/requests/0/requestDefinition/url"))
+                .hasValue(new SourcePosition(7, 7)
+                        .inFile("file:/work/api/templates/read-user.brat-template.yaml")
+                        .via(TemplateExpander.USED, new SourcePosition(3, 5))
+                        .via(TemplateExpander.IN_CASE + " 'as admin'", new SourcePosition(7, 9)));
+    }
+
     // ---------- subtree ----------
 
     @Test
@@ -2235,6 +2938,61 @@ class TemplateExpanderTest {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> mapOf(Object node) {
         return (Map<String, Object>) node;
+    }
+
+    /**
+     * Asserts that a suite whose one request, with {@code url: "http://x/{{v}}"} on line 5, holds
+     * {@code cases:} followed by {@code casesText} is rejected with an error in the suite.
+     *
+     * @param casesText what follows {@code cases:} on line 6, its first line included
+     * @param where how the message ends
+     * @param fragments what the message must contain
+     */
+    private static void assertCasesRejected(String casesText, String where, String... fragments) {
+        var document = YamlComposer.compose(
+                "name: users\nrequests:\n  - name: r\n    requestDefinition:\n      url: \"http://x/{{v}}\"\n"
+                        + "    cases:" + casesText,
+                YamlLimits.SUITE);
+
+        assertThatThrownBy(() -> TemplateExpander.expand(document, TemplateSource.NONE, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SUITE_ORIGIN + ": ")
+                .hasMessageContainingAll(fragments)
+                .hasMessageEndingWith(where);
+    }
+
+    /**
+     * The {@code b} operand of each assertion of a list.
+     *
+     * @param assertions an assertions list of the expanded tree
+     * @return each assertion's {@code b}, in order
+     */
+    private static List<Object> operandsB(Object assertions) {
+        return ((List<?>) assertions)
+                .stream()
+                        .<Object>map(assertion -> ((Map<?, ?>) assertion).get("b"))
+                        .toList();
+    }
+
+    /**
+     * The {@code json} body of {@code request}.
+     *
+     * @param request a request of the expanded tree
+     * @return its {@code requestDefinition.body.json}
+     */
+    private static Object jsonBodyOf(Object request) {
+        var definition = (Map<?, ?>) ((Map<?, ?>) request).get("requestDefinition");
+        return ((Map<?, ?>) definition.get("body")).get("json");
+    }
+
+    /**
+     * The headers of {@code request}.
+     *
+     * @param request a request of the expanded tree
+     * @return its {@code requestDefinition.headers}
+     */
+    private static Map<String, Object> headersOf(Object request) {
+        return mapOf(((Map<?, ?>) ((Map<?, ?>) request).get("requestDefinition")).get("headers"));
     }
 
     /**

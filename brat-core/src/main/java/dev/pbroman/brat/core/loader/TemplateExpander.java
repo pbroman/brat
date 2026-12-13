@@ -25,6 +25,7 @@ import dev.pbroman.brat.core.interpolation.TokenScanner;
 import dev.pbroman.brat.core.util.JacksonUtils;
 import lombok.extern.slf4j.Slf4j;
 
+import static dev.pbroman.brat.core.util.Constants.PATH_DELIMITER;
 import static dev.pbroman.brat.core.util.Constants.TEMPLATE_EXTENSIONS;
 
 /**
@@ -36,6 +37,12 @@ final class TemplateExpander {
 
     /** The relation a value's position names when it came from a template: {@code used at <call>}. */
     static final String USED = "used";
+
+    /**
+     * How the relation a value's position names when it came through a case begins: {@code in case '<name>'
+     * at <case>}.
+     */
+    static final String IN_CASE = "in case";
 
     /** The template kinds, each the key a template document holds its content under. */
     static final List<String> KINDS =
@@ -63,6 +70,10 @@ final class TemplateExpander {
     static final Map<String, String> ASSERTION_DISCRIMINATORS = Map.of("", SuiteKeys.FUNC);
 
     /** What stands inside {@code ${args.x}}: {@code args.} and a name, the name in group 1. */
+    /** The error for a call's or a case's {@code args} that is not a mapping. */
+    private static final String ARGS_NOT_A_MAPPING =
+            "'" + SuiteKeys.ARGS + "' must be a mapping from each arg's name to its value";
+
     private static final Pattern ARGS_TOKEN =
             Pattern.compile(Pattern.quote(SuiteKeys.ARGS + ".") + "(" + Placeholders.NAME.pattern() + ")");
 
@@ -150,6 +161,32 @@ final class TemplateExpander {
      * nested calls expanded and call-site keys merged, in their order; a template whose list is empty removes
      * the call. The items around it keep their order.
      * <p>
+     * <strong>Cases.</strong> A request holding the key {@code cases}, in a {@code requests} list where calls
+     * are expanded, and a {@code requests} call holding it, are each replaced by one request per case, in the
+     * cases' order. {@code cases} is a list, not empty, of mappings. A case holds {@code name} — text, not
+     * blank, with no {@code /}, and unlike the name of every case before it in the list — and optionally
+     * {@code args}, a mapping, and other keys: its <em>case keys</em>, any a request may hold but
+     * {@code cases} and {@code template}.
+     * <ul>
+     *   <li><strong>A request in the suite</strong>, without its {@code cases}, is a template whose args are
+     *       the names its cases' {@code args} give, each one required: for each case it is checked and
+     *       substituted as a template's list is, with that case's {@code args}. So every placeholder in it
+     *       must be given by every case, and an arg a case gives that no placeholder in it uses is an
+     *       error.</li>
+     *   <li><strong>A request in a template's list</strong> has the template's placeholders, substituted with
+     *       the rest of the list; a case there takes no {@code args}, and changes the request with its case
+     *       keys only.</li>
+     *   <li><strong>A call</strong>, for each case, gets the call's {@code args} with the case's laid over
+     *       them key by key; with those the template is substituted, its nested calls are expanded and its
+     *       items counted — exactly one is required — and the call-site keys are merged.</li>
+     * </ul>
+     * Then the case keys are merged over the request as call-site keys are, at
+     * {@link #REQUEST_DISCRIMINATORS}, a {@code !remove} that finds nothing being kept for a later merge; and
+     * the request is named {@code <name> [<case>]}, {@code <name>} its name so far, which must be text. A
+     * case's own {@code args} substitute the request or the template only: the case's keys and the values of
+     * its {@code args} are not substituted with them. Each request a case makes is
+     * spliced, and counts toward the total below, as an item a call splices does.
+     * <p>
      * <strong>Size.</strong> Every item a call splices counts toward one total per call of this method, at
      * every depth: an item a nested call splices into its template's list counts once there, and again when
      * the call around it splices that list. The total may be at most {@value #MAX_SPLICED}; the call whose
@@ -165,21 +202,30 @@ final class TemplateExpander {
      * at. A value that replaced a whole-value placeholder, and everything inside it, is placed where the
      * arg's value was written: in the call's {@code args}, or as the default in the template's {@code args},
      * used at the call. A value a call-site key gave, and a mapping the merge built from the template's keys
-     * and the call's, is placed where the call wrote it — the merged item itself at the call.
+     * and the call's, is placed where the call wrote it — the merged item itself at the call. A value of a
+     * request a case makes — written in the request, or in the template a call with cases uses — is placed
+     * as it would be without cases, with one more step {@value #IN_CASE} {@code '<name>'} at the case's
+     * position, in its place among the steps, innermost first: the first step for a request's own cases,
+     * right after {@code used at} the call for a call's cases — {@code … line 3, column 5, used at line 12,
+     * column 5, in case 'as admin' at line 16, column 9}. A value a case key gave is placed where the case
+     * wrote it, a whole value from a case's {@code args} where the case wrote the arg, and the request's name
+     * at the case's {@code name}.
      * <p>
      * <strong>Warnings</strong>, each passed to {@code warnings} as one message naming a file and, where
      * there is one, a position:
      * <ul>
      *   <li>each string of {@code document} itself — a value or a key, anywhere, a call's {@code args} and
-     *       call-site keys included — holding a placeholder, named or not, saying it is sent as written,
-     *       since placeholders are substituted in a template only; once per string;</li>
+     *       call-site keys and a case's keys and {@code args} included — holding a placeholder, named or not,
+     *       saying it is sent as written, since placeholders are substituted in a template only; once per
+     *       string. Not the strings of a request holding {@code cases} outside its {@code cases} list, which
+     *       are substituted;</li>
      *   <li>a declared arg that neither the template's list nor another arg's default uses, naming the arg
      *       and the template; once per template;</li>
      *   <li>an arg whose value is text holding a function call (<code>${__</code>) and that one call substitutes
      *       in more than one place of its template's list, naming the arg and the count, and saying the
      *       function runs anew in each place and how to send one value: pass it once and read it back from
-     *       the response, or fix it in {@code setVars} and pass {@code ${vars.…}}. Once per call and arg; with
-     *       nesting, each call counts only the places of its own template's list.</li>
+     *       the response, or fix it in {@code setVars} and pass {@code ${vars.…}}. Once per call and arg, and
+     *       per case and arg; with nesting, each call counts only the places of its own template's list.</li>
      * </ul>
      * <p>
      * A document with no template call is returned as it is, after its warnings. A suite, a list or a
@@ -227,8 +273,22 @@ final class TemplateExpander {
      *         placeholder in a key, or inside a {@code ${…}} token, has an arg whose value holds
      *         <code>${</code>, naming the arg and saying such a label must be plain text, the value passed in a
      *         separate arg; or if two keys of one mapping are the same once substituted, naming both as
-     *         written. Each of these for a nested call and its template as well. Anything {@code templates}
-     *         throws propagates as it is
+     *         written. Each of these for a nested call and its template as well.
+     *         <strong>For cases</strong>, in the document the request or call stands in: at {@code cases}, if
+     *         it is not a list, or is empty, saying a request with cases needs one; for a call, if the
+     *         template expands to no item or more than one, naming the template and how many. At a case, if
+     *         it is not a mapping. At its {@code name}, or at the case when it has none, if the name is
+     *         missing, not text or blank, holds {@code /}, or is that of an earlier case, naming it. At a case
+     *         key {@code cases} or {@code template}, saying a case cannot hold one. At its {@code args}, if it
+     *         is not a mapping, or, in a template's list, if it is there at all, saying values come from the
+     *         template's args there. At an arg, if its value is {@code !remove} or an unquoted placeholder,
+     *         as for a call's args; for a request, if no placeholder in it uses the arg, naming the arg and
+     *         the case; for a call, if the template does not declare it, as for a call's args. At a
+     *         placeholder of a request, if a case does not give its arg, naming the placeholder and the first
+     *         case that does not. At the call's {@code template} key, if the call and a case together do not
+     *         give every arg the template requires, naming every one and the case. At the request, or at the
+     *         call, if its name is not text once substituted and merged. And for a request in the suite,
+     *         every check of a template's list. Anything {@code templates} throws propagates as it is
      */
     static YamlDocument expand(
             YamlDocument document, TemplateSource templates, String origin, Consumer<String> warnings) {
@@ -249,7 +309,7 @@ final class TemplateExpander {
      * @param warnings what each warning is passed to
      */
     private static void warnPlaceholders(YamlDocument document, String origin, Consumer<String> warnings) {
-        for (var string : stringsIn(document.root(), "")) {
+        for (var string : stringsWarnedAbout(document.root())) {
             var placeholders = Placeholders.scan(string.text());
             if (!placeholders.isEmpty()) {
                 warnings.accept(LoaderErrors.placed(
@@ -260,6 +320,50 @@ final class TemplateExpander {
                                 + "' is sent as written: placeholders are substituted in a template only"));
             }
         }
+    }
+
+    /**
+     * The strings of a suite document whose placeholders are sent as written: every string, but those of a
+     * request holding {@code cases} outside its {@code cases} list.
+     *
+     * @param root the suite document's root
+     * @return the strings, each with its pointer, in document order
+     */
+    private static List<Text> stringsWarnedAbout(Object root) {
+        var substituted = new ArrayList<String>();
+        requestsWithCases(root, "", substituted);
+        var result = new ArrayList<Text>();
+        for (var string : stringsIn(root, "")) {
+            if (substituted.stream().noneMatch(pointer -> outsideItsCases(string.pointer(), pointer))) {
+                result.add(string);
+            }
+        }
+        return result;
+    }
+
+    /** Collects the pointer of each request holding {@code cases} in the suite at {@code pointer}, and under it. */
+    private static void requestsWithCases(Object suite, String pointer, List<String> into) {
+        if (!(suite instanceof Map<?, ?> map)) {
+            return;
+        }
+        if (map.get(SuiteKeys.REQUESTS) instanceof List<?> requests) {
+            for (var i = 0; i < requests.size(); i++) {
+                if (holdsCases(requests.get(i))) {
+                    into.add(pointer + "/" + SuiteKeys.REQUESTS + "/" + i);
+                }
+            }
+        }
+        if (map.get(SuiteKeys.SUB_SUITES) instanceof List<?> subSuites) {
+            for (var i = 0; i < subSuites.size(); i++) {
+                requestsWithCases(subSuites.get(i), pointer + "/" + SuiteKeys.SUB_SUITES + "/" + i, into);
+            }
+        }
+    }
+
+    /** Whether {@code pointer} is inside the request at {@code request}, and not inside its {@code cases}. */
+    private static boolean outsideItsCases(String pointer, String request) {
+        var cases = request + "/" + SuiteKeys.CASES;
+        return pointer.startsWith(request + "/") && !pointer.equals(cases) && !pointer.startsWith(cases + "/");
     }
 
     /**
@@ -478,6 +582,8 @@ final class TemplateExpander {
                 var itemTo = to + "/" + result.size();
                 if (isCall(item)) {
                     splice(scope, (Map<?, ?>) item, itemFrom, to, kind, result);
+                } else if (SuiteKeys.REQUESTS.equals(kind) && holdsCases(item)) {
+                    cased(scope, (Map<?, ?>) item, itemFrom, to, result);
                 } else if (SuiteKeys.REQUESTS.equals(kind)) {
                     result.add(request(scope, item, itemFrom, itemTo));
                 } else {
@@ -541,7 +647,9 @@ final class TemplateExpander {
             var callSiteKeys = new LinkedHashMap<String, Object>();
             for (var entry : call.entrySet()) {
                 var named = String.valueOf(entry.getKey());
-                if (!SuiteKeys.TEMPLATE.equals(named) && !SuiteKeys.ARGS.equals(named)) {
+                if (!SuiteKeys.TEMPLATE.equals(named)
+                        && !SuiteKeys.ARGS.equals(named)
+                        && !SuiteKeys.CASES.equals(named)) {
                     callSiteKeys.put(named, entry.getValue());
                 }
             }
@@ -560,6 +668,10 @@ final class TemplateExpander {
                         "'" + name + "' holds " + template.kind() + ", used in "
                                 + (SuiteKeys.ASSERTIONS.equals(list) ? "an " : "a ") + list + " list");
             }
+            if (call.containsKey(SuiteKeys.CASES)) {
+                casedCall(scope, template, name, call, callSiteKeys, callPointer, listPointer, result);
+                return;
+            }
             var instance = instantiate(scope, template, name, call, callPointer);
             if (holdsCall(instance.items(), list)) {
                 instance = nestedExpanded(scope, instance, name, list);
@@ -568,6 +680,15 @@ final class TemplateExpander {
                 instance = merged(scope, instance, name, callSiteKeys, callPointer, list);
             }
             count(scope, instance.items().size(), templatePointer);
+            append(scope, instance, listPointer, result);
+        }
+
+        /**
+         * Appends {@code instance}'s items to {@code result}, the expanded list at {@code listPointer}, and
+         * their positions to the scope's index.
+         */
+        private static void append(
+                Scope scope, TemplateSubstituter.Substituted instance, String listPointer, List<Object> result) {
             var base = result.size();
             result.addAll(instance.items());
             for (var entry : instance.positions().entrySet()) {
@@ -613,8 +734,17 @@ final class TemplateExpander {
                 Scope scope, TemplateSubstituter.Substituted instance, String name, String kind) {
             var chain = new ArrayList<>(scope.chain());
             chain.add(name);
+            return expandedIn(List.copyOf(chain), instance, kind);
+        }
+
+        /**
+         * {@code instance}, a list of the kind {@code kind}, with what it holds to expand expanded as a
+         * document of its own, inside the calls of {@code chain}.
+         */
+        private TemplateSubstituter.Substituted expandedIn(
+                List<String> chain, TemplateSubstituter.Substituted instance, String kind) {
             var document = new YamlDocument(instance.items(), new SourceIndex(instance.positions()));
-            var inner = new Scope(document, origin, warnings, List.copyOf(chain));
+            var inner = new Scope(document, origin, warnings, chain);
             var items = (List<?>) list(inner, instance.items(), "", "", kind);
             inner.expanded().remove("");
             return new TemplateSubstituter.Substituted(new ArrayList<>(items), inner.expanded());
@@ -650,21 +780,425 @@ final class TemplateExpander {
                         "'" + key + "' beside '" + SuiteKeys.TEMPLATE + "' needs a template of one " + item + ", and '"
                                 + name + "' expands to " + items.size());
             }
+            return mergedOver(scope, instance, callSiteKeys, callPointer, list);
+        }
+
+        /**
+         * {@code keys}, written in the mapping at {@code patchPointer}, merged over the one item of
+         * {@code instance} at the discriminated positions of {@code list}; each value placed where it was
+         * written, and a mapping the merge built where {@code keys} are.
+         *
+         * @param scope the document {@code keys} were written in
+         * @param instance one item and its positions
+         * @param keys the keys to merge over it; not empty
+         * @param patchPointer the pointer, in that document, of the mapping holding {@code keys}
+         * @param list the kind of list the item stands in
+         * @return the merged item and its positions
+         */
+        private TemplateSubstituter.Substituted mergedOver(
+                Scope scope,
+                TemplateSubstituter.Substituted instance,
+                Map<String, Object> keys,
+                String patchPointer,
+                String list) {
             var merged = MergePatchUtils.merge(
-                    items.getFirst(),
-                    callSiteKeys,
+                    instance.items().getFirst(),
+                    keys,
                     SuiteKeys.ASSERTIONS.equals(list) ? ASSERTION_DISCRIMINATORS : REQUEST_DISCRIMINATORS);
             var positions = new LinkedHashMap<String, SourcePosition>();
             for (var entry : merged.origins().entrySet()) {
                 var pointer = entry.getKey();
                 var position = entry.getValue() == MergePatchUtils.Side.PATCH
-                        ? scope.document().positions().at(callPointer + pointer)
+                        ? scope.document().positions().at(patchPointer + pointer)
                         : Optional.ofNullable(instance.positions().get("/0" + pointer));
                 position.ifPresent(found -> positions.put("/0" + pointer, found));
             }
             var result = new ArrayList<Object>();
             result.add(merged.value());
             return new TemplateSubstituter.Substituted(result, positions);
+        }
+
+        /**
+         * Appends the requests the cases of {@code request} make to {@code result}, placing their values, as
+         * {@link #expand} says for a request with cases.
+         *
+         * @param scope the document the request stands in
+         * @param request the request, holding {@code cases}
+         * @param requestPointer its pointer in that document
+         * @param listPointer the pointer, in the expanded document, of the list it stands in
+         * @param result the expanded list, appended to
+         * @throws BratException as {@link #expand} says for cases
+         */
+        private void cased(
+                Scope scope, Map<?, ?> request, String requestPointer, String listPointer, List<Object> result) {
+            var inTemplate = !scope.chain().isEmpty();
+            var cases = checkedCases(scope, request, requestPointer, inTemplate);
+            var casesPointer = requestPointer + "/" + SuiteKeys.CASES;
+            var body = new LinkedHashMap<String, Object>();
+            for (var entry : request.entrySet()) {
+                if (!SuiteKeys.CASES.equals(String.valueOf(entry.getKey()))) {
+                    body.put(String.valueOf(entry.getKey()), entry.getValue());
+                }
+            }
+            var inline = inTemplate ? null : inlineTemplate(scope, body, requestPointer, cases, casesPointer);
+            for (var k = 0; k < cases.size(); k++) {
+                var aCase = cases.get(k);
+                var casePointer = casesPointer + "/" + k;
+                var caseName = (String) aCase.get(SuiteKeys.NAME);
+                var step = IN_CASE + " '" + caseName + "'";
+                var casePosition = scope.document().positions().at(casePointer);
+                TemplateSubstituter.Substituted instance;
+                if (inline == null) {
+                    // In a template's list the placeholders are substituted already: a case changes keys only.
+                    var positions = new LinkedHashMap<String, SourcePosition>();
+                    var casesTail = "/" + SuiteKeys.CASES;
+                    for (var entry :
+                            subtree(scope.caller().positions(), requestPointer).entrySet()) {
+                        var tail = entry.getKey().substring(requestPointer.length());
+                        if (tail.equals(casesTail) || tail.startsWith(casesTail + "/")) {
+                            continue;
+                        }
+                        positions.put(
+                                "/0" + tail,
+                                casePosition
+                                        .map(at -> withFirstStep(entry.getValue(), step, at))
+                                        .orElse(entry.getValue()));
+                    }
+                    var items = new ArrayList<Object>();
+                    items.add(TemplateSubstituter.copyOf(body));
+                    instance = new TemplateSubstituter.Substituted(items, positions);
+                } else {
+                    var given = new LinkedHashMap<String, Object>();
+                    var givenAt = new HashMap<String, String>();
+                    caseArgs(aCase, casePointer, given, givenAt);
+                    instance = new TemplateSubstituter(
+                                    scope.caller(), inline, "the request", given, givenAt, casePosition, step)
+                            .substitute();
+                }
+                finish(scope, instance, aCase, casePointer, requestPointer, listPointer, result);
+            }
+        }
+
+        /**
+         * {@code body}, a request in the suite without its {@code cases}, as a template whose args are those
+         * its cases give, each required — its placeholders checked as {@link #expand} says.
+         */
+        private Template inlineTemplate(
+                Scope scope,
+                Map<String, Object> body,
+                String requestPointer,
+                List<Map<?, ?>> cases,
+                String casesPointer) {
+            rejectUnquoted(body, requestPointer, scope.document());
+            var declared = new LinkedHashMap<String, Declared>();
+            for (var aCase : cases) {
+                if (aCase.get(SuiteKeys.ARGS) instanceof Map<?, ?> args) {
+                    for (var arg : args.keySet()) {
+                        declared.put(String.valueOf(arg), new Declared(true, null));
+                    }
+                }
+            }
+            var used = new HashSet<String>();
+            for (var string : stringsIn(body, requestPointer)) {
+                for (var placeholder : Placeholders.scan(string.text())) {
+                    if (!placeholder.named()) {
+                        throw at(scope, string.pointer(), namesNoArg(placeholder));
+                    }
+                    for (var aCase : cases) {
+                        if (!(aCase.get(SuiteKeys.ARGS) instanceof Map<?, ?> args)
+                                || !args.containsKey(placeholder.content())) {
+                            throw at(
+                                    scope,
+                                    string.pointer(),
+                                    "'" + placeholder.written() + "' has no value in case '"
+                                            + aCase.get(SuiteKeys.NAME)
+                                            + "': every case must give each placeholder of the request");
+                        }
+                    }
+                    used.add(placeholder.content());
+                }
+                var token = argWrittenAsToken(string.text(), declared.keySet());
+                if (token.isPresent()) {
+                    throw at(scope, string.pointer(), writtenAsToken(token.get()));
+                }
+            }
+            for (var k = 0; k < cases.size(); k++) {
+                if (cases.get(k).get(SuiteKeys.ARGS) instanceof Map<?, ?> args) {
+                    for (var arg : args.keySet()) {
+                        if (!used.contains(String.valueOf(arg))) {
+                            throw at(
+                                    scope,
+                                    casesPointer + "/" + k + "/" + SuiteKeys.ARGS + "/"
+                                            + JacksonUtils.pointerToken(String.valueOf(arg)),
+                                    "'" + arg + "' of case '" + cases.get(k).get(SuiteKeys.NAME)
+                                            + "' is used by no placeholder in the request");
+                        }
+                    }
+                }
+            }
+            var positions = new TreeMap<String, SourcePosition>();
+            for (var entry : subtree(scope.caller().positions(), requestPointer).entrySet()) {
+                positions.put(
+                        "/" + SuiteKeys.REQUESTS + "/0" + entry.getKey().substring(requestPointer.length()),
+                        entry.getValue());
+            }
+            var items = List.of(body);
+            var document = new YamlDocument(Map.of(SuiteKeys.REQUESTS, items), new SourceIndex(positions));
+            return new Template(document, positions, null, SuiteKeys.REQUESTS, declared, items);
+        }
+
+        /**
+         * Appends the requests the cases of {@code call} make to {@code result}, placing their values, as
+         * {@link #expand} says for a call with cases.
+         *
+         * @param scope the document the call stands in
+         * @param template the template the call uses, found and of the call's list's kind
+         * @param name the template's name
+         * @param call the call, holding {@code cases}
+         * @param callSiteKeys the call's keys other than {@code template}, {@code args} and {@code cases}
+         * @param callPointer the call's pointer in that document
+         * @param listPointer the pointer, in the expanded document, of the list it stands in
+         * @param result the expanded list, appended to
+         * @throws BratException as {@link #expand} says for a call and for cases
+         */
+        private void casedCall(
+                Scope scope,
+                Template template,
+                String name,
+                Map<?, ?> call,
+                Map<String, Object> callSiteKeys,
+                String callPointer,
+                String listPointer,
+                List<Object> result) {
+            var cases = checkedCases(scope, call, callPointer, !scope.chain().isEmpty());
+            var casesPointer = callPointer + "/" + SuiteKeys.CASES;
+            var templatePointer = callPointer + "/" + SuiteKeys.TEMPLATE;
+            var callArgs = givenArgs(scope, template, name, call, callPointer, false);
+            var callPosition = scope.document().positions().at(callPointer);
+            for (var k = 0; k < cases.size(); k++) {
+                var aCase = cases.get(k);
+                var casePointer = casesPointer + "/" + k;
+                var caseName = (String) aCase.get(SuiteKeys.NAME);
+                var given = new LinkedHashMap<>(callArgs);
+                var givenAt = new HashMap<String, String>();
+                for (var arg : callArgs.keySet()) {
+                    givenAt.put(arg, callPointer + "/" + SuiteKeys.ARGS + "/" + JacksonUtils.pointerToken(arg));
+                }
+                caseArgs(aCase, casePointer, given, givenAt);
+                for (var arg : given.keySet()) {
+                    if (!template.args().containsKey(arg)) {
+                        throw at(scope, givenAt.get(arg), notAnArg(arg, name, template));
+                    }
+                }
+                var missing = missingRequired(template, given);
+                if (!missing.isEmpty()) {
+                    throw at(
+                            scope,
+                            templatePointer,
+                            "'" + name + "' requires " + String.join(", ", missing)
+                                    + ", which neither the call nor case '" + caseName + "' gives");
+                }
+                var casePosition = scope.document().positions().at(casePointer);
+                var usedAt = callPosition.map(at -> casePosition
+                        .map(inCase -> withFirstStep(at, IN_CASE + " '" + caseName + "'", inCase))
+                        .orElse(at));
+                var instance = new TemplateSubstituter(
+                                scope.caller(), template, "'" + name + "'", given, givenAt, usedAt, USED)
+                        .substitute();
+                if (holdsCall(instance.items(), SuiteKeys.REQUESTS)) {
+                    instance = nestedExpanded(scope, instance, name, SuiteKeys.REQUESTS);
+                }
+                if (instance.items().size() != 1) {
+                    throw at(
+                            scope,
+                            casesPointer,
+                            "'" + SuiteKeys.CASES + "' needs a template of one request, and '" + name + "' expands to "
+                                    + instance.items().size());
+                }
+                if (!callSiteKeys.isEmpty()) {
+                    instance = merged(scope, instance, name, callSiteKeys, callPointer, SuiteKeys.REQUESTS);
+                }
+                finish(scope, instance, aCase, casePointer, callPointer, listPointer, result);
+            }
+        }
+
+        /**
+         * The cases of {@code holder}, a request or a call, each checked as {@link #expand} says.
+         *
+         * @param scope the document the holder stands in
+         * @param holder the request or call, holding {@code cases}
+         * @param holderPointer its pointer in that document
+         * @param inTemplate whether the document is a template's list, where a case takes no {@code args}
+         * @return the cases, each a mapping with a valid name
+         */
+        private List<Map<?, ?>> checkedCases(Scope scope, Map<?, ?> holder, String holderPointer, boolean inTemplate) {
+            var casesPointer = holderPointer + "/" + SuiteKeys.CASES;
+            if (!(holder.get(SuiteKeys.CASES) instanceof List<?> list)) {
+                throw at(scope, casesPointer, "'" + SuiteKeys.CASES + "' must be a list of cases, each a mapping");
+            }
+            if (list.isEmpty()) {
+                throw at(
+                        scope,
+                        casesPointer,
+                        "'" + SuiteKeys.CASES + "' holds no case: a request with cases needs at least one");
+            }
+            var result = new ArrayList<Map<?, ?>>();
+            var names = new HashSet<String>();
+            for (var k = 0; k < list.size(); k++) {
+                var casePointer = casesPointer + "/" + k;
+                if (!(list.get(k) instanceof Map<?, ?> aCase)) {
+                    throw at(scope, casePointer, "A case must be a mapping");
+                }
+                var namePointer = casePointer + "/" + SuiteKeys.NAME;
+                if (!(aCase.get(SuiteKeys.NAME) instanceof String caseName) || caseName.isBlank()) {
+                    throw at(
+                            scope,
+                            aCase.containsKey(SuiteKeys.NAME) ? namePointer : casePointer,
+                            "A case needs a '" + SuiteKeys.NAME + "', as text that is not blank");
+                }
+                if (caseName.contains(PATH_DELIMITER)) {
+                    throw at(
+                            scope,
+                            namePointer,
+                            "'" + caseName + "' may not be a case name: it holds '" + PATH_DELIMITER
+                                    + "', which separates the segments of a path");
+                }
+                if (!names.add(caseName)) {
+                    throw at(scope, namePointer, "Two cases are named '" + caseName + "'");
+                }
+                for (var refused : List.of(SuiteKeys.TEMPLATE, SuiteKeys.CASES)) {
+                    if (aCase.containsKey(refused)) {
+                        throw at(scope, casePointer + "/" + refused, "A case cannot hold '" + refused + "'");
+                    }
+                }
+                if (aCase.containsKey(SuiteKeys.ARGS)) {
+                    checkCaseArgs(scope, aCase.get(SuiteKeys.ARGS), casePointer + "/" + SuiteKeys.ARGS, inTemplate);
+                }
+                result.add(aCase);
+            }
+            return result;
+        }
+
+        /** Checks a case's {@code args}, at {@code argsPointer}, as {@link #expand} says. */
+        private void checkCaseArgs(Scope scope, Object args, String argsPointer, boolean inTemplate) {
+            if (inTemplate) {
+                throw at(
+                        scope,
+                        argsPointer,
+                        "'" + SuiteKeys.ARGS + "' on a case in a template: in a template, cases change the request"
+                                + " with keys; values come from the template's args");
+            }
+            if (!(args instanceof Map<?, ?> map)) {
+                throw at(scope, argsPointer, ARGS_NOT_A_MAPPING);
+            }
+            for (var entry : map.entrySet()) {
+                checkArgValue(
+                        scope,
+                        entry.getValue(),
+                        argsPointer + "/" + JacksonUtils.pointerToken(String.valueOf(entry.getKey())));
+            }
+        }
+
+        /**
+         * Rejects an arg's value, given at {@code pointer} by a call or a case, that is {@code !remove} or holds
+         * an unquoted placeholder.
+         */
+        private void checkArgValue(Scope scope, Object value, String pointer) {
+            if (value == RemoveMarker.INSTANCE) {
+                throw at(scope, pointer, "An arg cannot be '" + RemoveMarker.TAG + "'");
+            }
+            var unquoted = YamlTreeUtils.first(value, UnquotedPlaceholder.class::isInstance);
+            if (unquoted.isPresent()) {
+                throw LoaderErrors.notATemplate(
+                        origin,
+                        scope.document(),
+                        pointer + unquoted.get().pointer(),
+                        String.valueOf(unquoted.get().value()));
+            }
+        }
+
+        /** The required args of {@code template} that {@code given} lacks, each quoted, in declared order. */
+        private static List<String> missingRequired(Template template, Map<String, Object> given) {
+            var missing = new ArrayList<String>();
+            for (var entry : template.args().entrySet()) {
+                if (entry.getValue().required() && !given.containsKey(entry.getKey())) {
+                    missing.add("'" + entry.getKey() + "'");
+                }
+            }
+            return missing;
+        }
+
+        /**
+         * Lays the {@code args} of {@code aCase} over {@code given}, key by key, recording where each was
+         * written in {@code givenAt}.
+         */
+        private static void caseArgs(
+                Map<?, ?> aCase, String casePointer, Map<String, Object> given, Map<String, String> givenAt) {
+            if (aCase.get(SuiteKeys.ARGS) instanceof Map<?, ?> args) {
+                for (var entry : args.entrySet()) {
+                    var arg = String.valueOf(entry.getKey());
+                    given.put(arg, entry.getValue());
+                    givenAt.put(arg, casePointer + "/" + SuiteKeys.ARGS + "/" + JacksonUtils.pointerToken(arg));
+                }
+            }
+        }
+
+        /**
+         * Makes one case's request out of {@code instance}, its one item: the case's keys merged over it, its
+         * name given, the calls the case's keys brought expanded; then counts and appends it.
+         *
+         * @param scope the document the request or call stands in
+         * @param instance the request, before the case's keys, and its positions
+         * @param aCase the case
+         * @param casePointer the case's pointer in that document
+         * @param holderPointer the pointer of the request or call holding the case
+         * @param listPointer the pointer, in the expanded document, of the list it stands in
+         * @param result the expanded list, appended to
+         */
+        private void finish(
+                Scope scope,
+                TemplateSubstituter.Substituted instance,
+                Map<?, ?> aCase,
+                String casePointer,
+                String holderPointer,
+                String listPointer,
+                List<Object> result) {
+            var caseKeys = new LinkedHashMap<String, Object>();
+            for (var entry : aCase.entrySet()) {
+                var key = String.valueOf(entry.getKey());
+                if (!SuiteKeys.NAME.equals(key) && !SuiteKeys.ARGS.equals(key)) {
+                    caseKeys.put(key, entry.getValue());
+                }
+            }
+            if (!caseKeys.isEmpty()) {
+                instance = mergedOver(scope, instance, caseKeys, casePointer, SuiteKeys.REQUESTS);
+            }
+            if (!(instance.items().getFirst() instanceof Map<?, ?> request)
+                    || !(request.get(SuiteKeys.NAME) instanceof String requestName)) {
+                throw at(
+                        scope,
+                        holderPointer,
+                        "A request with '" + SuiteKeys.CASES + "' needs a '" + SuiteKeys.NAME
+                                + "', as text: each case's request is named after it");
+            }
+            var named = new LinkedHashMap<String, Object>();
+            for (var entry : request.entrySet()) {
+                named.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+            named.put(SuiteKeys.NAME, requestName + " [" + aCase.get(SuiteKeys.NAME) + "]");
+            var positions = new LinkedHashMap<>(instance.positions());
+            scope.document()
+                    .positions()
+                    .at(casePointer + "/" + SuiteKeys.NAME)
+                    .ifPresent(at -> positions.put("/0/" + SuiteKeys.NAME, at));
+            var items = new ArrayList<Object>();
+            items.add(named);
+            instance = new TemplateSubstituter.Substituted(items, positions);
+            if (assertionsCallTemplate(named)) {
+                instance = expandedIn(scope.chain(), instance, SuiteKeys.REQUESTS);
+            }
+            count(scope, 1, casePointer);
+            append(scope, instance, listPointer, result);
         }
 
         /**
@@ -693,48 +1227,37 @@ final class TemplateExpander {
          */
         private Map<String, Object> givenArgs(
                 Scope scope, Template template, String name, Map<?, ?> call, String callPointer) {
+            return givenArgs(scope, template, name, call, callPointer, true);
+        }
+
+        /**
+         * The args {@code call} gives, checked against what {@code template} declares; whether each required
+         * one is given only when {@code complete}, since a case may give the rest.
+         *
+         * @return each given arg's value by name, in the order the call wrote them
+         */
+        private Map<String, Object> givenArgs(
+                Scope scope, Template template, String name, Map<?, ?> call, String callPointer, boolean complete) {
             var argsPointer = callPointer + "/" + SuiteKeys.ARGS;
             var result = new LinkedHashMap<String, Object>();
             if (call.containsKey(SuiteKeys.ARGS)) {
                 if (!(call.get(SuiteKeys.ARGS) instanceof Map<?, ?> args)) {
-                    throw at(
-                            scope,
-                            argsPointer,
-                            "'" + SuiteKeys.ARGS + "' must be a mapping from each arg's name to its value");
+                    throw at(scope, argsPointer, ARGS_NOT_A_MAPPING);
                 }
                 for (var entry : args.entrySet()) {
                     var arg = String.valueOf(entry.getKey());
                     var pointer = argsPointer + "/" + JacksonUtils.pointerToken(arg);
                     if (!template.args().containsKey(arg)) {
-                        throw at(
-                                scope,
-                                pointer,
-                                "'" + arg + "' is not an arg of '" + name + "', which declares "
-                                        + (template.args().isEmpty()
-                                                ? "none"
-                                                : String.join(
-                                                        ", ", template.args().keySet())));
+                        throw at(scope, pointer, notAnArg(arg, name, template));
                     }
-                    if (entry.getValue() == RemoveMarker.INSTANCE) {
-                        throw at(scope, pointer, "An arg cannot be '" + RemoveMarker.TAG + "'");
-                    }
-                    var unquoted = YamlTreeUtils.first(entry.getValue(), UnquotedPlaceholder.class::isInstance);
-                    if (unquoted.isPresent()) {
-                        throw LoaderErrors.notATemplate(
-                                origin,
-                                scope.document(),
-                                pointer + unquoted.get().pointer(),
-                                String.valueOf(unquoted.get().value()));
-                    }
+                    checkArgValue(scope, entry.getValue(), pointer);
                     result.put(arg, entry.getValue());
                 }
             }
-            var missing = new ArrayList<String>();
-            for (var entry : template.args().entrySet()) {
-                if (entry.getValue().required() && !result.containsKey(entry.getKey())) {
-                    missing.add("'" + entry.getKey() + "'");
-                }
+            if (!complete) {
+                return result;
             }
+            var missing = missingRequired(template, result);
             if (!missing.isEmpty()) {
                 throw at(
                         scope,
@@ -742,6 +1265,14 @@ final class TemplateExpander {
                         "'" + name + "' requires " + String.join(", ", missing) + ", which the call does not give");
             }
             return result;
+        }
+
+        /** The message for {@code arg}, given to the template {@code name}, which does not declare it. */
+        private static String notAnArg(String arg, String name, Template template) {
+            return "'" + arg + "' is not an arg of '" + name + "', which declares "
+                    + (template.args().isEmpty()
+                            ? "none"
+                            : String.join(", ", template.args().keySet()));
         }
 
         /** The template called {@code name}, found and checked the first time, as found after that. */
@@ -903,6 +1434,11 @@ final class TemplateExpander {
             }
         }
 
+        /** The message for an arg written as a {@code ${…}} token rather than a placeholder. */
+        private static String writtenAsToken(String arg) {
+            return "'" + arg + "' is written as a ${…} token: template args are written {{" + arg + "}}";
+        }
+
         /** The message for a placeholder that names nothing, or names no declared arg. */
         private static String namesNoArg(Placeholders.Placeholder placeholder) {
             return placeholder.named()
@@ -936,12 +1472,7 @@ final class TemplateExpander {
                 }
                 var token = argWrittenAsToken(string.text(), args.keySet());
                 if (token.isPresent()) {
-                    throw LoaderErrors.at(
-                            origin,
-                            inTemplate,
-                            string.pointer(),
-                            "'" + token.get() + "' is written as a ${…} token: template args are written {{"
-                                    + token.get() + "}}");
+                    throw LoaderErrors.at(origin, inTemplate, string.pointer(), writtenAsToken(token.get()));
                 }
             }
             for (var declared : args.values()) {
@@ -1047,16 +1578,39 @@ final class TemplateExpander {
      * template adds each call around it, innermost first.
      */
     static SourcePosition placed(SourcePosition position, String templateOrigin, Optional<SourcePosition> call) {
+        return placed(position, templateOrigin, USED, call);
+    }
+
+    /**
+     * {@code position}, in the template at {@code templateOrigin}, taken to {@code call} by a step
+     * {@code relation}: as {@link #placed(SourcePosition, String, Optional)}, with that step in place of
+     * {@value #USED}.
+     */
+    static SourcePosition placed(
+            SourcePosition position, String templateOrigin, String relation, Optional<SourcePosition> call) {
         var inFile = position.inFile(templateOrigin);
         if (call.isEmpty()) {
             return inFile;
         }
         var at = call.get();
-        var result = inFile.via(USED, new SourcePosition(at.file(), at.line(), at.column(), List.of()));
+        var result = inFile.via(relation, alone(at));
         for (var step : at.via()) {
             result = result.via(step.relation(), step.position());
         }
         return result;
+    }
+
+    /** {@code position} without its chain. */
+    private static SourcePosition alone(SourcePosition position) {
+        return new SourcePosition(position.file(), position.line(), position.column(), List.of());
+    }
+
+    /** {@code position} with one step first in its chain, to {@code to} alone. */
+    private static SourcePosition withFirstStep(SourcePosition position, String relation, SourcePosition to) {
+        var chain = new ArrayList<SourcePosition.Via>();
+        chain.add(new SourcePosition.Via(relation, alone(to)));
+        chain.addAll(position.via());
+        return new SourcePosition(position.file(), position.line(), position.column(), chain);
     }
 
     /**
@@ -1086,16 +1640,22 @@ final class TemplateExpander {
     }
 
     /**
-     * Whether {@code items}, a substituted template list of the kind {@code list}, holds a call: one of its
-     * items, or for {@code requests} a call in one of its requests' {@code assertions}.
+     * Whether {@code items}, a list of the kind {@code list}, holds something to expand: a call among its
+     * items, or for {@code requests} a call in one of its requests' {@code assertions} or a request with
+     * {@code cases}.
      */
     private static boolean holdsCall(List<?> items, String list) {
         for (var item : items) {
-            if (isCall(item) || SuiteKeys.REQUESTS.equals(list) && assertionsCallTemplate(item)) {
+            if (isCall(item) || SuiteKeys.REQUESTS.equals(list) && (assertionsCallTemplate(item) || holdsCases(item))) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** Whether {@code item} of a list of requests is a request, not a call, holding {@code cases}. */
+    private static boolean holdsCases(Object item) {
+        return item instanceof Map<?, ?> map && map.containsKey(SuiteKeys.CASES) && !isCall(item);
     }
 
     /** Whether {@code request} holds a template call in its {@code responseActions.assertions}. */
@@ -1108,7 +1668,7 @@ final class TemplateExpander {
 
     /**
      * Whether a suite, or a suite under it, holds a template call in its {@code requests}, or in the
-     * {@code assertions} of one of them.
+     * {@code assertions} of one of them, or a request with {@code cases}.
      *
      * @param suite a suite of the composed tree
      * @return whether a call is there
@@ -1119,7 +1679,7 @@ final class TemplateExpander {
         }
         if (map.get(SuiteKeys.REQUESTS) instanceof List<?> requests) {
             for (var request : requests) {
-                if (isCall(request) || assertionsCallTemplate(request)) {
+                if (isCall(request) || assertionsCallTemplate(request) || holdsCases(request)) {
                     return true;
                 }
             }

@@ -13,6 +13,9 @@ package dev.pbroman.brat.core.loader;
  */
 public final class SuiteKeys {
 
+    /** The name of a suite, a request or a case. */
+    public static final String NAME = "name";
+
     /** A suite's list of requests. */
     public static final String REQUESTS = "requests";
 

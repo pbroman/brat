@@ -119,7 +119,6 @@ class SuiteSchemaTest {
     @ParameterizedTest
     @ValueSource(
             classes = {
-                Request.class,
                 HttpBody.class,
                 Auth.class,
                 Condition.class,
@@ -137,14 +136,42 @@ class SuiteSchemaTest {
         assertThat(schemaKeys(definition)).isEqualTo(boundKeys(type));
     }
 
+    @Test
+    void committedSchema_requestKeysAreTheKeysJacksonBindsPlusCases() throws IOException {
+        // given - the loader consumes cases before binding
+        var expected = boundKeys(Request.class);
+        expected.add(SuiteKeys.CASES);
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path("Request");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
+    }
+
+    @Test
+    void committedSchema_caseKeysAreTheKeysJacksonBindsOnARequestPlusArgs() throws IOException {
+        // given
+        var expected = boundKeys(Request.class);
+        expected.add(SuiteKeys.ARGS);
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path("Case");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
+    }
+
     @ParameterizedTest
     @ValueSource(classes = {Request.class, Assertion.class})
-    void committedSchema_callKeysAreTheKeysJacksonBindsOnWhatItStandsInForPlusTemplateAndArgs(Class<?> type)
-            throws IOException {
-        // given
+    void committedSchema_callKeysAreTheKeysOfWhatItStandsInForPlusTemplateAndArgs(Class<?> type) throws IOException {
+        // given - a request's keys include cases
         var expected = boundKeys(type);
         expected.add(SuiteKeys.TEMPLATE);
         expected.add(SuiteKeys.ARGS);
+        if (type == Request.class) {
+            expected.add(SuiteKeys.CASES);
+        }
 
         // when
         var definition = JSON.readTree(committed()).path("$defs").path(type.getSimpleName() + "TemplateCall");

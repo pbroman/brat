@@ -42,8 +42,12 @@ final class TemplateSubstituter {
 
     private final TemplateExpander.Caller caller;
     private final TemplateExpander.Template template;
-    private final String name;
+    /** What the function-arg warning calls the list it substitutes: a template's name quoted, or the request. */
+    private final String subject;
+
     private final Optional<SourcePosition> callPosition;
+    /** How a value from the template got to the call: {@link TemplateExpander#USED}, or a case's step. */
+    private final String relation;
     /** Each arg whose value is from the call. */
     private final Set<String> given;
     /** Each arg's value: the given ones as given, then the defaults, substituted. */
@@ -68,15 +72,55 @@ final class TemplateSubstituter {
             String name,
             Map<String, Object> givenArgs,
             String callPointer) {
+        this(
+                caller,
+                template,
+                "'" + name + "'",
+                givenArgs,
+                argPointers(givenArgs, callPointer),
+                caller.document().positions().at(callPointer),
+                TemplateExpander.USED);
+    }
+
+    /**
+     * Prepares a substitution whose args were written in more than one place — a call's and a case's — or
+     * whose template's values reach the caller by another step than {@link TemplateExpander#USED}.
+     *
+     * @param caller the document the call is in
+     * @param template the template it calls, checked
+     * @param subject what a warning calls the list substituted: the template's name in quotes, or
+     *        {@code the request} for a request standing in for a template
+     * @param givenArgs the args given, checked, by name
+     * @param givenAt the pointer, in the caller's document, each given arg's value was written at
+     * @param usedAt the position a value of the template is used at, its own chain appended after the step
+     *        to it; empty to place such a value in the template's file alone
+     * @param relation the step a value of the template takes to {@code usedAt}
+     */
+    TemplateSubstituter(
+            TemplateExpander.Caller caller,
+            TemplateExpander.Template template,
+            String subject,
+            Map<String, Object> givenArgs,
+            Map<String, String> givenAt,
+            Optional<SourcePosition> usedAt,
+            String relation) {
         this.caller = caller;
         this.template = template;
-        this.name = name;
-        this.callPosition = caller.document().positions().at(callPointer);
+        this.subject = subject;
+        this.callPosition = usedAt;
+        this.relation = relation;
         this.given = givenArgs.keySet();
         values.putAll(givenArgs);
+        writtenAt.putAll(givenAt);
+    }
+
+    /** Where a call at {@code callPointer} wrote each of {@code givenArgs}: in its {@code args}. */
+    private static Map<String, String> argPointers(Map<String, Object> givenArgs, String callPointer) {
+        var result = new HashMap<String, String>();
         for (var arg : givenArgs.keySet()) {
-            writtenAt.put(arg, callPointer + "/" + SuiteKeys.ARGS + "/" + JacksonUtils.pointerToken(arg));
+            result.put(arg, callPointer + "/" + SuiteKeys.ARGS + "/" + JacksonUtils.pointerToken(arg));
         }
+        return result;
     }
 
     /**
@@ -197,7 +241,7 @@ final class TemplateSubstituter {
         for (var entry : TemplateExpander.subtree(index, source).entrySet()) {
             var position = fromCall
                     ? entry.getValue()
-                    : TemplateExpander.placed(entry.getValue(), template.origin(), callPosition);
+                    : TemplateExpander.placed(entry.getValue(), template.origin(), relation, callPosition);
             into.put(to + entry.getKey().substring(source.length()), position);
         }
     }
@@ -209,8 +253,8 @@ final class TemplateSubstituter {
             if (entry.getValue() > 1
                     && values.get(arg) instanceof String text
                     && text.contains(TOKEN_PREFIX + FUNCTION_PREFIX)) {
-                var message = "'" + arg + "' holds a function call and lands in " + entry.getValue() + " places of '"
-                        + name + "', and each runs it anew. To send one value, pass it once and read it back from"
+                var message = "'" + arg + "' holds a function call and lands in " + entry.getValue() + " places of "
+                        + subject + ", and each runs it anew. To send one value, pass it once and read it back from"
                         + " the response, or fix it in setVars and pass ${vars.…}";
                 var pointer = writtenAt.get(arg);
                 caller.warnings()
@@ -226,7 +270,7 @@ final class TemplateSubstituter {
     /** Where the template wrote the value at {@code pointer}, used at this call. */
     private Optional<SourcePosition> inTemplate(String pointer) {
         return Optional.ofNullable(template.positions().get(pointer))
-                .map(position -> TemplateExpander.placed(position, template.origin(), callPosition));
+                .map(position -> TemplateExpander.placed(position, template.origin(), relation, callPosition));
     }
 
     /** A document placing only {@code pointer}, in the template, used at this call. */
@@ -247,7 +291,7 @@ final class TemplateSubstituter {
      * @param node a tree
      * @return its copy; a scalar as it is
      */
-    private static Object copyOf(Object node) {
+    static Object copyOf(Object node) {
         if (node instanceof Map<?, ?> map) {
             var copy = new LinkedHashMap<String, Object>();
             for (var entry : map.entrySet()) {

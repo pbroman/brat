@@ -7,8 +7,10 @@
  */
 package dev.pbroman.brat.core.loader;
 
-import java.util.HashSet;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import dev.pbroman.brat.core.data.Auth;
@@ -51,10 +53,15 @@ final class SuiteChecks {
      * @throws BratException on the first rule a node breaks: a missing
      *         name, a {@code /} inside one, two siblings sharing one, two requests sharing an
      *         {@code id}, {@code constants} below the root, a {@code repeatUntil} with no
-     *         {@code condition}, or an {@code auth} breaking {@link #checkAuth}'s rules
+     *         {@code condition}, or an {@code auth} breaking {@link #checkAuth}'s rules. Two siblings sharing
+     *         a name and two requests sharing an id are reported at the second, the message naming where the
+     *         first is, and — when both values were written at one place and copied by the loader — saying
+     *         how to tell them apart: for a value copied into each case of a request, an {@code id} set on
+     *         each case; for a value a template gives at each use, one built from an arg, or for a name, a
+     *         {@code name:} beside {@code template:}
      */
     static void check(TestSuite suite, YamlDocument document, String origin, Set<String> authTypes) {
-        var ids = new HashSet<String>();
+        var ids = new HashMap<String, String>();
         checkSuite(suite, "", true, ids, document, origin, authTypes);
     }
 
@@ -64,7 +71,7 @@ final class SuiteChecks {
      * @param suite the suite to check
      * @param pointer the suite's JSON Pointer
      * @param isRoot whether this is the document's root suite
-     * @param ids the authored ids seen so far, added to
+     * @param ids the authored ids seen so far, each with the pointer of the request that claimed it; added to
      * @param document the converted document
      * @param origin what to call the document
      * @param authTypes the auth types a token-free {@code type} may name
@@ -73,7 +80,7 @@ final class SuiteChecks {
             TestSuite suite,
             String pointer,
             boolean isRoot,
-            Set<String> ids,
+            Map<String, String> ids,
             YamlDocument document,
             String origin,
             Set<String> authTypes) {
@@ -88,7 +95,7 @@ final class SuiteChecks {
                             + "every later sibling, which is not what the word promises");
         }
 
-        var siblings = new LinkedHashSet<String>();
+        var siblings = new LinkedHashMap<String, String>();
         var requests = suite.requests();
         for (var i = 0; i < requests.size(); i++) {
             var request = requests.get(i);
@@ -197,41 +204,105 @@ final class SuiteChecks {
      * Claims a name among its siblings — requests and subSuites share one namespace, since both
      * contribute a path segment.
      *
-     * @param siblings the names claimed so far under this parent
+     * @param siblings the names claimed so far under this parent, each with the pointer of its node
      * @param name the name to claim
      * @param pointer the node's JSON Pointer
      * @param document the converted document
      * @param origin what to call the document
      */
     private static void claimSibling(
-            Set<String> siblings, String name, String pointer, YamlDocument document, String origin) {
-        if (!siblings.add(name)) {
-            throw LoaderErrors.at(
-                    origin,
+            Map<String, String> siblings, String name, String pointer, YamlDocument document, String origin) {
+        var first = siblings.putIfAbsent(name, pointer);
+        if (first != null) {
+            throw duplicate(
+                    "Two siblings are named '" + name + "'. They would share one address",
+                    first + "/" + SuiteKeys.NAME,
+                    pointer + "/" + SuiteKeys.NAME,
+                    true,
                     document,
-                    pointer + "/name",
-                    "Two siblings are named '" + name + "'. They would share one address");
+                    origin);
         }
     }
 
     /**
      * Claims a request's authored id across the whole document.
      *
-     * @param ids the ids claimed so far
+     * @param ids the ids claimed so far, each with the pointer of the request that claimed it
      * @param request the request
      * @param pointer the request's JSON Pointer
      * @param document the converted document
      * @param origin what to call the document
      */
     private static void claimId(
-            Set<String> ids, Request request, String pointer, YamlDocument document, String origin) {
-        if (request.id() != null && !ids.add(request.id())) {
-            throw LoaderErrors.at(
-                    origin,
-                    document,
-                    pointer + "/id",
-                    "Two requests declare the id '" + request.id() + "'. An id correlates one request "
-                            + "across runs, so it must name one");
+            Map<String, String> ids, Request request, String pointer, YamlDocument document, String origin) {
+        if (request.id() == null) {
+            return;
         }
+        var first = ids.putIfAbsent(request.id(), pointer);
+        if (first != null) {
+            throw duplicate(
+                    "Two requests declare the id '" + request.id() + "'. An id correlates one request "
+                            + "across runs, so it must name one",
+                    first + "/id",
+                    pointer + "/id",
+                    false,
+                    document,
+                    origin);
+        }
+    }
+
+    /**
+     * The error for a value two nodes share, placed at the second, naming where the first is and, when both
+     * were copied from one place, how to tell them apart — as {@link #check} says.
+     *
+     * @param message what is wrong
+     * @param firstPointer the pointer of the first node's value
+     * @param secondPointer the pointer of the second node's value
+     * @param isName whether the value is a name, rather than an id
+     * @param document the converted document
+     * @param origin what to call the document
+     * @return the exception to throw
+     */
+    private static BratException duplicate(
+            String message,
+            String firstPointer,
+            String secondPointer,
+            boolean isName,
+            YamlDocument document,
+            String origin) {
+        var second = document.positions().at(secondPointer);
+        var first = document.positions().at(firstPointer);
+        var lead = second.map(found -> found.fileOr(origin)).orElse(origin);
+        var where = first.map(found -> " (the first at " + found.render(origin, lead) + ")")
+                .orElse("");
+        var hint = first.isPresent() && second.isPresent() ? hint(first.get(), second.get(), isName) : "";
+        return LoaderErrors.at(origin, document, secondPointer, message + where + hint);
+    }
+
+    /**
+     * How to tell two values apart that were written at one place and copied by template expansion, which
+     * copies a value in one of two ways: into each case of a request, or by a template at each use. The way
+     * is the first step at which the two values' chains part.
+     *
+     * @param first where the first value sits
+     * @param second where the second sits
+     * @param isName whether the values are names
+     * @return the hint, led by {@code "; "}; {@code ""} for two values written apart
+     */
+    private static String hint(SourcePosition first, SourcePosition second, boolean isName) {
+        var sameSpot = Objects.equals(first.file(), second.file())
+                && first.line() == second.line()
+                && first.column() == second.column();
+        var steps = Math.min(first.via().size(), second.via().size());
+        for (var i = 0; sameSpot && i < steps; i++) {
+            var step = first.via().get(i);
+            if (!step.equals(second.via().get(i))) {
+                return step.relation().startsWith(TemplateExpander.IN_CASE)
+                        ? "; it is copied into each case: set 'id:' on each case instead"
+                        : "; a template gives it at each use: build it from an arg"
+                                + (isName ? ", or set 'name:' beside 'template:'" : "");
+            }
+        }
+        return "";
     }
 }

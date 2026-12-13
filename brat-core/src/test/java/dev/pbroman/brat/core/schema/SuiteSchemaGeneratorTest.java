@@ -511,6 +511,67 @@ class SuiteSchemaGeneratorTest {
         assertThat(errors).isNotEmpty();
     }
 
+    // --- cases ---
+
+    @Test
+    void generate_acceptsCasesOnARequestAndOnACall() {
+        // when
+        var errors = validate("""
+                requests:
+                  - name: read
+                    cases:
+                      - name: as admin
+                        args:
+                          role: admin
+                        auth:
+                          type: bearer
+                  - template: read-user
+                    cases:
+                      - name: alice
+                        id: read-alice
+                """);
+
+        // then
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void generate_requiresANameOnACase() {
+        // when
+        var errors = validate("requests:\n  - name: read\n    cases:\n      - args:\n          a: 1\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_rejectsAnEmptyListOfCases() {
+        // when
+        var errors = validate("requests:\n  - name: read\n    cases: []\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_rejectsAKeyOnACaseThatARequestDoesNotHave() {
+        // when
+        var errors = validate("requests:\n  - name: read\n    cases:\n      - name: a\n        nmae: b\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_rejectsCasesInACase() {
+        // when
+        var errors = validate(
+                "requests:\n  - name: read\n    cases:\n      - name: a\n        cases:\n          - name: b\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
     // --- defaults ---
 
     @Test
