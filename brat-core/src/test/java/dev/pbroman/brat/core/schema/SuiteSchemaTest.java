@@ -150,13 +150,57 @@ class SuiteSchemaTest {
     }
 
     @Test
-    void committedSchema_caseKeysAreTheKeysJacksonBindsOnARequestPlusArgs() throws IOException {
+    void committedSchema_requestCaseKeysAreTheKeysJacksonBindsOnARequestPlusArgs() throws IOException {
         // given
         var expected = boundKeys(Request.class);
         expected.add(SuiteKeys.ARGS);
 
         // when
-        var definition = JSON.readTree(committed()).path("$defs").path("Case");
+        var definition = JSON.readTree(committed()).path("$defs").path("RequestCase");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
+    }
+
+    @Test
+    void committedSchema_subSuiteKeysAreTheKeysJacksonBindsOnATestSuitePlusDefaultsAndCases() throws IOException {
+        // given - the loader consumes defaults and cases before binding
+        var expected = boundKeys(TestSuite.class);
+        expected.add(SuiteKeys.DEFAULTS);
+        expected.add(SuiteKeys.CASES);
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path("SubSuite");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
+    }
+
+    @Test
+    void committedSchema_suiteCaseKeysAreTheKeysJacksonBindsOnATestSuitePlusDefaultsAndArgs() throws IOException {
+        // given
+        var expected = boundKeys(TestSuite.class);
+        expected.add(SuiteKeys.DEFAULTS);
+        expected.add(SuiteKeys.ARGS);
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path("SuiteCase");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
+    }
+
+    @Test
+    void committedSchema_suiteCallKeysAreASubSuitesKeysPlusTemplateAndArgs() throws IOException {
+        // given
+        var expected = boundKeys(TestSuite.class);
+        expected.add(SuiteKeys.DEFAULTS);
+        expected.add(SuiteKeys.CASES);
+        expected.add(SuiteKeys.TEMPLATE);
+        expected.add(SuiteKeys.ARGS);
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path("SuiteTemplateCall");
 
         // then
         assertThat(schemaKeys(definition)).isEqualTo(expected);

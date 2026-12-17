@@ -57,7 +57,10 @@ final class SuiteSchemaGenerator {
     private static final String TITLE = "BRAT suite";
     private static final String REQUEST_CALL = "RequestTemplateCall";
     private static final String ASSERTION_CALL = "AssertionTemplateCall";
-    private static final String CASE = "Case";
+    private static final String SUITE_CALL = "SuiteTemplateCall";
+    private static final String SUB_SUITE = "SubSuite";
+    private static final String REQUEST_CASE = "RequestCase";
+    private static final String SUITE_CASE = "SuiteCase";
     private static final String CASE_CALL = "CaseTemplateCall";
     private static final String PROTOCOL = "protocol";
     private static final String FUNC = SuiteKeys.FUNC;
@@ -103,12 +106,18 @@ final class SuiteSchemaGenerator {
      *       each described as there — is accepted as an item of {@code requests}, beside a {@code Request},
      *       defined once as {@code RequestTemplateCall} with a {@code Request}'s keys; and as an item of a
      *       request's {@code assertions}, beside an {@code Assertion}, defined once as
-     *       {@code AssertionTemplateCall} with an {@code Assertion}'s keys. An item holding {@code template}
-     *       is checked as a call, any other as a request or an assertion, so an error in either is reported
-     *       against the one it is.</li>
+     *       {@code AssertionTemplateCall} with an {@code Assertion}'s keys; and as an item of
+     *       {@code subSuites}, the root's and a sub-suite's, beside a {@code SubSuite}, defined once as
+     *       {@code SuiteTemplateCall} with a {@code SubSuite}'s keys. An item holding {@code template} is
+     *       checked as a call, any other as a request, an assertion or a sub-suite, so an error in either is
+     *       reported against the one it is.</li>
+     *   <li><strong>A sub-suite</strong>, an item of {@code subSuites}, is a {@code SubSuite}: the root's keys
+     *       plus {@code cases}. The root takes no {@code cases}.</li>
      *   <li><strong>{@code cases}</strong> on a {@code Request}, and so on a {@code RequestTemplateCall}, is a
-     *       list of at least one {@code Case}: a {@code Request}'s keys but {@code cases}, plus {@code args},
-     *       a mapping of any values; {@code name} is required. An item holding {@code template} is a
+     *       list of at least one {@code RequestCase}: a {@code Request}'s keys but {@code cases}, plus
+     *       {@code args}, a mapping of any values; {@code name} is required. On a {@code SubSuite}, and so on
+     *       a {@code SuiteTemplateCall}, it is a list of at least one {@code SuiteCase}, made from a
+     *       {@code SubSuite}'s keys the same way. In either, an item holding {@code template} is a
      *       {@code CaseTemplateCall} instead: {@code template}, required, and {@code args}, nothing else.</li>
      *   <li><strong>An HTTP {@code body}</strong> holds exactly one of {@code raw}, {@code file},
      *       {@code form} and {@code json}. {@code json} accepts any value but {@code null}, which the
@@ -158,10 +167,21 @@ final class SuiteSchemaGenerator {
         defaults.putObject("properties").putObject(HTTP).put("$ref", "#/$defs/HttpRequestDefinition");
         defaults.putObject("additionalProperties").put("type", "object");
         var definitions = schema.withObject("$defs");
-        addCases(definitions);
+        addCaseCall(definitions);
+        addCases(definitions.withObject("Request").withObject("properties"), definitions, REQUEST_CASE);
         addCall(definitions, REQUEST_CALL, "Request");
         addCall(definitions, ASSERTION_CALL, "Assertion");
-        callOrItem(schema.withObject("properties").withObject(SuiteKeys.REQUESTS), REQUEST_CALL, "Request");
+        var rootKeys = schema.withObject("properties");
+        callOrItem(rootKeys.withObject(SuiteKeys.REQUESTS), REQUEST_CALL, "Request");
+        var subSuite = definitions.putObject(SUB_SUITE);
+        subSuite.put("type", "object");
+        var subSuiteKeys = subSuite.putObject("properties");
+        subSuiteKeys.setAll(rootKeys.deepCopy());
+        subSuite.put("additionalProperties", false);
+        callOrItem(rootKeys.withObject(SuiteKeys.SUB_SUITES), SUITE_CALL, SUB_SUITE);
+        callOrItem(subSuiteKeys.withObject(SuiteKeys.SUB_SUITES), SUITE_CALL, SUB_SUITE);
+        addCases(subSuiteKeys, definitions, SUITE_CASE);
+        addCall(definitions, SUITE_CALL, SUB_SUITE);
         callOrItem(
                 definitions
                         .withObject("ResponseActions")
@@ -174,20 +194,11 @@ final class SuiteSchemaGenerator {
     }
 
     /**
-     * Defines a {@code Case} from a {@code Request}'s keys and a {@code CaseTemplateCall}, then gives the
-     * {@code Request} its {@code cases}.
+     * Defines the {@code CaseTemplateCall}: {@code template}, required, and {@code args}.
      *
-     * @param definitions the schema's {@code $defs}, holding {@code Request}
+     * @param definitions the schema's {@code $defs}
      */
-    private static void addCases(ObjectNode definitions) {
-        var requestKeys = definitions.withObject("Request").withObject("properties");
-        var caseDefinition = definitions.putObject(CASE);
-        caseDefinition.put("type", "object");
-        var keys = caseDefinition.putObject("properties");
-        keys.setAll(requestKeys.deepCopy());
-        keys.putObject(SuiteKeys.ARGS).put("type", "object");
-        caseDefinition.putArray("required").add(SuiteKeys.NAME);
-        caseDefinition.put("additionalProperties", false);
+    private static void addCaseCall(ObjectNode definitions) {
         var call = definitions.putObject(CASE_CALL);
         call.put("type", "object");
         var callKeys = call.putObject("properties");
@@ -195,10 +206,28 @@ final class SuiteSchemaGenerator {
         callKeys.putObject(SuiteKeys.ARGS).put("type", "object");
         call.putArray("required").add(SuiteKeys.TEMPLATE);
         call.put("additionalProperties", false);
-        var cases = requestKeys.putObject(SuiteKeys.CASES);
+    }
+
+    /**
+     * Defines a case, {@code caseName}, from the keys {@code holderKeys} of what holds it, then gives those
+     * keys {@code cases}: a list of at least one such case or {@code CaseTemplateCall}.
+     *
+     * @param holderKeys the properties of a request or a sub-suite, without {@code cases}
+     * @param definitions the schema's {@code $defs}, holding {@code CaseTemplateCall}
+     * @param caseName the case's definition name
+     */
+    private static void addCases(ObjectNode holderKeys, ObjectNode definitions, String caseName) {
+        var caseDefinition = definitions.putObject(caseName);
+        caseDefinition.put("type", "object");
+        var keys = caseDefinition.putObject("properties");
+        keys.setAll(holderKeys.deepCopy());
+        keys.putObject(SuiteKeys.ARGS).put("type", "object");
+        caseDefinition.putArray("required").add(SuiteKeys.NAME);
+        caseDefinition.put("additionalProperties", false);
+        var cases = holderKeys.putObject(SuiteKeys.CASES);
         cases.put("type", "array");
         cases.put("minItems", 1);
-        callOrItem(cases, CASE_CALL, CASE);
+        callOrItem(cases, CASE_CALL, caseName);
     }
 
     /**

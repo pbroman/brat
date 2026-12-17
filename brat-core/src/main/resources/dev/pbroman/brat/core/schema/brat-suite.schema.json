@@ -226,7 +226,7 @@
               "$ref" : "#/$defs/CaseTemplateCall"
             },
             "else" : {
-              "$ref" : "#/$defs/Case"
+              "$ref" : "#/$defs/RequestCase"
             }
           }
         }
@@ -274,7 +274,20 @@
       },
       "additionalProperties" : false
     },
-    "Case" : {
+    "CaseTemplateCall" : {
+      "type" : "object",
+      "properties" : {
+        "template" : {
+          "type" : "string"
+        },
+        "args" : {
+          "type" : "object"
+        }
+      },
+      "required" : [ "template" ],
+      "additionalProperties" : false
+    },
+    "RequestCase" : {
       "type" : "object",
       "properties" : {
         "auth" : {
@@ -318,19 +331,6 @@
         }
       },
       "required" : [ "name" ],
-      "additionalProperties" : false
-    },
-    "CaseTemplateCall" : {
-      "type" : "object",
-      "properties" : {
-        "template" : {
-          "type" : "string"
-        },
-        "args" : {
-          "type" : "object"
-        }
-      },
-      "required" : [ "template" ],
       "additionalProperties" : false
     },
     "RequestTemplateCall" : {
@@ -383,7 +383,7 @@
               "$ref" : "#/$defs/CaseTemplateCall"
             },
             "else" : {
-              "$ref" : "#/$defs/Case"
+              "$ref" : "#/$defs/RequestCase"
             }
           }
         },
@@ -427,6 +427,263 @@
         },
         "template" : {
           "type" : "string"
+        }
+      },
+      "required" : [ "template" ],
+      "additionalProperties" : false
+    },
+    "SubSuite" : {
+      "type" : "object",
+      "properties" : {
+        "auth" : {
+          "$ref" : "#/$defs/Auth"
+        },
+        "constants" : {
+          "$ref" : "#/$defs/Map(String,Object)"
+        },
+        "description" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "followRedirects" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "name" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "requestHandlers" : {
+          "$ref" : "#/$defs/Map(String,String)"
+        },
+        "requests" : {
+          "type" : "array",
+          "items" : {
+            "if" : {
+              "required" : [ "template" ]
+            },
+            "then" : {
+              "$ref" : "#/$defs/RequestTemplateCall"
+            },
+            "else" : {
+              "$ref" : "#/$defs/Request"
+            }
+          }
+        },
+        "setVars" : {
+          "$ref" : "#/$defs/Map(String,String)"
+        },
+        "skipCondition" : {
+          "$ref" : "#/$defs/Condition"
+        },
+        "subSuites" : {
+          "type" : "array",
+          "items" : {
+            "if" : {
+              "required" : [ "template" ]
+            },
+            "then" : {
+              "$ref" : "#/$defs/SuiteTemplateCall"
+            },
+            "else" : {
+              "$ref" : "#/$defs/SubSuite"
+            }
+          }
+        },
+        "timeout" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "defaults" : {
+          "type" : "object",
+          "properties" : {
+            "http" : {
+              "$ref" : "#/$defs/HttpRequestDefinition"
+            }
+          },
+          "additionalProperties" : {
+            "type" : "object"
+          }
+        },
+        "cases" : {
+          "type" : "array",
+          "minItems" : 1,
+          "items" : {
+            "if" : {
+              "required" : [ "template" ]
+            },
+            "then" : {
+              "$ref" : "#/$defs/CaseTemplateCall"
+            },
+            "else" : {
+              "$ref" : "#/$defs/SuiteCase"
+            }
+          }
+        }
+      },
+      "additionalProperties" : false
+    },
+    "SuiteCase" : {
+      "type" : "object",
+      "properties" : {
+        "auth" : {
+          "$ref" : "#/$defs/Auth"
+        },
+        "constants" : {
+          "$ref" : "#/$defs/Map(String,Object)"
+        },
+        "description" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "followRedirects" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "name" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "requestHandlers" : {
+          "$ref" : "#/$defs/Map(String,String)"
+        },
+        "requests" : {
+          "type" : "array",
+          "items" : {
+            "if" : {
+              "required" : [ "template" ]
+            },
+            "then" : {
+              "$ref" : "#/$defs/RequestTemplateCall"
+            },
+            "else" : {
+              "$ref" : "#/$defs/Request"
+            }
+          }
+        },
+        "setVars" : {
+          "$ref" : "#/$defs/Map(String,String)"
+        },
+        "skipCondition" : {
+          "$ref" : "#/$defs/Condition"
+        },
+        "subSuites" : {
+          "type" : "array",
+          "items" : {
+            "if" : {
+              "required" : [ "template" ]
+            },
+            "then" : {
+              "$ref" : "#/$defs/SuiteTemplateCall"
+            },
+            "else" : {
+              "$ref" : "#/$defs/SubSuite"
+            }
+          }
+        },
+        "timeout" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "defaults" : {
+          "type" : "object",
+          "properties" : {
+            "http" : {
+              "$ref" : "#/$defs/HttpRequestDefinition"
+            }
+          },
+          "additionalProperties" : {
+            "type" : "object"
+          }
+        },
+        "args" : {
+          "type" : "object"
+        }
+      },
+      "required" : [ "name" ],
+      "additionalProperties" : false
+    },
+    "SuiteTemplateCall" : {
+      "type" : "object",
+      "properties" : {
+        "auth" : {
+          "$ref" : "#/$defs/Auth"
+        },
+        "constants" : {
+          "$ref" : "#/$defs/Map(String,Object)"
+        },
+        "description" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "followRedirects" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "name" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "requestHandlers" : {
+          "$ref" : "#/$defs/Map(String,String)"
+        },
+        "requests" : {
+          "type" : "array",
+          "items" : {
+            "if" : {
+              "required" : [ "template" ]
+            },
+            "then" : {
+              "$ref" : "#/$defs/RequestTemplateCall"
+            },
+            "else" : {
+              "$ref" : "#/$defs/Request"
+            }
+          }
+        },
+        "setVars" : {
+          "$ref" : "#/$defs/Map(String,String)"
+        },
+        "skipCondition" : {
+          "$ref" : "#/$defs/Condition"
+        },
+        "subSuites" : {
+          "type" : "array",
+          "items" : {
+            "if" : {
+              "required" : [ "template" ]
+            },
+            "then" : {
+              "$ref" : "#/$defs/SuiteTemplateCall"
+            },
+            "else" : {
+              "$ref" : "#/$defs/SubSuite"
+            }
+          }
+        },
+        "timeout" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "defaults" : {
+          "type" : "object",
+          "properties" : {
+            "http" : {
+              "$ref" : "#/$defs/HttpRequestDefinition"
+            }
+          },
+          "additionalProperties" : {
+            "type" : "object"
+          }
+        },
+        "cases" : {
+          "type" : "array",
+          "minItems" : 1,
+          "items" : {
+            "if" : {
+              "required" : [ "template" ]
+            },
+            "then" : {
+              "$ref" : "#/$defs/CaseTemplateCall"
+            },
+            "else" : {
+              "$ref" : "#/$defs/SuiteCase"
+            }
+          }
+        },
+        "template" : {
+          "type" : "string"
+        },
+        "args" : {
+          "type" : "object"
         }
       },
       "required" : [ "template" ],
@@ -476,7 +733,15 @@
     "subSuites" : {
       "type" : "array",
       "items" : {
-        "$ref" : "#"
+        "if" : {
+          "required" : [ "template" ]
+        },
+        "then" : {
+          "$ref" : "#/$defs/SuiteTemplateCall"
+        },
+        "else" : {
+          "$ref" : "#/$defs/SubSuite"
+        }
       }
     },
     "timeout" : {

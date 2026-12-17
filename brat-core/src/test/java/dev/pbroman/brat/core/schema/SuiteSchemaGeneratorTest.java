@@ -595,6 +595,91 @@ class SuiteSchemaGeneratorTest {
     }
 
     @Test
+    void generate_acceptsASuiteTemplateCallAmongSubSuitesWithASubSuitesKeys() {
+        // when
+        var errors = validate("""
+                subSuites:
+                  - template: acme/crud-resource
+                    args:
+                      resource: orders
+                    auth:
+                      type: none
+                    defaults:
+                      http:
+                        headers:
+                          X-LOB: retail
+                  - name: inner
+                    subSuites:
+                      - template: order-flow
+                """);
+
+        // then
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void generate_rejectsAKeyBesideTemplateThatASuiteDoesNotHave() {
+        // when
+        var errors = validate("subSuites:\n  - template: order-flow\n    phase: setup\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_acceptsCasesOnASubSuiteAndOnASuiteCall() {
+        // when
+        var errors = validate("""
+                subSuites:
+                  - name: order flow
+                    cases:
+                      - name: retail
+                        args:
+                          lob: retail
+                        defaults:
+                          http:
+                            headers:
+                              X-LOB: retail
+                      - template: corporate-lobs
+                  - template: order-flow
+                    cases:
+                      - name: corporate
+                        auth:
+                          type: none
+                """);
+
+        // then
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void generate_rejectsCasesOnTheRootSuite() {
+        // when
+        var errors = validate("name: users\ncases:\n  - name: a\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_rejectsARequestsKeyOnASuiteCase() {
+        // when
+        var errors = validate("subSuites:\n  - name: flow\n    cases:\n      - name: a\n        phase: setup\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
+    void generate_requiresANameOnASuiteCase() {
+        // when
+        var errors = validate("subSuites:\n  - name: flow\n    cases:\n      - args:\n          a: 1\n");
+
+        // then
+        assertThat(errors).isNotEmpty();
+    }
+
+    @Test
     void generate_rejectsAKeyBesideTemplateInACasesList() {
         // when
         var errors = validate(

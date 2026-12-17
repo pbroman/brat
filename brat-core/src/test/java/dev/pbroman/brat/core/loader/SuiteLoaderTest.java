@@ -2306,6 +2306,101 @@ class SuiteLoaderTest {
     }
 
     @Test
+    void load_givesTheRequestsOfASuiteTemplatesSuiteItsDefaultsOverThoseOfTheSuiteItEndsUpIn() {
+        // given
+        var yaml = """
+                name: shop
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                      X-LOB: none
+                subSuites:
+                  - template: flow
+                """;
+        var template = """
+                subSuites:
+                  - name: flow
+                    defaults:
+                      http:
+                        headers:
+                          X-LOB: retail
+                    requests:
+                      - name: create
+                        requestDefinition:
+                          url: http://x/orders
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/shop.brat.yaml", only("flow", template));
+
+        // then
+        var definition = (HttpRequestDefinition)
+                suite.subSuites().getFirst().requests().getFirst().requestDefinition();
+        assertThat(definition.getHeaders())
+                .containsEntry("Accept", "application/json")
+                .containsEntry("X-LOB", "retail");
+    }
+
+    @Test
+    void load_bindsTheSubSuitesACasesListMakesEachWithItsCasesDefaults() {
+        // given
+        var yaml = """
+                name: shop
+                defaults:
+                  http:
+                    headers:
+                      X-Tenant: acme
+                subSuites:
+                  - name: flow
+                    requests:
+                      - name: create
+                        requestDefinition:
+                          url: "http://x/{{lob}}/orders"
+                    cases:
+                      - name: retail
+                        args:
+                          lob: retail
+                        defaults:
+                          http:
+                            headers:
+                              X-LOB: retail
+                      - name: anonymous
+                        args:
+                          lob: public
+                        defaults:
+                          http:
+                            headers:
+                              X-Tenant: !remove
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(suite.subSuites()).extracting(TestSuite::name).containsExactly("flow [retail]", "flow [anonymous]");
+        var retail = (HttpRequestDefinition)
+                suite.subSuites().get(0).requests().getFirst().requestDefinition();
+        var anonymous = (HttpRequestDefinition)
+                suite.subSuites().get(1).requests().getFirst().requestDefinition();
+        assertThat(retail.getUrl()).isEqualTo("http://x/retail/orders");
+        assertThat(retail.getHeaders()).containsEntry("X-Tenant", "acme").containsEntry("X-LOB", "retail");
+        assertThat(anonymous.getHeaders()).doesNotContainKey("X-Tenant");
+    }
+
+    @Test
+    void load_hintsAtAnArgOrANameBesideTheCallForASubSuiteNameATemplateGivesAtEachUse() {
+        // given
+        var yaml = "name: shop\nsubSuites:\n  - template: flow\n  - template: flow\n";
+        var template = "subSuites:\n  - name: order flow\n";
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/shop.brat.yaml", only("flow", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("Two siblings are named 'order flow'", "arg", "'name:' beside 'template:'");
+    }
+
+    @Test
     void load_throwsForANullTemplateSource() {
         // when / then
         assertThatThrownBy(() -> underTest.load("name: s\n", "s.brat.yaml", null))

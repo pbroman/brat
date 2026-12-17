@@ -3086,6 +3086,718 @@ class TemplateExpanderTest {
                         .via(TemplateExpander.IN_CASE + " 'as admin'", new SourcePosition(7, 9)));
     }
 
+    // ---------- suite templates ----------
+
+    private static final String CRUD_ORIGIN = "file:/work/api/templates/crud.brat-template.yaml";
+
+    private static final String CRUD = """
+            args:
+              resource:
+              checks: no-checks
+            subSuites:
+              - name: "{{resource}} lifecycle"
+                auth:
+                  type: bearer
+                  args:
+                    token: t
+                setVars:
+                  tenant: acme
+                requests:
+                  - name: create
+                    requestDefinition:
+                      url: "http://x/{{resource}}"
+                  - name: read
+                    responseActions:
+                      assertions:
+                        - template: "{{checks}}"
+            """;
+
+    private static final String CALLS_CRUD = """
+            name: shop
+            subSuites:
+              - template: crud
+                args:
+                  resource: orders
+              - template: crud
+                args:
+                  resource: invoices
+                  checks: problem-json
+            """;
+
+    private static final String TWO_SUITES = "subSuites:\n  - name: a\n  - name: b\n";
+
+    /** The templates a call of {@code crud} reaches. */
+    private static Map<String, String> crudTemplates() {
+        return Map.of("crud", CRUD, "no-checks", "assertions: []\n", "problem-json", PROBLEM_JSON);
+    }
+
+    @Test
+    void expand_splicesASubSuitesTemplatesSuitesWhereTheCallWas() {
+        // when
+        var result = expandWith(CALLS_CRUD, crudTemplates());
+
+        // then
+        assertThat(namesOf(result.root(), "/subSuites")).containsExactly("orders lifecycle", "invoices lifecycle");
+        assertThat(namesOf(result.root(), "/subSuites/0/requests")).containsExactly("create", "read");
+    }
+
+    @Test
+    void expand_expandsTheCallsInASuiteTemplatesSuitesTakingANameFromAnArg() {
+        // when
+        var result = expandWith(CALLS_CRUD, crudTemplates());
+
+        // then - the hook defaults to a template of no assertions
+        assertThat((List<?>) nodeAt(result.root(), "/subSuites/0/requests/1/responseActions/assertions"))
+                .isEmpty();
+        assertThat((List<?>) nodeAt(result.root(), "/subSuites/1/requests/1/responseActions/assertions"))
+                .hasSize(2);
+    }
+
+    @Test
+    void expand_splicesIntoTheSubSuitesOfASubSuiteAtAnyDepth() {
+        // when
+        var result = expandWith("""
+                name: shop
+                subSuites:
+                  - name: outer
+                    subSuites:
+                      - template: crud
+                        args:
+                          resource: orders
+                """, crudTemplates());
+
+        // then
+        assertThat(namesOf(result.root(), "/subSuites/0/subSuites")).containsExactly("orders lifecycle");
+    }
+
+    @Test
+    void expand_removesASubSuitesCallToATemplateWhoseListIsEmpty() {
+        // when
+        var result = expandWith(
+                "name: shop\nsubSuites:\n  - name: before\n  - template: nothing\n",
+                Map.of("nothing", "subSuites: []\n"));
+
+        // then
+        assertThat(namesOf(result.root(), "/subSuites")).containsExactly("before");
+    }
+
+    @Test
+    void expand_rejectsARequestsTemplateInASubSuitesList() {
+        // then
+        assertThatThrownBy(() ->
+                        expandWith("name: shop\nsubSuites:\n  - template: temp-user\n", Map.of("temp-user", TEMP_USER)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'temp-user' holds requests, used in a subSuites list")
+                .hasMessageEndingWith("at line 3, column 5");
+    }
+
+    @Test
+    void expand_mergesCallSiteKeysOverTheOneSuiteReplacingAnAuthThatNamesItsType() {
+        // when
+        var result = expandWith("""
+                name: shop
+                subSuites:
+                  - template: crud
+                    args:
+                      resource: orders
+                    auth:
+                      type: none
+                    setVars:
+                      region: eu
+                """, crudTemplates());
+
+        // then
+        var suite = mapOf(nodeAt(result.root(), "/subSuites/0"));
+        assertThat(suite.get("auth")).isEqualTo(Map.of("type", "none"));
+        assertThat(suite.get("setVars")).isEqualTo(Map.of("tenant", "acme", "region", "eu"));
+    }
+
+    @Test
+    void expand_mergesAnAuthThatDoesNotNameItsTypeIntoTheSuitesKeyByKey() {
+        // when
+        var result = expandWith("""
+                name: shop
+                subSuites:
+                  - template: crud
+                    args:
+                      resource: orders
+                    auth:
+                      args:
+                        token: u
+                """, crudTemplates());
+
+        // then
+        assertThat(nodeAt(result.root(), "/subSuites/0/auth"))
+                .isEqualTo(Map.of("type", "bearer", "args", Map.of("token", "u")));
+    }
+
+    @Test
+    void expand_rejectsCallSiteKeysBesideASuiteTemplateOfTwoSuites() {
+        // then
+        assertThatThrownBy(() -> expandWith(
+                        "name: shop\nsubSuites:\n  - template: two\n    name: x\n", Map.of("two", TWO_SUITES)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'name' beside 'template'", "one sub-suite", "'two' expands to 2")
+                .hasMessageEndingWith("at line 4, column 5");
+    }
+
+    @Test
+    void expand_placesASuiteTemplatesValuesInItsFileUsedAtTheCall() {
+        // when
+        var result = expandWith(CALLS_CRUD, crudTemplates());
+
+        // then
+        assertThat(result.positions().at("/subSuites/0/requests/0/requestDefinition/url"))
+                .hasValue(new SourcePosition(15, 11)
+                        .inFile(CRUD_ORIGIN)
+                        .via(TemplateExpander.USED, new SourcePosition(3, 5)));
+    }
+
+    @Test
+    void expand_rejectsANestedNameBuiltFromAnArgThatNamesNoTemplateWhereTheArgWasWritten() {
+        // given
+        var document = YamlComposer.compose(
+                "name: shop\nsubSuites:\n  - template: crud\n    args:\n      resource: orders\n"
+                        + "      checks: missing-checks\n",
+                YamlLimits.SUITE);
+        var source = source(crudTemplates());
+
+        // then - the name is a whole value, so it is placed where the caller wrote it
+        assertThatThrownBy(() -> TemplateExpander.expand(document, source, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SUITE_ORIGIN + ": ")
+                .hasMessageContaining("No template 'missing-checks'")
+                .hasMessageEndingWith("at line 6, column 7");
+    }
+
+    @Test
+    void expand_acceptsASplicedSuiteThatWithTheSuitesAndRequestsInItMakesExactlyTheLimit() {
+        // given - the suite, the sub-suite in it and its 9,998 requests count 10,000
+        var template = new StringBuilder("subSuites:\n  - name: outer\n    subSuites:\n      - name: inner\n");
+        template.append("        requests:\n");
+        for (var i = 0; i < 9_998; i++) {
+            template.append("          - name: r").append(i).append('\n');
+        }
+
+        // when
+        var result = expandWith("name: shop\nsubSuites:\n  - template: big\n", Map.of("big", template.toString()));
+
+        // then
+        assertThat((List<?>) nodeAt(result.root(), "/subSuites/0/subSuites/0/requests"))
+                .hasSize(9_998);
+    }
+
+    @Test
+    void expand_countsASplicedSuiteWithEveryRequestInItTowardTheLimit() {
+        // given - the suite and its 10,000 requests count 10,001
+        var template = new StringBuilder("subSuites:\n  - name: big\n    requests:\n");
+        for (var i = 0; i < 10_000; i++) {
+            template.append("      - name: r").append(i).append('\n');
+        }
+        var document = YamlComposer.compose("name: shop\nsubSuites:\n  - template: big\n", YamlLimits.SUITE);
+        var source = source(Map.of("big", template.toString()));
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, source, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("10000")
+                .hasMessageEndingWith("at line 3, column 5");
+    }
+
+    // ---------- cases on suites ----------
+
+    private static final String LOB = """
+            name: shop
+            subSuites:
+              - name: order flow
+                auth:
+                  type: bearer
+                  args:
+                    token: t
+                requests:
+                  - name: create
+                    requestDefinition:
+                      url: "http://x/{{lob}}/orders"
+                      body:
+                        json: "{{orderBody}}"
+                cases:
+                  - name: retail
+                    args:
+                      lob: retail
+                      orderBody:
+                        customerId: C-1
+                    defaults:
+                      http:
+                        headers:
+                          X-LOB: retail
+                  - name: corporate
+                    args:
+                      lob: corporate
+                      orderBody:
+                        companyId: K-7
+                    auth:
+                      type: none
+            """;
+
+    @Test
+    void expand_rejectsCasesOnTheRootSuiteSayingToPutItInSubSuites() {
+        // then
+        assertThatThrownBy(() -> expandWith("name: shop\ncases:\n  - name: a\n", Map.of()))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SUITE_ORIGIN + ": ")
+                .hasMessageContainingAll("root suite runs once", "'subSuites'")
+                .hasMessageEndingWith("at line 2, column 1");
+    }
+
+    @Test
+    void expand_replacesASubSuiteWithCasesByOneSuitePerCaseNamedAfterIt() {
+        // when
+        var result = expandWith(LOB, Map.of());
+
+        // then
+        assertThat(namesOf(result.root(), "/subSuites"))
+                .containsExactly("order flow [retail]", "order flow [corporate]");
+        assertThat(mapOf(nodeAt(result.root(), "/subSuites/0"))).doesNotContainKey("cases");
+    }
+
+    @Test
+    void expand_substitutesEachCasesArgsThroughoutTheSubSuite() {
+        // when
+        var result = expandWith(LOB, Map.of());
+
+        // then
+        var corporate = nodeAt(result.root(), "/subSuites/1/requests/0");
+        assertThat(nodeAt(corporate, "/requestDefinition/url")).isEqualTo("http://x/corporate/orders");
+        assertThat(jsonBodyOf(corporate)).isEqualTo(Map.of("companyId", "K-7"));
+    }
+
+    @Test
+    void expand_mergesEachCasesKeysOverTheSubSuiteReplacingAnAuthThatNamesItsType() {
+        // when
+        var result = expandWith(LOB, Map.of());
+
+        // then
+        var retail = mapOf(nodeAt(result.root(), "/subSuites/0"));
+        var corporate = mapOf(nodeAt(result.root(), "/subSuites/1"));
+        assertThat(retail.get("defaults")).isEqualTo(Map.of("http", Map.of("headers", Map.of("X-LOB", "retail"))));
+        assertThat(retail.get("auth")).isEqualTo(Map.of("type", "bearer", "args", Map.of("token", "t")));
+        assertThat(corporate.get("auth")).isEqualTo(Map.of("type", "none"));
+    }
+
+    @Test
+    void expand_keepsARemoveInASuiteCasesDefaultsThatFindsNothingForTheDefaultsItInherits() {
+        // when
+        var result = expandWith("""
+                name: shop
+                subSuites:
+                  - name: flow
+                    cases:
+                      - name: no tenant
+                        defaults:
+                          http:
+                            headers:
+                              X-Tenant: !remove
+                """, Map.of());
+
+        // then
+        assertThat(nodeAt(result.root(), "/subSuites/0/defaults/http/headers"))
+                .isEqualTo(Map.of("X-Tenant", RemoveMarker.INSTANCE));
+    }
+
+    @Test
+    void expand_placesASubSuitesValuesInEachCaseAndItsNameAtTheCasesName() {
+        // when
+        var result = expandWith(LOB, Map.of());
+
+        // then
+        var retail = new SourcePosition(15, 9);
+        assertThat(result.positions().at("/subSuites/0/requests/0/requestDefinition/url"))
+                .hasValue(new SourcePosition(11, 11).via(TemplateExpander.IN_CASE + " 'retail'", retail));
+        assertThat(result.positions().at("/subSuites/0/name")).hasValue(retail);
+        assertThat(result.positions().at("/subSuites/1/auth/type")).hasValue(new SourcePosition(30, 11));
+    }
+
+    @Test
+    void expand_expandsTheCallsInASubSuiteWithCasesWithEachCasesValues() {
+        // when
+        var result = expandWith("""
+                name: shop
+                subSuites:
+                  - name: flow
+                    requests:
+                      - template: "{{kind}}-user"
+                    cases:
+                      - name: temp
+                        args:
+                          kind: temp
+                """, Map.of("temp-user", TEMP_USER));
+
+        // then
+        assertThat(namesOf(result.root(), "/subSuites/0/requests")).containsExactly("create user", "delete user");
+    }
+
+    @Test
+    void expand_expandsACallThatASuiteCasesKeysBring() {
+        // when
+        var result = expandWith("""
+                name: shop
+                subSuites:
+                  - name: flow
+                    requests:
+                      - name: own
+                    cases:
+                      - name: templated
+                        requests:
+                          - template: temp-user
+                      - name: plain
+                """, Map.of("temp-user", TEMP_USER));
+
+        // then - a list in a case replaces the sub-suite's whole
+        assertThat(namesOf(result.root(), "/subSuites/0/requests")).containsExactly("create user", "delete user");
+        assertThat(namesOf(result.root(), "/subSuites/1/requests")).containsExactly("own");
+    }
+
+    @Test
+    void expand_expandsASuiteCallsCasesWithEachCasesArgsAndKeys() {
+        // when
+        var result = expandWith("""
+                name: shop
+                subSuites:
+                  - template: crud
+                    cases:
+                      - name: orders
+                        args:
+                          resource: orders
+                      - name: invoices
+                        args:
+                          resource: invoices
+                        setVars:
+                          tenant: other
+                """, crudTemplates());
+
+        // then
+        assertThat(namesOf(result.root(), "/subSuites"))
+                .containsExactly("orders lifecycle [orders]", "invoices lifecycle [invoices]");
+        assertThat(nodeAt(result.root(), "/subSuites/1/setVars")).isEqualTo(Map.of("tenant", "other"));
+    }
+
+    @Test
+    void expand_rejectsCasesOnASuiteTemplateOfTwoSuitesAtCases() {
+        // then
+        assertThatThrownBy(() -> expandWith(
+                        "name: shop\nsubSuites:\n  - template: two\n    cases:\n      - name: a\n",
+                        Map.of("two", TWO_SUITES)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'cases'", "one sub-suite", "'two'", "2")
+                .hasMessageEndingWith("at line 4, column 5");
+    }
+
+    @Test
+    void expand_rejectsArgsOnTheCasesOfARequestInASubSuiteWithCases() {
+        // then - the sub-suite is the template here, and its cases' args fill its placeholders
+        assertThatThrownBy(() -> expandWith("""
+                        name: shop
+                        subSuites:
+                          - name: "flow {{lob}}"
+                            requests:
+                              - name: read
+                                cases:
+                                  - name: a
+                                    args:
+                                      id: 1
+                            cases:
+                              - name: retail
+                                args:
+                                  lob: retail
+                        """, Map.of()))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'args'", "cases change the request with keys")
+                .hasMessageContaining("at line 8, column 13");
+    }
+
+    @Test
+    void expand_rejectsASetInTheCasesOfARequestInASubSuiteWithCases() {
+        // then
+        assertThatThrownBy(() -> expandWith("""
+                        name: shop
+                        subSuites:
+                          - name: "flow {{lob}}"
+                            requests:
+                              - name: read
+                                cases:
+                                  - template: invalid-usernames
+                            cases:
+                              - name: retail
+                                args:
+                                  lob: retail
+                        """, Map.of("invalid-usernames", INVALID_USERNAMES)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("shared case set", "takes none")
+                .hasMessageContaining("at line 7, column 13");
+    }
+
+    @Test
+    void expand_rejectsAPlaceholderOfAnInnerRequestThatNoSuiteCaseGives() {
+        // then - every placeholder in the sub-suite is its cases' to fill, the inner request's cases' too
+        assertThatThrownBy(() -> expandWith("""
+                        name: shop
+                        subSuites:
+                          - name: flow
+                            requests:
+                              - name: read
+                                requestDefinition:
+                                  url: "http://x/{{id}}"
+                                cases:
+                                  - name: a
+                            cases:
+                              - name: retail
+                        """, Map.of()))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'{{id}}'", "case 'retail'", "placeholder of the sub-suite")
+                .hasMessageEndingWith("at line 7, column 11");
+    }
+
+    @Test
+    void expand_rejectsASuiteCasesArgThatNoPlaceholderInTheSubSuiteUses() {
+        // then
+        assertThatThrownBy(() -> expandWith(
+                        "name: shop\nsubSuites:\n  - name: flow\n    cases:\n      - name: a\n        args:\n"
+                                + "          x: 1\n",
+                        Map.of()))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'x' of case 'a'", "no placeholder in the sub-suite")
+                .hasMessageEndingWith("at line 7, column 11");
+    }
+
+    @Test
+    void expand_rejectsASubSuiteWithCasesAndNoName() {
+        // then
+        assertThatThrownBy(() ->
+                        expandWith("name: shop\nsubSuites:\n  - requests: []\n    cases:\n      - name: a\n", Map.of()))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("A sub-suite with 'cases' needs a 'name'")
+                .hasMessageEndingWith("at line 3, column 5");
+    }
+
+    @Test
+    void expand_rejectsCasesOnAnAssertionsCall() {
+        // then
+        assertThatThrownBy(() -> expandWith("""
+                        name: shop
+                        requests:
+                          - name: read
+                            responseActions:
+                              assertions:
+                                - template: problem-json
+                                  cases:
+                                    - name: a
+                        """, Map.of("problem-json", PROBLEM_JSON)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("cases make requests or sub-suites")
+                .hasMessageEndingWith("at line 7, column 11");
+    }
+
+    @Test
+    void expand_splicesASetIntoTheCasesOfASubSuite() {
+        // when
+        var result = expandWith("""
+                name: shop
+                subSuites:
+                  - name: signup
+                    requests:
+                      - name: create
+                        requestDefinition:
+                          url: "http://x/{{username}}"
+                    cases:
+                      - template: invalid-usernames
+                """, Map.of("invalid-usernames", INVALID_USERNAMES));
+
+        // then
+        assertThat(namesOf(result.root(), "/subSuites")).containsExactly("signup [empty]", "signup [blank]");
+        assertThat(nodeAt(result.root(), "/subSuites/1/requests/0/requestDefinition/url"))
+                .isEqualTo("http://x/   ");
+    }
+
+    @Test
+    void expand_countsEachSuiteACaseMakesWithTheRequestsInItTowardTheLimit() {
+        // given - two cases of a sub-suite of 5,000 requests count 10,002
+        var suite = new StringBuilder("name: shop\nsubSuites:\n  - name: flow\n    requests:\n");
+        for (var i = 0; i < 5_000; i++) {
+            suite.append("      - name: r").append(i).append('\n');
+        }
+        suite.append("    cases:\n      - name: a\n      - name: b\n");
+        var document = YamlComposer.compose(suite.toString(), YamlLimits.SUITE);
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, TemplateSource.NONE, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("10000")
+                .hasMessageEndingWith("at line 5007, column 9");
+    }
+
+    @Test
+    void expand_warnsAboutAPlaceholderInASuiteCaseButNotInTheSubSuiteItFillsIn() {
+        // given
+        var document = YamlComposer.compose("""
+                name: shop
+                subSuites:
+                  - name: "flow {{lob}}"
+                    cases:
+                      - name: a
+                        setVars:
+                          note: "{{literal}}"
+                        args:
+                          lob: a
+                """, YamlLimits.SUITE);
+        var warnings = new ArrayList<String>();
+
+        // when
+        TemplateExpander.expand(document, TemplateSource.NONE, SUITE_ORIGIN, warnings::add);
+
+        // then
+        assertThat(warnings)
+                .singleElement()
+                .satisfies(warning -> assertThat(warning)
+                        .contains("'{{literal}}' is sent as written")
+                        .endsWith("at line 7, column 11"));
+    }
+
+    @Test
+    void expand_warnsAboutAFunctionArgOncePerSuiteCaseNamingTheSubSuite() {
+        // given
+        var document = YamlComposer.compose("""
+                name: shop
+                subSuites:
+                  - name: flow
+                    setVars:
+                      a: "{{id}}"
+                      b: "{{id}}"
+                    cases:
+                      - name: one
+                        args:
+                          id: "${__uuid}"
+                      - name: two
+                        args:
+                          id: "${__uuid}"
+                """, YamlLimits.SUITE);
+        var warnings = new ArrayList<String>();
+
+        // when
+        TemplateExpander.expand(document, TemplateSource.NONE, SUITE_ORIGIN, warnings::add);
+
+        // then
+        assertThat(warnings)
+                .filteredOn(warning -> warning.contains("function call"))
+                .hasSize(2)
+                .allSatisfy(warning -> assertThat(warning).contains("'id'", "2 places of the sub-suite"));
+    }
+
+    @Test
+    void expand_rejectsArgsOnTheCasesOfACallInASubSuiteWithCases() {
+        // then
+        assertThatThrownBy(() -> expandWith("""
+                        name: shop
+                        subSuites:
+                          - name: "flow {{lob}}"
+                            requests:
+                              - template: read-user
+                                cases:
+                                  - name: a
+                                    args:
+                                      id: alice
+                            cases:
+                              - name: retail
+                                args:
+                                  lob: retail
+                        """, Map.of("read-user", READ_USER)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'args'", "cases change the request with keys")
+                .hasMessageContaining("at line 8, column 13");
+    }
+
+    @Test
+    void expand_expandsASubSuiteWithCasesInsideASubSuiteWithCasesWithItsKeys() {
+        // when
+        var result = expandWith("""
+                name: shop
+                subSuites:
+                  - name: "{{lob}}"
+                    subSuites:
+                      - name: inner
+                        requests:
+                          - name: "read {{lob}}"
+                        cases:
+                          - name: a
+                          - name: b
+                            setVars:
+                              x: "{{lob}}"
+                    cases:
+                      - name: retail
+                        args:
+                          lob: retail
+                """, Map.of());
+
+        // then - the inner cases change keys only, and the outer case fills the placeholders in them
+        assertThat(namesOf(result.root(), "/subSuites")).containsExactly("retail [retail]");
+        assertThat(namesOf(result.root(), "/subSuites/0/subSuites")).containsExactly("inner [a]", "inner [b]");
+        assertThat(namesOf(result.root(), "/subSuites/0/subSuites/0/requests")).containsExactly("read retail");
+        assertThat(nodeAt(result.root(), "/subSuites/0/subSuites/1/setVars")).isEqualTo(Map.of("x", "retail"));
+    }
+
+    @Test
+    void expand_replacesASuitesSkipConditionWholeWhenACaseNamesItsFunc() {
+        // when
+        var result = expandWith("""
+                name: shop
+                subSuites:
+                  - name: flow
+                    skipCondition:
+                      a: "${env.x}"
+                      func: isEqualTo
+                      b: "1"
+                    cases:
+                      - name: other
+                        skipCondition:
+                          func: isBlank
+                          a: "${env.y}"
+                      - name: partial
+                        skipCondition:
+                          b: "2"
+                """, Map.of());
+
+        // then
+        assertThat(nodeAt(result.root(), "/subSuites/0/skipCondition"))
+                .isEqualTo(Map.of("func", "isBlank", "a", "${env.y}"));
+        assertThat(nodeAt(result.root(), "/subSuites/1/skipCondition"))
+                .isEqualTo(Map.of("a", "${env.x}", "func", "isEqualTo", "b", "2"));
+    }
+
+    @Test
+    void expand_rejectsANestedNameBuiltFromAnArgThatIsNotAValidName() {
+        // then
+        assertThatThrownBy(() -> expandWith(
+                        "name: shop\nsubSuites:\n  - template: crud\n    args:\n      resource: orders\n"
+                                + "      checks: ../evil\n",
+                        crudTemplates()))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(SUITE_ORIGIN + ": ")
+                .hasMessageContaining("'../evil' is not a valid template name")
+                .hasMessageEndingWith("at line 6, column 7");
+    }
+
+    @Test
+    void expand_rejectsANestedNameBuiltFromAnArgThatMakesACycleShowingTheChain() {
+        // given - the outer call passes its own name, which its template then calls
+        var outer = "args:\n  next:\nrequests:\n  - template: \"{{next}}\"\n    args:\n      next: x\n";
+
+        // then
+        assertThatThrownBy(() -> expandWith(
+                        "name: shop\nrequests:\n  - template: outer\n    args:\n      next: outer\n",
+                        Map.of("outer", outer)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'outer' uses itself: outer → outer");
+    }
+
     // ---------- subtree ----------
 
     @Test
@@ -3374,13 +4086,24 @@ class TemplateExpanderTest {
      * @return each request's {@code name}, in order
      */
     private static List<Object> namesOf(Object root, String pointer) {
+        return ((List<?>) nodeAt(root, pointer))
+                .stream()
+                        .<Object>map(request -> ((Map<?, ?>) request).get("name"))
+                        .toList();
+    }
+
+    /**
+     * The node at {@code pointer} in {@code root}.
+     *
+     * @param root a tree
+     * @param pointer a JSON Pointer made of keys and indices, not {@code ""}
+     * @return the node there
+     */
+    private static Object nodeAt(Object root, String pointer) {
         Object node = root;
         for (var token : pointer.substring(1).split("/")) {
             node = node instanceof List<?> list ? list.get(Integer.parseInt(token)) : ((Map<?, ?>) node).get(token);
         }
-        return ((List<?>) node)
-                .stream()
-                        .<Object>map(request -> ((Map<?, ?>) request).get("name"))
-                        .toList();
+        return node;
     }
 }
