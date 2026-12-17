@@ -534,4 +534,91 @@ class LaunchReaderTest {
         Files.createDirectories(file.getParent());
         return Files.writeString(file, content);
     }
+
+    // ---------- expand ----------
+
+    @Test
+    void expand_printsTheSuiteWithATemplateBesideIt() throws IOException {
+        // given
+        write("api/templates/list-orders.brat-template.yaml", LIST_ORDERS);
+        var suite = write("api/orders.brat.yaml", CALLS_LIST_ORDERS);
+
+        // when
+        var printed = underTest.expand(Launch.of(suite.toString()));
+
+        // then
+        assertThat(printed)
+                .startsWith("# file:" + suite + ", expanded:")
+                .contains("  - name: list orders\n")
+                .doesNotContain("template: list-orders");
+    }
+
+    @Test
+    void expand_usesATemplateInALaunchLocation() throws IOException {
+        // given
+        write("shared/list-orders.brat-template.yaml", LIST_ORDERS);
+        var suite = write("api/orders.brat.yaml", CALLS_LIST_ORDERS);
+
+        // when
+        var printed = underTest.expand(Launch.of(suite.toString())
+                .withTemplates(List.of(dir.resolve("shared").toString())));
+
+        // then
+        assertThat(printed).contains("  - name: list orders\n");
+    }
+
+    @Test
+    void expand_resolvesADirectoryToItsOneSuiteFile() throws IOException {
+        // given
+        var suite = write("api/orders.brat.yaml", SUITE);
+
+        // when
+        var printed = underTest.expand(Launch.of(dir.resolve("api").toString()));
+
+        // then
+        assertThat(printed).startsWith("# file:" + suite + ", expanded:").contains("name: orders\n");
+    }
+
+    @Test
+    void expand_readsNoEnvironment() throws IOException {
+        // given - an environment that is not there, which read would reject
+        var suite = write("api/orders.brat.yaml", SUITE);
+
+        // when
+        var printed = underTest.expand(Launch.of(suite.toString()).withEnvironment("missing"));
+
+        // then
+        assertThat(printed).contains("name: orders\n");
+    }
+
+    @Test
+    void expand_rejectsATemplateLocationThatIsNotThere() throws IOException {
+        // given
+        var suite = write("orders.brat.yaml", SUITE);
+        var missing = dir.resolve("shraed");
+
+        // then
+        assertThatThrownBy(
+                        () -> underTest.expand(Launch.of(suite.toString()).withTemplates(List.of(missing.toString()))))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("shraed");
+    }
+
+    @Test
+    void expand_rejectsASuiteThatDoesNotExpandNamingItsFile() throws IOException {
+        // given
+        var suite = write("api/orders.brat.yaml", CALLS_LIST_ORDERS);
+
+        // then
+        assertThatThrownBy(() -> underTest.expand(Launch.of(suite.toString())))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:" + suite + ": ")
+                .hasMessageContaining("'list-orders'");
+    }
+
+    @Test
+    void expand_throwsForANullLaunch() {
+        // then
+        assertThatThrownBy(() -> underTest.expand(null)).isInstanceOf(BratException.class);
+    }
 }

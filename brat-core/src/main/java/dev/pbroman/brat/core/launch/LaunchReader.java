@@ -101,7 +101,7 @@ public final class LaunchReader {
     public PreparedRun read(Launch launch) {
         Require.nonNull(launch, "The launch to read must not be null");
         var location = suiteLocation(launch.suite());
-        var templates = new TemplateSearchPath(location, launch.templates(), ResourceReader.class.getClassLoader());
+        var templates = templatesOf(location, launch);
         var suite = loader.load(ResourceReader.readFileToString(location), location, templates);
         Environment environment;
         if (launch.environment() != null) {
@@ -113,6 +113,37 @@ public final class LaunchReader {
                     new Environment(Map.of(), new LinkedHashMap<>(launch.params()), SecretsProviderConfig.empty());
         }
         return new PreparedRun(suite, environment.withSuiteLocation(location));
+    }
+
+    /**
+     * Expands the suite of {@code launch} and prints it, as {@link SuiteLoader#expand} does: the suite and its
+     * templates found as {@link #read(Launch)} finds them, the suite file's location as the document's origin.
+     * The launch's environment and params are not read, since expanding a suite reads neither.
+     *
+     * @param launch the launch whose suite to expand; must not be {@code null}
+     * @return the expanded suite as YAML; never {@code null}
+     * @throws BratException if {@code launch} is {@code null}; for the suite and its templates, as
+     *         {@link #read(Launch)} says; or for anything {@link SuiteLoader#expand} rejects, with the suite
+     *         file's location as the origin
+     */
+    public String expand(Launch launch) {
+        Require.nonNull(launch, "The launch to expand must not be null");
+        var location = suiteLocation(launch.suite());
+        var templates = templatesOf(location, launch);
+        return loader.expand(ResourceReader.readFileToString(location), location, templates);
+    }
+
+    /**
+     * The templates of the suite at {@code location}: {@code templates/} beside it, the launch's directories,
+     * then the classpath, as {@link #read(Launch)} says.
+     *
+     * @param location the suite file's location, prefixed and absolute
+     * @param launch the launch
+     * @return the search path
+     * @throws BratException as {@link TemplateSearchPath} says for a launch directory
+     */
+    private static TemplateSearchPath templatesOf(String location, Launch launch) {
+        return new TemplateSearchPath(location, launch.templates(), ResourceReader.class.getClassLoader());
     }
 
     /**

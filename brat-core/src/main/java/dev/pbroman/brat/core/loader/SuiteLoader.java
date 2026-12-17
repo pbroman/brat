@@ -172,6 +172,33 @@ public final class SuiteLoader {
     }
 
     /**
+     * Expands a suite document — its templates, its cases and its {@code defaults:} — and prints the result
+     * as YAML, without binding it.
+     * <p>
+     * The expansion is the one {@link #load(String, String, TemplateSource)} binds: the same templates found
+     * in {@code templates}, the same values, the same errors up to binding. Nothing is bound and no rule of a
+     * bound suite is checked, so a document that expands but would not load is printed. The text is YAML a
+     * suite author can read and save: a header comment naming the document, then the expanded tree in block
+     * style, with a comment line above each value that came from somewhere other than the value holding it —
+     * a template, a case, a {@code defaults:} block — saying where it was written, as a load error would.
+     * Loaded with no template source, the text gives the same suite; expanded again, the same values.
+     *
+     * @param yaml the document content
+     * @param origin what to call this document in the header and in an error, or {@code null}
+     * @param templates where the templates the document uses are found; must not be {@code null}.
+     *        {@link TemplateSource#NONE} for a document that may use none
+     * @return the expanded document as YAML; never {@code null}
+     * @throws BratException for everything {@link #load(String, String, TemplateSource)} rejects before
+     *         binding: the document itself, {@code defaults:}, {@code !remove}, a template call and the
+     *         template it uses, cases, an unquoted placeholder left in the suite, and anything the template
+     *         source throws, each as described there. Also if {@code templates} is {@code null}
+     */
+    public String expand(String yaml, String origin, TemplateSource templates) {
+        Require.nonNull(templates, "The template source must not be null");
+        return ExpandedSuitePrinter.print(SuiteExpander.expand(yaml, origin, templates, protocols), origin);
+    }
+
+    /**
      * Binds the converted tree, turning a binding failure into a positioned message.
      *
      * @param document the converted document

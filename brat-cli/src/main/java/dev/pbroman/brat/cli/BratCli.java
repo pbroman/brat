@@ -33,7 +33,13 @@ import picocli.CommandLine.Spec;
         mixinStandardHelpOptions = true,
         versionProvider = BratVersion.class,
         description = "The Better REST-API Tester.",
-        subcommands = {RunCommand.class, ImportCommand.class, SchemaCommand.class, HelpCommand.class})
+        subcommands = {
+            RunCommand.class,
+            ExpandCommand.class,
+            ImportCommand.class,
+            SchemaCommand.class,
+            HelpCommand.class
+        })
 public final class BratCli implements Callable<Integer> {
 
     private CommandSpec spec;

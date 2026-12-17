@@ -119,10 +119,6 @@ final class RunCommand implements Callable<Integer> {
 
     private static final String SEPARATORS = "/\\";
 
-    private static final String LOG_LEVEL = "org.slf4j.simpleLogger.defaultLogLevel";
-    private static final String LOG_FILE = "org.slf4j.simpleLogger.logFile";
-    private static final String LOG_THREAD_NAME = "org.slf4j.simpleLogger.showThreadName";
-
     private final Supplier<RunControl> controls;
 
     @Spec
@@ -205,7 +201,7 @@ final class RunCommand implements Callable<Integer> {
     @Override
     public Integer call() {
         // Before anything that logs exists: slf4j-simple reads its configuration once, on first use.
-        configureLogging();
+        CliLogging.configure(verbose);
         try (var brat = Brat.builder().build()) {
             // Before anything is printed: a --show-* value the reporter rejects is a bad argument.
             var listeners = List.of(brat.reporter(ConsoleRunReporter.NAME, reporterArgs()));
@@ -227,19 +223,6 @@ final class RunCommand implements Callable<Integer> {
         } catch (RuntimeException | Error e) {
             // An Error ends the run as surely as an exception, and is no more evidence about the API.
             return notRun(e.getClass().getSimpleName() + ": " + e.getMessage(), e);
-        }
-    }
-
-    /** Sets the logging properties this command owns, leaving any already set alone. */
-    private void configureLogging() {
-        setIfAbsent(LOG_LEVEL, verbose ? "debug" : "warn");
-        setIfAbsent(LOG_FILE, "System.err");
-        setIfAbsent(LOG_THREAD_NAME, "false");
-    }
-
-    private static void setIfAbsent(String key, String value) {
-        if (System.getProperty(key) == null) {
-            System.setProperty(key, value);
         }
     }
 

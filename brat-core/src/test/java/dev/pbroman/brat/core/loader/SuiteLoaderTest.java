@@ -2400,6 +2400,91 @@ class SuiteLoaderTest {
                 .hasMessageContainingAll("Two siblings are named 'order flow'", "arg", "'name:' beside 'template:'");
     }
 
+    // ---------- expand ----------
+
+    @Test
+    void expand_printsTheSuiteWithItsTemplateCallsExpanded() {
+        // given
+        var yaml = "name: users\nrequests:\n  - template: temp-user\n";
+        var template = "requests:\n  - name: create user\n    requestDefinition:\n      url: http://x/users\n";
+
+        // when
+        var printed = underTest.expand(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(printed)
+                .startsWith("# file:/work/api/users.brat.yaml, expanded:")
+                .contains("  - name: create user\n", "      url: http://x/users\n", "used at line 3, column 5")
+                .doesNotContain("template: temp-user");
+    }
+
+    @Test
+    void expand_printsADocumentThatExpandsButWouldNotLoad() {
+        // given - a key binding does not know
+        var yaml = "name: users\nrequests:\n  - name: read\n    nmae: typo\n";
+
+        // when
+        var printed = underTest.expand(yaml, "users.brat.yaml", TemplateSource.NONE);
+
+        // then
+        assertThat(printed).contains("    nmae: typo\n");
+    }
+
+    @Test
+    void expand_rejectsWhatLoadRejectsBeforeBindingNamingTheOrigin() {
+        // given
+        var yaml = "name: users\nrequests:\n  - template: missing\n";
+
+        // when / then
+        assertThatThrownBy(
+                        () -> underTest.expand(yaml, "file:/work/api/users.brat.yaml", only("other", "requests: []\n")))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/api/users.brat.yaml: ")
+                .hasMessageContaining("No template 'missing'");
+    }
+
+    @Test
+    void expand_throwsForANullTemplateSource() {
+        // when / then
+        assertThatThrownBy(() -> underTest.expand("name: s\n", "s.brat.yaml", null))
+                .isInstanceOf(BratException.class);
+    }
+
+    @Test
+    void expand_printsTextThatLoadsWithoutTemplatesAsTheSameSuite() {
+        // given
+        var yaml = """
+                name: users
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                requests:
+                  - template: temp-user
+                  - name: read
+                    requestDefinition:
+                      url: "http://x/users/{{id}}"
+                    cases:
+                      - name: alice
+                        args:
+                          id: 1
+                """;
+        var template = "requests:\n  - name: create user\n    requestDefinition:\n      url: http://x/users\n";
+        var source = only("temp-user", template);
+        var loaded = underTest.load(yaml, "file:/work/api/users.brat.yaml", source);
+
+        // when
+        var printed = underTest.expand(yaml, "file:/work/api/users.brat.yaml", source);
+
+        // then
+        var reloaded = underTest.load(printed, "<printed>", TemplateSource.NONE);
+        assertThat(reloaded.requests()).extracting(Request::name).containsExactly("create user", "read [alice]");
+        assertThat(definitionOf(reloaded, 1).getUrl())
+                .isEqualTo(definitionOf(loaded, 1).getUrl());
+        assertThat(definitionOf(reloaded, 0).getHeaders())
+                .isEqualTo(definitionOf(loaded, 0).getHeaders());
+    }
+
     @Test
     void load_throwsForANullTemplateSource() {
         // when / then
