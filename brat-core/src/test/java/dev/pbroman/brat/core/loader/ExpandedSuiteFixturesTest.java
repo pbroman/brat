@@ -23,11 +23,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import static dev.pbroman.brat.core.loader.TreeAssertions.assertSameTree;
 import static dev.pbroman.brat.core.util.Constants.FILE_PREFIX;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
  * Every suite file in the repository, expanded and printed, reads back as its expansion and expands to the same
- * tree; and, where the suite itself loads, the printed text loads with no templates.
+ * tree; and, where the suite itself loads, the printed text loads with no templates. A suite broken on purpose
+ * so that it does not expand is listed, and must fail to.
  */
 class ExpandedSuiteFixturesTest {
 
@@ -36,8 +38,27 @@ class ExpandedSuiteFixturesTest {
             "brat-cli/src/test/resources/cli/templated/templated.brat.yaml",
             "brat-cli/src/test/resources/cli/shared-templates");
 
+    /** Suites broken on purpose so that they do not expand, by path from the root. */
+    private static final Set<String> DOES_NOT_EXPAND =
+            Set.of("brat-integration-tests/src/test/resources/suites/broken/templated/undeclared-arg.brat.yaml");
+
     static Stream<String> suiteFiles() throws IOException {
-        return SuiteSchemaFixturesTest.suiteFiles();
+        return SuiteSchemaFixturesTest.suiteFiles().filter(path -> !DOES_NOT_EXPAND.contains(path));
+    }
+
+    static Stream<String> suiteFilesThatDoNotExpand() {
+        return DOES_NOT_EXPAND.stream().sorted();
+    }
+
+    @ParameterizedTest
+    @MethodSource("suiteFilesThatDoNotExpand")
+    void suiteFile_listedAsNotExpandingFailsToExpand(String relativePath) {
+        // when
+        var expanding = assertThatCode(() -> expanded(relativePath));
+
+        // then - and it exists, so the listing is not stale
+        assertThat(root().resolve(relativePath)).isRegularFile();
+        expanding.isInstanceOf(BratException.class);
     }
 
     @ParameterizedTest

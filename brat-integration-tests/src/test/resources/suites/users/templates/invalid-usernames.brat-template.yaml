@@ -1,0 +1,10 @@
+cases:
+  - name: empty
+    args:
+      username: ""
+  - name: blank
+    args:
+      username: "   "
+  - name: missing
+    args:
+      username: null                  # a whole-value placeholder gets JSON null

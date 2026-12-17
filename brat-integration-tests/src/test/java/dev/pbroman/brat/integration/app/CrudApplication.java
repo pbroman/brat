@@ -42,7 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <caption>what the server answers</caption>
  *   <tr><th>endpoint</th><th>answers</th><th>what a suite reaches through it</th></tr>
  *   <tr><td>{@code POST /create}</td><td>201, the created user</td>
- *       <td>a body to assert on; 409 on a duplicate username, 400 with no username</td></tr>
+ *       <td>a body to assert on; 409 on a duplicate username, 400 with no username or a blank one</td></tr>
  *   <tr><td>{@code GET /user/{id}}</td><td>200, one user; 404</td>
  *       <td>a captured id read back; a 404 body</td></tr>
  *   <tr><td>{@code GET /search/{username}}</td><td>200, a list</td>
@@ -109,7 +109,7 @@ public class CrudApplication {
     @PostMapping(path = "/create", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public User createUser(@RequestBody User submitted) {
-        if (submitted.username() == null) {
+        if (submitted.username() == null || submitted.username().isBlank()) {
             throw new BadRequest("A username must be provided");
         }
         if (findByUsername(submitted.username()) != null) {

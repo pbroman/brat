@@ -1,0 +1,30 @@
+args:
+  # a literal label: the request names and the vars keys (aliceId, aliceName)
+  user:
+  # the username sent; may be a ${vars.…} or a function, since it is used in one place only
+  username: "{{user}}"
+requests:
+  - name: create temporary user {{user}}
+    phase: setup
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: "{{username}}"
+    responseActions:
+      assertions:
+        - template: created           # a template may call another
+      setVars:
+        "{{user}}Id": "${response.json.$.id}"
+        "{{user}}Name": "${response.json.$.username}"   # what was actually created
+  - name: delete temporary user {{user}}
+    phase: teardown
+    requestDefinition:
+      url: "${env.baseUrl}/delete/${vars.{{user}}Id}"
+      method: DELETE
+    responseActions:
+      assertions:
+        - a: "${response.statusCode}"
+          func: isEqualTo
+          b: 204

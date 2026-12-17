@@ -1,0 +1,66 @@
+# Templates, cases and defaults together, end to end: TemplatesTest runs this suite against the test
+# server, and it is meant to be copied. Its templates are in templates/ beside it.
+name: users
+
+defaults:
+  http:
+    headers:
+      Accept: application/json        # every request gets it, the template's included
+
+requests:
+  - template: temp-user               # creates alice in setup, deletes her in teardown
+    args:
+      user: alice
+
+  - name: read alice
+    requestDefinition:
+      url: "${env.baseUrl}/user/${vars.aliceId}"
+    responseActions:
+      assertions:
+        - a: "${response.json.$.username}"
+          func: isEqualTo
+          b: "${vars.aliceName}"
+
+  - name: create refuses an invalid body
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: carol
+          age: 30
+    responseActions:
+      assertions:
+        - template: refused
+          args:
+            status: 400
+    cases:
+      - name: username missing
+        requestDefinition:
+          body:
+            json:
+              username: !remove       # the field is not sent at all
+      - name: age of the wrong type
+        requestDefinition:
+          body:
+            json:
+              age: thirty             # a case changes one field and keeps the other
+
+  - name: create refuses a bad username
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: "{{username}}"
+    responseActions:
+      assertions:
+        - template: refused
+          args:
+            status: 400
+    cases:
+      - template: invalid-usernames   # three cases from the shared set…
+      - name: not text                # …and one of this request's own
+        args:
+          username:
+            first: carol              # a whole-value placeholder takes the mapping: a JSON object

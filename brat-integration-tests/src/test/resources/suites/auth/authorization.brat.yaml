@@ -11,14 +11,10 @@ requests:
     requestDefinition:
       url: "${env.baseUrl}/login"
       method: POST
-      headers:
-        Content-Type: application/json
       body:
-        raw: |
-          {
-            "username": "admin",
-            "password": "${secrets.adminPassword}"
-          }
+        json:
+          username: admin
+          password: "${secrets.adminPassword}"
     responseActions:
       setVars:
         adminToken: "${response.json.$.token}"    # one name per role: vars are shared by the whole run
@@ -28,14 +24,10 @@ requests:
     requestDefinition:
       url: "${env.baseUrl}/login"
       method: POST
-      headers:
-        Content-Type: application/json
       body:
-        raw: |
-          {
-            "username": "reader",
-            "password": "${secrets.readerPassword}"
-          }
+        json:
+          username: reader
+          password: "${secrets.readerPassword}"
     responseActions:
       setVars:
         readerToken: "${response.json.$.token}"

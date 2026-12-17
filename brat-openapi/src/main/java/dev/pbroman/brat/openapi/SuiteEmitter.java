@@ -33,6 +33,7 @@ import dev.pbroman.brat.openapi.OpenApiDocument.Schema;
 import dev.pbroman.brat.openapi.OpenApiDocument.Server;
 import dev.pbroman.brat.openapi.Scaffold.Note;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.hc.core5.http.ContentType;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -52,6 +53,10 @@ import static dev.pbroman.brat.core.util.Constants.SUITE_EXTENSIONS;
 final class SuiteEmitter {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final String JSON_TYPE = "application/json";
+
+    /** The {@code Content-Type} a {@code json} body sends by itself, as core adds it. */
+    private static final String JSON_BODY_TYPE = ContentType.APPLICATION_JSON.getMimeType();
 
     private static final String FALLBACK_NAME = "imported";
     private static final String BODIES = "bodies";
@@ -119,11 +124,19 @@ final class SuiteEmitter {
     private record Use(String request, String in, JsonNode example) {}
 
     /**
-     * What a JSON body is written as: printed {@code json}, else {@code raw} text as it is, else nothing;
-     * {@code reason} comments a {@code raw} or the empty body, {@code bodyComment} the {@code body:} line,
-     * and {@code fillIn} names the blanks a built body holds.
+     * What a JSON body is written as: {@code json}, else {@code raw} text as it is, else nothing;
+     * {@code printed} is the {@code json} printed as JSON, and {@code inline} whether it is written into the
+     * suite as a {@code json} rather than to a file; {@code reason} comments a {@code raw} or the empty body,
+     * {@code bodyComment} the {@code body:} line, and {@code fillIn} names the blanks a built body holds.
      */
-    private record JsonBody(JsonNode json, String raw, String reason, String bodyComment, List<String> fillIn) {}
+    private record JsonBody(
+            JsonNode json,
+            String printed,
+            boolean inline,
+            String raw,
+            String reason,
+            String bodyComment,
+            List<String> fillIn) {}
 
     /** The requests under one parent: the top of the suite, or one sub-suite. */
     private record Group(String name, List<Operation> operations) {}
@@ -573,13 +586,16 @@ final class SuiteEmitter {
                 lines.add(in + "  method: " + operation.method());
             }
             var media = sendsBody(operation, name) ? chosenMedia(operation.requestBody()) : null;
+            var json = media != null && isJson(media.type()) ? jsonBody(media, name) : null;
             var headers = new LinkedHashMap<String, String>();
             for (var parameter : operation.parameters()) {
                 if ("header".equals(parameter.in()) && isSent(parameter)) {
                     headers.put(parameter.name(), "${constants." + constantName(parameter) + "}");
                 }
             }
-            if (media != null && !isForm(media.type())) {
+            if (media != null
+                    && !isForm(media.type())
+                    && !(JSON_BODY_TYPE.equals(media.type()) && json != null && json.inline())) {
                 headers.put("Content-Type", media.type());
             }
             if (!headers.isEmpty()) {
@@ -590,7 +606,6 @@ final class SuiteEmitter {
                 }
             }
             if (media != null) {
-                var json = isJson(media.type()) ? jsonBody(media, name) : null;
                 lines.add(in + "  body:", json == null ? null : json.bodyComment());
                 writeBody(lines, media, json, name, in + "    ");
             }
@@ -874,7 +889,7 @@ final class SuiteEmitter {
 
         private static boolean isJson(String type) {
             var bare = bareType(type);
-            return "application/json".equals(bare) || bare.endsWith("+json");
+            return JSON_TYPE.equals(bare) || bare.endsWith("+json");
         }
 
         private static boolean isForm(String type) {
@@ -908,7 +923,13 @@ final class SuiteEmitter {
             if (example != null) {
                 if (media.serialized()) {
                     return new JsonBody(
-                            null, example.asString(), "the spec's serialized example, as it is", null, List.of());
+                            null,
+                            null,
+                            false,
+                            example.asString(),
+                            "the spec's serialized example, as it is",
+                            null,
+                            List.of());
                 }
                 var json = example;
                 if (example.isString()) {
@@ -920,12 +941,12 @@ final class SuiteEmitter {
                     }
                     json = parsed != null && parsed.isContainer() ? parsed : example;
                 }
-                return new JsonBody(json, null, null, null, List.of());
+                return ofJson(json, null, List.of());
             }
             var fillIn = new ArrayList<String>();
             var built = media.schema() == null ? null : builtFromSchema(media.schema(), "", fillIn);
             if (built == null) {
-                return new JsonBody(null, null, "no example in the spec", null, List.of());
+                return new JsonBody(null, null, false, null, "no example in the spec", null, List.of());
             }
             var comment = "built from the schema's examples";
             if (!fillIn.isEmpty()) {
@@ -935,7 +956,17 @@ final class SuiteEmitter {
                         "\"" + request + "\": the body is built from the schema's examples; fill in "
                                 + String.join(", ", fillIn));
             }
-            return new JsonBody(built, null, null, YamlText.commentText(comment), List.copyOf(fillIn));
+            return ofJson(built, YamlText.commentText(comment), List.copyOf(fillIn));
+        }
+
+        /**
+         * The body {@code json}, printed once, and written into the suite where it holds no <code>${</code> and
+         * has no more lines than {@code --body-file-lines} allows.
+         */
+        private JsonBody ofJson(JsonNode json, String bodyComment, List<String> fillIn) {
+            var printed = printed(json, "");
+            var inline = !printed.contains(PLACEHOLDER) && printed.lines().count() <= options.bodyFileLines();
+            return new JsonBody(json, printed, inline, null, null, bodyComment, fillIn);
         }
 
         /**
@@ -1039,17 +1070,15 @@ final class SuiteEmitter {
                 emptyBody(lines, request, in, body.reason());
                 return;
             }
-            var json = body.json();
-            var printed = printed(json, "");
+            var printed = body.printed();
             if (printed.contains(PLACEHOLDER)) {
                 emptyBody(lines, request, in, "the spec's example holds ${, which would be read as a placeholder");
                 return;
             }
             var lineCount = (int) printed.lines().count();
-            if (lineCount <= options.bodyFileLines()) {
-                lines.add(in + "raw: |");
-                for (var line : printed.split("\n", -1)) {
-                    lines.add(in + "  " + line);
+            if (body.inline()) {
+                for (var line : YamlText.block("json", body.json(), in)) {
+                    lines.add(line);
                 }
                 return;
             }

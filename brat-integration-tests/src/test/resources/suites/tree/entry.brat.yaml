@@ -14,11 +14,9 @@ subSuites:
         requestDefinition:
           url: "${env.baseUrl}/create"
           method: POST
-          headers:
-            Content-Type: application/json
           body:
-            raw: |
-              {"username": "admin"}
+            json:
+              username: admin
 
       - name: clean up as admin
         phase: teardown                          # does not run: nothing under the suite acted
