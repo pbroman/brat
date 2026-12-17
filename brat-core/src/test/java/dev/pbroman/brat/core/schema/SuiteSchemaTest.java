@@ -52,6 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SuiteSchemaTest {
 
     private static final Path COMMITTED = Path.of("src/main/resources/" + SuiteSchema.RESOURCE);
+    private static final Path COMMITTED_TEMPLATE = Path.of("src/main/resources/" + SuiteSchema.TEMPLATE_RESOURCE);
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -103,6 +104,41 @@ class SuiteSchemaTest {
         assertThat(committed)
                 .as("the committed schema is stale; rerun this test with -Dbrat.schema.write=true and review the diff")
                 .isEqualTo(generated);
+    }
+
+    @Test
+    void committedTemplateSchema_isWhatTheGeneratorProduces() throws IOException {
+        // given
+        var generated = SuiteSchemaGenerator.render(SuiteSchemaGenerator.generateTemplate(coreRules()));
+        if (Boolean.getBoolean("brat.schema.write")) {
+            Files.writeString(COMMITTED_TEMPLATE, generated, StandardCharsets.UTF_8);
+        }
+
+        // when
+        var committed = SuiteSchema.templateJson();
+
+        // then
+        assertThat(committed)
+                .as("the committed template schema is stale; rerun this test with -Dbrat.schema.write=true and"
+                        + " review the diff")
+                .isEqualTo(generated);
+    }
+
+    @Test
+    void committedSchema_eachTemplatedTwinHasItsOriginalsKeys() throws IOException {
+        // given
+        var definitions = JSON.readTree(committed()).path("$defs");
+        var originals = definitions.propertyNames().stream()
+                .filter(name -> !name.startsWith("Templated") && !name.equals("Placeholder"))
+                .toList();
+
+        // then - so a twin's keys are the bound keys wherever its original's are
+        assertThat(originals).contains("Request", "HttpRequestDefinition", "SubSuite");
+        for (var name : originals) {
+            assertThat(schemaKeys(definitions.path("Templated" + name)))
+                    .as(name)
+                    .isEqualTo(schemaKeys(definitions.path(name)));
+        }
     }
 
     @Test

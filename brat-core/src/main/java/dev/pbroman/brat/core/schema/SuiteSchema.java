@@ -13,13 +13,16 @@ import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.ResourceReader;
 
 /**
- * The JSON Schema of a suite document, as shipped with core: what an editor uses to complete and check
- * a {@code *.brat.yaml} file.
+ * The JSON Schemas of a suite document and of a template document, as shipped with core: what an editor uses
+ * to complete and check a {@code *.brat.yaml} and a {@code *.brat-template.yaml} file.
  */
 public final class SuiteSchema {
 
     /** Where the schema lives on the classpath. */
     static final String RESOURCE = "dev/pbroman/brat/core/schema/brat-suite.schema.json";
+
+    /** Where the template schema lives on the classpath. */
+    static final String TEMPLATE_RESOURCE = "dev/pbroman/brat/core/schema/brat-template.schema.json";
 
     private SuiteSchema() {}
 
@@ -33,6 +36,18 @@ public final class SuiteSchema {
      */
     public static String json() {
         return json(RESOURCE);
+    }
+
+    /**
+     * Returns the template schema's text.
+     *
+     * @return the schema of a template document, a JSON Schema draft 2020-12 document, exactly as shipped and
+     *         ending in a newline; never {@code null}
+     * @throws BratException if the schema is missing from the classpath, which only a broken build
+     *         produces
+     */
+    public static String templateJson() {
+        return json(TEMPLATE_RESOURCE);
     }
 
     /**
