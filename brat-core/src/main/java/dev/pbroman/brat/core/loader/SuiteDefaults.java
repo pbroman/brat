@@ -11,8 +11,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 import dev.pbroman.brat.core.exception.BratException;
@@ -77,10 +79,7 @@ final class SuiteDefaults {
             return document;
         }
         var walk = new Walk(
-                document,
-                protocols,
-                origin,
-                new LinkedHashMap<>(document.positions().asMap()));
+                document, protocols, origin, new TreeMap<>(document.positions().asMap()));
         var root = walk.suite(document.root(), "", Defaults.NONE);
         return new YamlDocument(root, new SourceIndex(walk.positions()));
     }
@@ -103,10 +102,14 @@ final class SuiteDefaults {
      * @param document the composed document
      * @param protocols the protocols a {@code defaults:} key may name
      * @param origin what to call the document in an error
-     * @param positions the index being built, starting as the composed one; mutated
+     * @param positions the index being built, starting as the composed one, sorted by pointer so that a
+     *        value's positions are one range; mutated
      */
     private record Walk(
-            YamlDocument document, Set<String> protocols, String origin, Map<String, SourcePosition> positions) {
+            YamlDocument document,
+            Set<String> protocols,
+            String origin,
+            NavigableMap<String, SourcePosition> positions) {
 
         /** The suite at {@code pointer}, its own defaults applied over {@code inherited} and removed. */
         Object suite(Object node, String pointer, Defaults inherited) {
@@ -207,9 +210,9 @@ final class SuiteDefaults {
             var definitionPointer = pointer + "/" + SuiteKeys.REQUEST_DEFINITION;
             var merged = MergePatchUtils.merge(
                     byProtocol.get(protocol), definition == null ? Map.of() : definition, Map.of());
-            positions
-                    .keySet()
-                    .removeIf(key -> key.equals(definitionPointer) || key.startsWith(definitionPointer + "/"));
+            positions.remove(definitionPointer);
+            // '0' follows '/', so this range holds exactly the pointers under the definition.
+            positions.subMap(definitionPointer + "/", definitionPointer + "0").clear();
             var requestPosition = document.positions().at(pointer);
             for (var entry : merged.origins().entrySet()) {
                 var at = entry.getKey();

@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntConsumer;
 
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.JacksonUtils;
@@ -40,12 +41,19 @@ final class TemplateSubstituter {
      */
     record Substituted(List<Object> items, Map<String, SourcePosition> positions) {}
 
+    /** What a copy that counts nothing is told. */
+    private static final IntConsumer NOT_COUNTED = values -> {};
+
     private final TemplateExpander.Caller caller;
     private final TemplateExpander.Template template;
     /** What the function-arg warning calls the list it substitutes: a template's name quoted, or the request. */
     private final String subject;
 
     private final Optional<SourcePosition> callPosition;
+    /** Told of each value the substitution produces, as it is produced; throws to stop it. */
+    private final IntConsumer produced;
+    /** Whether values are counted: not while the defaults are resolved, which are not part of the list. */
+    private boolean counting;
     /** How a value from the template got to the call: {@link TemplateExpander#USED}, or a case's step. */
     private final String relation;
     /** Each arg whose value is from the call. */
@@ -65,13 +73,16 @@ final class TemplateSubstituter {
      * @param name the template's name
      * @param givenArgs the args the call gives, checked, by name
      * @param callPointer the call's pointer in the caller's document
+     * @param produced told how many values the substitution produces, as it produces them; it may throw to
+     *        stop the substitution, which then propagates
      */
     TemplateSubstituter(
             TemplateExpander.Caller caller,
             TemplateExpander.Template template,
             String name,
             Map<String, Object> givenArgs,
-            String callPointer) {
+            String callPointer,
+            IntConsumer produced) {
         this(
                 caller,
                 template,
@@ -79,7 +90,8 @@ final class TemplateSubstituter {
                 givenArgs,
                 argPointers(givenArgs, callPointer),
                 caller.document().positions().at(callPointer),
-                TemplateExpander.USED);
+                TemplateExpander.USED,
+                produced);
     }
 
     /**
@@ -95,6 +107,8 @@ final class TemplateSubstituter {
      * @param usedAt the position a value of the template is used at, its own chain appended after the step
      *        to it; empty to place such a value in the template's file alone
      * @param relation the step a value of the template takes to {@code usedAt}
+     * @param produced told how many values the substitution produces, as it produces them; it may throw to
+     *        stop the substitution, which then propagates
      */
     TemplateSubstituter(
             TemplateExpander.Caller caller,
@@ -103,12 +117,14 @@ final class TemplateSubstituter {
             Map<String, Object> givenArgs,
             Map<String, String> givenAt,
             Optional<SourcePosition> usedAt,
-            String relation) {
+            String relation,
+            IntConsumer produced) {
         this.caller = caller;
         this.template = template;
         this.subject = subject;
         this.callPosition = usedAt;
         this.relation = relation;
+        this.produced = produced;
         this.given = givenArgs.keySet();
         values.putAll(givenArgs);
         writtenAt.putAll(givenAt);
@@ -125,13 +141,16 @@ final class TemplateSubstituter {
 
     /**
      * Substitutes the template's list for this call, and warns about each arg holding a function call that
-     * lands in more than one place.
+     * lands in more than one place. Each value of the substituted list — a mapping, a list or a scalar, an
+     * arg's value placed whole included, keys not — is passed to {@code produced} as it is produced; the
+     * defaults' own values are not.
      *
      * @return the substituted items and their positions
      * @throws BratException as {@link TemplateExpander#expand} says for one call
      */
     Substituted substitute() {
         resolveDefaults();
+        counting = true;
         var items = new ArrayList<Object>();
         var positions = new LinkedHashMap<String, SourcePosition>();
         var written = template.items();
@@ -168,10 +187,12 @@ final class TemplateSubstituter {
                 var arg = whole.get();
                 landings.merge(arg, 1, Integer::sum);
                 placeWhole(arg, to, into);
-                return copyOf(values.get(arg));
+                return copyOf(values.get(arg), counting ? produced : NOT_COUNTED);
             }
+            count();
             return asText(text, from, false);
         }
+        count();
         if (node instanceof Map<?, ?> map) {
             var result = new LinkedHashMap<String, Object>();
             var writtenAs = new HashMap<String, String>();
@@ -200,6 +221,13 @@ final class TemplateSubstituter {
             return result;
         }
         return node;
+    }
+
+    /** Counts one value produced, unless the defaults are being resolved. */
+    private void count() {
+        if (counting) {
+            produced.accept(1);
+        }
     }
 
     /** {@code text} at {@code pointer}, each placeholder replaced by its arg's value as text. */
@@ -286,23 +314,27 @@ final class TemplateSubstituter {
     }
 
     /**
-     * A copy of {@code node} sharing no map or list with it.
+     * A copy of {@code node} sharing no map or list with it, each of its values — a mapping, a list or a
+     * scalar, keys not — passed to {@code produced} as it is copied.
      *
      * @param node a tree
+     * @param produced told of each value copied, one at a time; may throw to stop the copy, which then
+     *        propagates
      * @return its copy; a scalar as it is
      */
-    static Object copyOf(Object node) {
+    static Object copyOf(Object node, IntConsumer produced) {
+        produced.accept(1);
         if (node instanceof Map<?, ?> map) {
             var copy = new LinkedHashMap<String, Object>();
             for (var entry : map.entrySet()) {
-                copy.put(String.valueOf(entry.getKey()), copyOf(entry.getValue()));
+                copy.put(String.valueOf(entry.getKey()), copyOf(entry.getValue(), produced));
             }
             return copy;
         }
         if (node instanceof List<?> list) {
             var copy = new ArrayList<>(list.size());
             for (var item : list) {
-                copy.add(copyOf(item));
+                copy.add(copyOf(item, produced));
             }
             return copy;
         }

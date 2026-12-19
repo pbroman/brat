@@ -51,10 +51,11 @@ final class TemplateExpander {
     /** The kinds of list whose items, and whose calls, may hold {@code cases}. */
     private static final List<String> TAKE_CASES = List.of(SuiteKeys.REQUESTS, SuiteKeys.SUB_SUITES);
 
-    /**
-     * The most items the calls of one document may splice, counted at every depth, as {@link #expand} says.
-     */
-    static final int MAX_SPLICED = 10_000;
+    /** The most values one document's expansion may produce, counted as {@link #expand} says. */
+    static final int MAX_VALUES = 1_000_000;
+
+    /** The most calls deep a template call may stand, the call in the suite counting as the first. */
+    static final int MAX_DEPTH = 32;
 
     /**
      * The discriminated positions of a request, for laying call-site keys over one: where a patch naming the
@@ -154,7 +155,9 @@ final class TemplateExpander {
      * arg is checked, looked up and cycle-checked as the name it substitutes to. A nested call is an error if
      * its name is that of a call it stands inside, its own
      * caller's included: the chain of names from the outermost call down may hold no name twice. A name
-     * used twice side by side, or in two separate branches, is no cycle. There is no limit on depth.
+     * used twice side by side, or in two separate branches, is no cycle. A call may stand at most
+     * {@value #MAX_DEPTH} calls deep, counting a call in the suite as the first and each call it stands inside
+     * as one more: a call deeper than that is an error, whatever the names.
      * <p>
      * <strong>Call-site keys</strong> are laid over what the call expands into, nested calls included,
      * which must then be exactly one item: a call with call-site keys whose template, expanded, gives none or
@@ -203,31 +206,30 @@ final class TemplateExpander {
      * is: the calls in it, those its case's keys brought included, and the requests and sub-suites with cases
      * in it. A case's own {@code args} substitute the request or the template only: the case's keys and the
      * values of its {@code args} are not substituted with them. Each request a case makes is spliced, and
-     * counts toward the total below, as an item a call splices does.
+     * its values count toward the total below, as those of a call's substitution do.
      * <p>
      * <strong>Shared case sets.</strong> An item of a {@code cases} list holding {@code template} is a call of
      * a template of the kind {@code cases}: a shared case set. Before the rules above, each is replaced in
      * place by the set's cases, substituted with the call's {@code args}, the calls in the set's own list
-     * expanded the same way, each case spliced counting toward the total below; the rules above then apply to
-     * the spliced list as if it had been written there. Such a call holds {@code template} and {@code args}
-     * only, and so does a call in a set's list; a case in a set holds {@code name} and {@code args} only. An
+     * expanded the same way, the set's substituted list counting toward the total below; the rules above
+     * then apply to the spliced list as if it had been written there. Such a call holds {@code template} and
+     * {@code args} only, and so does a call in a set's list; a case in a set holds {@code name} and
+     * {@code args} only. An
      * arg a case from a set gives that no placeholder of the request uses, or that the template a call with
      * cases uses does not declare, is ignored. A spliced case's values are placed as a template's are, in the
      * set's file, {@value #USED} at the call. A set cannot be used in the {@code cases} of a request or a call
      * in a template's list, where a case takes no {@code args}.
      * <p>
-     * <strong>Size.</strong> One call of this method keeps one running total of the items it splices, and the
-     * total may be at most {@value #MAX_SPLICED}. Each time a call, a case or a shared case set splices items,
-     * they are added to it:
-     * <ul>
-     *   <li>a request, an assertion or a case counts one;</li>
-     *   <li>a sub-suite counts one, plus one for every request and every sub-suite inside it, at any depth,
-     *       counted after the calls inside it are expanded: a sub-suite holding two requests and one sub-suite
-     *       with three requests counts 1 + 2 + 1 + 3 = 7.</li>
-     * </ul>
-     * Nested calls count at every level: an item a nested call splices into its template's list counts once
-     * then, and again when the call around it splices that list. The splice that takes the total past the
-     * limit is an error, at the call or case making it, raised before anything after it is expanded.
+     * <strong>Size.</strong> One call of this method may produce at most {@value #MAX_VALUES} values. A value
+     * is a mapping, a list or a scalar; a key is not one. What counts is what substitution produces: for each
+     * call, the template's list substituted for it, and for each case, the request or sub-suite substituted or
+     * copied for it, and for each shared case set's call, the set's list — every value in them, the values an
+     * arg puts in place of a whole-value placeholder included, each counted once, as it is produced. So an arg
+     * whose value is 1,000 values — a list and its 999 items — put in 1,000 places adds 1,000,000. Nothing
+     * else counts: not the document's own values, not the merge of call-site or case keys, and not moving a
+     * nested call's items into the list around it, which copies nothing. The value that takes the total past
+     * the limit is an error, at the call or case whose substitution produces it, raised before anything after
+     * it is produced.
      * <p>
      * <strong>Positions.</strong> The returned document's index places every value where it was written: a
      * value of the suite where it always was, at its pointer in the expanded document; a value from a
@@ -289,9 +291,11 @@ final class TemplateExpander {
      *         {@link TemplateSource#NONE}, saying the document was loaded without a template source; if the
      *         template's kind is not the list the call stands in, naming the kind it holds and the list it
      *         was used in; if the call stands inside a call of the same name, saying the template uses itself
-     *         and showing the chain of names, outermost first ({@code a → b → a}); if args the template
-     *         requires are not given, naming every one; or if the splice takes the total past
-     *         {@value #MAX_SPLICED}, naming the limit. At the call's first call-site key, if the template
+     *         and showing the chain of names, outermost first ({@code a → b → a}); if it stands more than
+     *         {@value #MAX_DEPTH} calls deep, naming the limit and showing the chain of names, outermost
+     *         first; if args the template requires are not given, naming every one; or if its substitution
+     *         takes the total past {@value #MAX_VALUES}, naming the limit. At a case, if its substitution
+     *         takes the total past the limit, as for a call. At the call's first call-site key, if the template
      *         expands to no item or to more than one, naming the key, the template and how many items it gives,
      *         and saying call-site keys need a template of one item. At the call's {@code args}, if it is not
      *         a mapping. At an arg, if the template does not declare it, naming it and those the template
@@ -545,8 +549,8 @@ final class TemplateExpander {
         private final String origin;
         private final Consumer<String> warnings;
         private final Map<String, Template> found = new HashMap<>();
-        /** How many items the calls expanded so far have spliced, at every depth. */
-        private int splicedItems;
+        /** How many values the substitutions so far have produced. */
+        private int producedValues;
 
         Walk(TemplateSource templates, String origin, Consumer<String> warnings) {
             this.templates = templates;
@@ -745,6 +749,15 @@ final class TemplateExpander {
                 chain.add(name);
                 throw at(scope, templatePointer, "'" + name + "' uses itself: " + String.join(" → ", chain));
             }
+            if (scope.chain().size() >= MAX_DEPTH) {
+                var chain = new ArrayList<>(scope.chain());
+                chain.add(name);
+                throw at(
+                        scope,
+                        templatePointer,
+                        "'" + name + "' stands " + chain.size() + " calls deep, more than the " + MAX_DEPTH
+                                + " permitted: " + String.join(" → ", chain));
+            }
             var template = found(scope, name, callPointer, templatePointer);
             // Per call, never cached: whether a kind fits depends on the list the call stands in.
             if (!list.equals(template.kind())) {
@@ -765,13 +778,7 @@ final class TemplateExpander {
             if (!callSiteKeys.isEmpty()) {
                 instance = merged(scope, instance, name, callSiteKeys, callPointer, list);
             }
-            count(scope, counted(instance.items(), list), templatePointer);
             append(scope, instance, listPointer, result);
-        }
-
-        /** How many {@code items}, spliced into a list of the kind {@code list}, count toward the total. */
-        private static int counted(List<?> items, String list) {
-            return SuiteKeys.SUB_SUITES.equals(list) ? suitesCounted(items) : items.size();
         }
 
         /**
@@ -805,7 +812,15 @@ final class TemplateExpander {
         private TemplateSubstituter.Substituted instantiate(
                 Scope scope, Template template, String name, Map<?, ?> call, String callPointer) {
             var given = givenArgs(scope, template, name, call, callPointer);
-            return new TemplateSubstituter(scope.caller(), template, name, given, callPointer).substitute();
+            var templatePointer = callPointer + "/" + SuiteKeys.TEMPLATE;
+            return new TemplateSubstituter(
+                            scope.caller(),
+                            template,
+                            name,
+                            given,
+                            callPointer,
+                            values -> count(scope, values, templatePointer))
+                    .substitute();
         }
 
         /**
@@ -972,7 +987,7 @@ final class TemplateExpander {
                                         .orElse(entry.getValue()));
                     }
                     var items = new ArrayList<Object>();
-                    items.add(TemplateSubstituter.copyOf(body));
+                    items.add(TemplateSubstituter.copyOf(body, values -> count(caseScope, values, casePointer)));
                     instance = new TemplateSubstituter.Substituted(items, positions);
                 } else {
                     var given = new LinkedHashMap<String, Object>();
@@ -985,7 +1000,8 @@ final class TemplateExpander {
                                     given,
                                     givenAt,
                                     casePosition,
-                                    step)
+                                    step,
+                                    values -> count(caseScope, values, casePointer))
                             .substitute();
                 }
                 finish(caseScope, instance, aCase, casePointer, requestPointer, listPointer, list, result);
@@ -1128,7 +1144,14 @@ final class TemplateExpander {
                         .map(inCase -> withFirstStep(at, IN_CASE + " '" + caseName + "'", inCase))
                         .orElse(at));
                 var instance = new TemplateSubstituter(
-                                caseScope.caller(), template, "'" + name + "'", given, givenAt, usedAt, USED)
+                                caseScope.caller(),
+                                template,
+                                "'" + name + "'",
+                                given,
+                                givenAt,
+                                usedAt,
+                                USED,
+                                values -> count(caseScope, values, casePointer))
                         .substitute();
                 if (holdsCall(instance.items(), list)) {
                     instance = nestedExpanded(caseScope, instance, name, list);
@@ -1410,7 +1433,6 @@ final class TemplateExpander {
             } else if (assertionsCallTemplate(named)) {
                 instance = expandedIn(scope.chain(), instance, SuiteKeys.REQUESTS);
             }
-            count(scope, counted(instance.items(), list), casePointer);
             append(scope, instance, listPointer, result);
         }
 
@@ -1432,30 +1454,6 @@ final class TemplateExpander {
             return expandedIn(scope.chain(), instance, SuiteKeys.SUB_SUITES, true);
         }
 
-        /**
-         * Counts the sub-suites in {@code suites} and everything they hold: each sub-suite counts one, and so does
-         * every request and every sub-suite inside it, at any depth. A sub-suite holding two requests and one
-         * sub-suite with three requests counts 1 + 2 + 1 + 3 = 7.
-         *
-         * @param suites the sub-suites about to be spliced, the calls in them already expanded
-         * @return how many items they add to the total {@link #expand} limits
-         */
-        private static int suitesCounted(List<?> suites) {
-            var count = 0;
-            for (var suite : suites) {
-                count++;
-                if (suite instanceof Map<?, ?> map) {
-                    if (map.get(SuiteKeys.REQUESTS) instanceof List<?> requests) {
-                        count += requests.size();
-                    }
-                    if (map.get(SuiteKeys.SUB_SUITES) instanceof List<?> subSuites) {
-                        count += suitesCounted(subSuites);
-                    }
-                }
-            }
-            return count;
-        }
-
         /** What one item of a list of the kind {@code list} is called in a message. */
         private static String itemOf(String list) {
             return switch (list) {
@@ -1475,21 +1473,20 @@ final class TemplateExpander {
         }
 
         /**
-         * Adds {@code items} to the total spliced so far.
+         * Adds {@code values} to the total produced so far.
          *
-         * @param scope the document the call stands in
-         * @param items how many items a call splices
-         * @param templatePointer the pointer of the call's {@code template} key, where passing the limit is
-         *        reported
-         * @throws BratException if the total passes {@link #MAX_SPLICED}
+         * @param scope the document the call or case producing them stands in
+         * @param values how many values a substitution has just produced
+         * @param pointer where the call or case producing them is, where passing the limit is reported
+         * @throws BratException if the total passes {@link #MAX_VALUES}
          */
-        private void count(Scope scope, int items, String templatePointer) {
-            splicedItems += items;
-            if (splicedItems > MAX_SPLICED) {
+        private void count(Scope scope, int values, String pointer) {
+            producedValues += values;
+            if (producedValues > MAX_VALUES) {
                 throw at(
                         scope,
-                        templatePointer,
-                        "The suite document expands into more than the " + MAX_SPLICED + " permitted template items");
+                        pointer,
+                        "The suite document expands into more than the " + MAX_VALUES + " permitted template values");
             }
         }
 

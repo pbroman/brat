@@ -9,6 +9,7 @@ package dev.pbroman.brat.core.loader;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -1996,43 +1997,192 @@ class TemplateExpanderTest {
 
     // ---------- size ----------
 
+    /** A template of one request standing for {@code x}, whose default is {@link #THOUSAND_VALUES}. */
+    private static final String THOUSAND = "args:\n  x: " + flowList(999) + "\nrequests:\n  - \"{{x}}\"\n";
+
+    /** How many values one call of {@link #THOUSAND} produces: the list {@code x} and its 999 items. */
+    private static final int THOUSAND_VALUES = 1_000;
+
     @Test
-    void expand_rejectsADocumentSplicingMoreThanTheLimitAtTheCallThatPassesIt() {
-        // given - 99 calls splice 9,999 items, the 100th passes 10,000
+    void expand_rejectsADocumentProducingMoreThanTheLimitAtTheCallThatPassesIt() {
+        // given - 1,000 calls produce 1,000,000 values, the 1,001st passes the limit
         var suite = new StringBuilder("name: users\nrequests:\n");
-        for (var i = 0; i < 100; i++) {
+        for (var i = 0; i <= TemplateExpander.MAX_VALUES / THOUSAND_VALUES; i++) {
             suite.append("  - template: many\n");
         }
-        var document = YamlComposer.compose(suite.toString(), YamlLimits.SUITE);
-        var source = source(Map.of("many", requestsNamed(101)));
 
         // then
-        assertThatThrownBy(() -> TemplateExpander.expand(document, source, SUITE_ORIGIN))
+        assertThatThrownBy(() -> expandWith(suite.toString(), Map.of("many", THOUSAND)))
                 .isInstanceOf(BratException.class)
                 .hasMessageStartingWith(SUITE_ORIGIN + ": ")
-                .hasMessageContaining("10000")
-                .hasMessageEndingWith("at line 102, column 5");
+                .hasMessageContaining("1000000")
+                .hasMessageEndingWith("at line 1003, column 5");
     }
 
     @Test
-    void expand_acceptsADocumentSplicingExactlyTheLimit() {
+    void expand_acceptsADocumentProducingExactlyTheLimit() {
+        // given
+        var suite = new StringBuilder("name: users\nrequests:\n");
+        for (var i = 0; i < TemplateExpander.MAX_VALUES / THOUSAND_VALUES; i++) {
+            suite.append("  - template: many\n");
+        }
+
         // when
-        var result = expandWith("name: users\nrequests:\n  - template: many\n", Map.of("many", requestsNamed(10_000)));
+        var result = expandWith(suite.toString(), Map.of("many", THOUSAND));
 
         // then
-        assertThat((List<?>) ((Map<?, ?>) result.root()).get("requests")).hasSize(10_000);
+        assertThat((List<?>) ((Map<?, ?>) result.root()).get("requests")).hasSize(1_000);
     }
 
     @Test
-    void expand_countsAnItemTowardTheLimitAtEveryDepthItIsSplicedAt() {
-        // given - 5,001 requests in the result, spliced twice: 10,002
-        var document = YamlComposer.compose("name: users\nrequests:\n  - template: outer\n", YamlLimits.SUITE);
-        var source = source(Map.of("outer", "requests:\n  - template: many\n", "many", requestsNamed(5_001)));
+    void expand_doesNotCountTheDocumentsOwnValues() {
+        // given - a suite of 600,000 values of its own, and a call producing 1,000 more
+        var suite = "name: users\nbig: " + flowList(600_000) + "\nrequests:\n  - template: many\n";
+
+        // when
+        var result = expandWith(suite, Map.of("many", THOUSAND));
 
         // then
-        assertThatThrownBy(() -> TemplateExpander.expand(document, source, SUITE_ORIGIN))
+        assertThat((List<?>) ((Map<?, ?>) result.root()).get("requests")).hasSize(1);
+    }
+
+    @Test
+    void expand_doesNotCountTheValuesOfAnArgsDefault() {
+        // given - a default of 600,000 values the template never places, resolved at each of two calls
+        var unplaced = "args:\n  x: " + flowList(599_999) + "\nrequests:\n  - name: r\n";
+
+        // when
+        var result = expandWith(
+                "name: users\nrequests:\n  - template: unplaced\n  - template: unplaced\n",
+                Map.of("unplaced", unplaced));
+
+        // then
+        assertThat((List<?>) ((Map<?, ?>) result.root()).get("requests")).hasSize(2);
+    }
+
+    @Test
+    void expand_doesNotCountTheCallSiteKeysMergedIntoTheRequest() {
+        // given - three calls each merging a call-site key of 500,000 values: 1,500,000 if they counted
+        var call = "  - template: one\n    big: *big\n";
+        var suite = "name: users\nshared: &big " + flowList(500_000) + "\nrequests:\n" + call.repeat(3);
+
+        // when
+        var result = expandWith(suite, Map.of("one", "requests:\n  - name: r\n"));
+
+        // then
+        assertThat((List<?>) ((Map<?, ?>) result.root()).get("requests")).hasSize(3);
+    }
+
+    @Test
+    void expand_countsANestedCallsValuesOnceWhereTheyAreProduced() {
+        // given - 600 items of 1,000 values each through one more level: 600,000 once, 1,200,000 if counted twice
+        var many = new StringBuilder("args:\n  x: " + flowList(999) + "\nrequests:\n");
+        for (var i = 0; i < 600; i++) {
+            many.append("  - \"{{x}}\"\n");
+        }
+
+        // when
+        var result = expandWith(
+                "name: users\nrequests:\n  - template: outer\n",
+                Map.of("outer", "requests:\n  - template: many\n", "many", many.toString()));
+
+        // then
+        assertThat((List<?>) ((Map<?, ?>) result.root()).get("requests")).hasSize(600);
+    }
+
+    @Test
+    void expand_stopsAnArgMultipliedThroughNestingAtTheLimit() {
+        // given - each level puts its arg in ten places of the next: a 10-character arg becomes 10^6 strings
+        var templates = new LinkedHashMap<String, String>();
+        var ten = String.join(", ", Collections.nCopies(10, "\"{{x}}\""));
+        for (var level = 0; level < 6; level++) {
+            templates.put(
+                    "t" + level,
+                    "args:\n  x:\nrequests:\n  - template: t" + (level + 1) + "\n    args:\n      x: [" + ten + "]\n");
+        }
+        templates.put("t6", "args:\n  x:\nrequests:\n  - name: r\n    body: \"{{x}}\"\n");
+
+        // then
+        assertThatThrownBy(() -> expandWith(
+                        "name: users\nrequests:\n  - template: t0\n    args:\n      x: aaaaaaaaaa\n", templates))
                 .isInstanceOf(BratException.class)
-                .hasMessageContaining("10000");
+                .hasMessageContaining("1000000");
+    }
+
+    @Test
+    void expand_rejectsATagInATemplateOtherThanRemovePlacingItInTheTemplateUsedAtTheCall() {
+        // then
+        assertThatThrownBy(() -> expandWith(
+                        "name: users\nrequests:\n  - template: typo\n",
+                        Map.of("typo", "requests:\n  - name: r\n    headers:\n      X: !remvoe\n")))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/api/templates/typo.brat-template.yaml: ")
+                .hasMessageContaining("'!remvoe'")
+                .hasMessageContaining("line 4")
+                .hasMessageEndingWith("used at " + SUITE_ORIGIN + " line 3, column 5");
+    }
+
+    // ---------- depth ----------
+
+    @Test
+    void expand_acceptsACallNestedExactlyTheLimitDeep() {
+        // when
+        var result = expandWith("name: users\nrequests:\n  - template: t1\n", chainOf(TemplateExpander.MAX_DEPTH));
+
+        // then
+        assertThat(namesOf(result.root(), "/requests")).containsExactly("deepest");
+    }
+
+    @Test
+    void expand_rejectsACallNestedDeeperThanTheLimitShowingTheChain() {
+        // then
+        assertThatThrownBy(() -> expandWith(
+                        "name: users\nrequests:\n  - template: t1\n", chainOf(TemplateExpander.MAX_DEPTH + 1)))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/api/templates/t32.brat-template.yaml: ")
+                .hasMessageContaining("32")
+                .hasMessageContaining("t1 → t2 → t3")
+                .hasMessageContaining("t32 → t33");
+    }
+
+    @Test
+    void expand_rejectsANameThatGrowsAtEachLevelThroughNamesAliasingOneTemplate() {
+        // given - every name ending in 'a' is one file, as a symlink 'loop -> .' makes 'a', 'loop/a', …
+        var body = "args:\n  p: \"\"\nrequests:\n  - template: \"{{p}}loop/a\"\n    args:\n      p: \"{{p}}loop/\"\n";
+        TemplateSource aliasing = name ->
+                Optional.of(new TemplateDocument(body, "file:/work/api/templates/" + name + ".brat-template.yaml"));
+        var document = YamlComposer.compose("name: users\nrequests:\n  - template: a\n", YamlLimits.SUITE);
+
+        // then
+        assertThatThrownBy(() -> TemplateExpander.expand(document, aliasing, SUITE_ORIGIN))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("32");
+    }
+
+    /**
+     * Templates {@code t1} to {@code t<depth>}, each calling the next and the last holding one request named
+     * {@code deepest}.
+     *
+     * @param depth how many
+     * @return the templates by name
+     */
+    private static Map<String, String> chainOf(int depth) {
+        var templates = new LinkedHashMap<String, String>();
+        for (var level = 1; level < depth; level++) {
+            templates.put("t" + level, "requests:\n  - template: t" + (level + 1) + "\n");
+        }
+        templates.put("t" + depth, "requests:\n  - name: deepest\n");
+        return templates;
+    }
+
+    /**
+     * A flow list of {@code size} items, each {@code v}: {@code size + 1} values.
+     *
+     * @param size how many items
+     * @return the list as YAML
+     */
+    private static String flowList(int size) {
+        return "[" + String.join(", ", Collections.nCopies(size, "v")) + "]";
     }
 
     // ---------- cases ----------
@@ -2281,10 +2431,11 @@ class TemplateExpanderTest {
     }
 
     @Test
-    void expand_countsEachRequestACaseMakesTowardTheLimit() {
-        // given
-        var suite = new StringBuilder("name: users\nrequests:\n  - name: r\n    cases:\n");
-        for (var i = 0; i <= 10_000; i++) {
+    void expand_countsTheValuesOfEachRequestACaseMakesTowardTheLimit() {
+        // given - each case copies a request of 1,000 values: the 1,001st case passes the limit
+        var suite = new StringBuilder("name: users\nrequests:\n  - name: r\n    items: " + flowList(997) + "\n");
+        suite.append("    cases:\n");
+        for (var i = 0; i <= TemplateExpander.MAX_VALUES / 1_000; i++) {
             suite.append("      - name: c").append(i).append('\n');
         }
         var document = YamlComposer.compose(suite.toString(), YamlLimits.SUITE);
@@ -2292,7 +2443,8 @@ class TemplateExpanderTest {
         // then
         assertThatThrownBy(() -> TemplateExpander.expand(document, TemplateSource.NONE, SUITE_ORIGIN))
                 .isInstanceOf(BratException.class)
-                .hasMessageContaining("10000");
+                .hasMessageContaining("1000000")
+                .hasMessageEndingWith("at line 1006, column 9");
     }
 
     // ---------- cases: what an inline request and its cases may hold ----------
@@ -2887,18 +3039,18 @@ class TemplateExpanderTest {
     }
 
     @Test
-    void expand_countsEachCaseASetSplicesTowardTheLimit() {
-        // given
-        var set = new StringBuilder("cases:\n");
-        for (var i = 0; i <= 10_000; i++) {
-            set.append("  - name: c").append(i).append('\n');
+    void expand_countsTheValuesASetsSubstitutionProducesTowardTheLimit() {
+        // given - a set of 1,000 cases, each holding an arg of 1,000 values: past the limit at the set's call
+        var set = new StringBuilder("args:\n  x: " + flowList(999) + "\ncases:\n");
+        for (var i = 0; i < 1_000; i++) {
+            set.append("  - name: c").append(i).append("\n    args:\n      v: \"{{x}}\"\n");
         }
         var suite = "name: users\nrequests:\n  - name: r\n    cases:\n      - template: many\n";
 
         // then
         assertThatThrownBy(() -> expandWith(suite, Map.of("many", set.toString())))
                 .isInstanceOf(BratException.class)
-                .hasMessageContaining("10000")
+                .hasMessageContaining("1000000")
                 .hasMessageEndingWith("at line 5, column 9");
     }
 
@@ -3271,37 +3423,19 @@ class TemplateExpanderTest {
     }
 
     @Test
-    void expand_acceptsASplicedSuiteThatWithTheSuitesAndRequestsInItMakesExactlyTheLimit() {
-        // given - the suite, the sub-suite in it and its 9,998 requests count 10,000
-        var template = new StringBuilder("subSuites:\n  - name: outer\n    subSuites:\n      - name: inner\n");
-        template.append("        requests:\n");
-        for (var i = 0; i < 9_998; i++) {
-            template.append("          - name: r").append(i).append('\n');
+    void expand_countsTheValuesOfASplicedSuiteTowardTheLimit() {
+        // given - each call gives a sub-suite of 1,002 values: the 999th call passes the limit
+        var template = "args:\n  x: " + flowList(999) + "\nsubSuites:\n  - name: big\n    requests: \"{{x}}\"\n";
+        var suite = new StringBuilder("name: shop\nsubSuites:\n");
+        for (var i = 0; i < 999; i++) {
+            suite.append("  - template: big\n");
         }
 
-        // when
-        var result = expandWith("name: shop\nsubSuites:\n  - template: big\n", Map.of("big", template.toString()));
-
         // then
-        assertThat((List<?>) nodeAt(result.root(), "/subSuites/0/subSuites/0/requests"))
-                .hasSize(9_998);
-    }
-
-    @Test
-    void expand_countsASplicedSuiteWithEveryRequestInItTowardTheLimit() {
-        // given - the suite and its 10,000 requests count 10,001
-        var template = new StringBuilder("subSuites:\n  - name: big\n    requests:\n");
-        for (var i = 0; i < 10_000; i++) {
-            template.append("      - name: r").append(i).append('\n');
-        }
-        var document = YamlComposer.compose("name: shop\nsubSuites:\n  - template: big\n", YamlLimits.SUITE);
-        var source = source(Map.of("big", template.toString()));
-
-        // then
-        assertThatThrownBy(() -> TemplateExpander.expand(document, source, SUITE_ORIGIN))
+        assertThatThrownBy(() -> expandWith(suite.toString(), Map.of("big", template)))
                 .isInstanceOf(BratException.class)
-                .hasMessageContaining("10000")
-                .hasMessageEndingWith("at line 3, column 5");
+                .hasMessageContaining("1000000")
+                .hasMessageEndingWith("at line 1001, column 5");
     }
 
     // ---------- cases on suites ----------
@@ -3619,20 +3753,20 @@ class TemplateExpanderTest {
     }
 
     @Test
-    void expand_countsEachSuiteACaseMakesWithTheRequestsInItTowardTheLimit() {
-        // given - two cases of a sub-suite of 5,000 requests count 10,002
-        var suite = new StringBuilder("name: shop\nsubSuites:\n  - name: flow\n    requests:\n");
-        for (var i = 0; i < 5_000; i++) {
-            suite.append("      - name: r").append(i).append('\n');
+    void expand_countsTheValuesOfEachSuiteACaseMakesTowardTheLimit() {
+        // given - each case copies a sub-suite of 1,000 values: the 1,001st case passes the limit
+        var suite = new StringBuilder("name: shop\nsubSuites:\n  - name: flow\n    items: " + flowList(997) + "\n");
+        suite.append("    cases:\n");
+        for (var i = 0; i <= TemplateExpander.MAX_VALUES / 1_000; i++) {
+            suite.append("      - name: c").append(i).append('\n');
         }
-        suite.append("    cases:\n      - name: a\n      - name: b\n");
         var document = YamlComposer.compose(suite.toString(), YamlLimits.SUITE);
 
         // then
         assertThatThrownBy(() -> TemplateExpander.expand(document, TemplateSource.NONE, SUITE_ORIGIN))
                 .isInstanceOf(BratException.class)
-                .hasMessageContaining("10000")
-                .hasMessageEndingWith("at line 5007, column 9");
+                .hasMessageContaining("1000000")
+                .hasMessageEndingWith("at line 1006, column 9");
     }
 
     @Test
@@ -3973,20 +4107,6 @@ class TemplateExpanderTest {
      */
     private static YamlDocument expandWith(String suite, Map<String, String> templates) {
         return TemplateExpander.expand(YamlComposer.compose(suite, YamlLimits.SUITE), source(templates), SUITE_ORIGIN);
-    }
-
-    /**
-     * A {@code requests} template of {@code count} requests, each with a name only.
-     *
-     * @param count how many
-     * @return the template document
-     */
-    private static String requestsNamed(int count) {
-        var template = new StringBuilder("requests:\n");
-        for (var i = 0; i < count; i++) {
-            template.append("  - name: r").append(i).append('\n');
-        }
-        return template.toString();
     }
 
     /**

@@ -27,6 +27,7 @@ import org.snakeyaml.engine.v2.exceptions.Mark;
 import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
 import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
 import org.snakeyaml.engine.v2.nodes.*;
+import org.snakeyaml.engine.v2.resolver.ScalarResolver;
 import org.snakeyaml.engine.v2.schema.CoreSchema;
 
 /**
@@ -47,6 +48,9 @@ import org.snakeyaml.engine.v2.schema.CoreSchema;
  * the construct step a compose-only path skips, so this does it while inserting.
  */
 public final class YamlComposer {
+
+    /** How YAML 1.2's core schema reads a plain scalar with no tag, as the documents are composed. */
+    private static final ScalarResolver RESOLVER = new CoreSchema().getScalarResolver();
 
     private YamlComposer() {
         // utility class
@@ -69,6 +73,12 @@ public final class YamlComposer {
      * <strong>{@code !remove}</strong>, the suite grammar's one tag, becomes {@link RemoveMarker} wherever
      * it is written with nothing after it ({@code key: !remove}). Whether it is allowed there is for the
      * merges that consume it to decide; this only recognises it.
+     * <p>
+     * <strong>Every other tag is refused</strong>, on a value or a key, a scalar, a mapping or a list: a local
+     * tag ({@code !remvoe}, {@code !secret x}), and a core tag that changes what the value is ({@code !!str 5},
+     * {@code !!bool maybe}, {@code !!int abc}). A core tag naming what YAML gives the value untagged anyway
+     * ({@code !!str "x"}, {@code !!int 5}, {@code !!map {a: 1}}) cannot be told from no tag, and is accepted.
+     * {@code !remove} is refused on a key: it removes a value, and a key is none.
      * <p>
      * <strong>An unquoted placeholder</strong> written as a value — {@code b: {{status}}}, which YAML reads
      * as a mapping whose one key is a mapping — becomes an {@link UnquotedPlaceholder} holding what was
@@ -93,7 +103,10 @@ public final class YamlComposer {
      *         {@code !remove} — a value, even {@code ""}, a mapping or a list — saying that it takes no
      *         value, and where it sat; or if a key is a mapping or a list, where it sat — for an unquoted
      *         placeholder ({@code {{user}}: …}) saying it must be quoted to be a key in a template and
-     *         that a suite takes no placeholders, otherwise that a key must be text
+     *         that a suite takes no placeholders, otherwise that a key must be text; or at a tag other than
+     *         {@code !remove}, naming the tag as written and where it sat, saying {@code !remove} is the only
+     *         tag a suite or a template takes and that a value is made text by quoting it; or at {@code !remove} on a
+     *         key, saying it is written after the key
      */
     static YamlDocument compose(String yaml, YamlLimits limits) {
         return compose(yaml, limits, true);
@@ -125,17 +138,16 @@ public final class YamlComposer {
      * Composes {@code yaml} and converts it, as {@link #compose(String, YamlLimits)} does, returning
      * only the value: for a reader that needs the document but not where each part of it sat.
      * <p>
-     * It is for documents that are not suites, so {@code !remove} means nothing here: like any tag the
-     * suite grammar does not define, it is ignored, and the scalar it is written on converts as it would
-     * without it. Nor is an unquoted placeholder recognised: written as a value, it is a mapping whose key
-     * is a mapping, refused as any such key is.
+     * It is for documents that are not suites, so {@code !remove} means nothing here: like any local tag
+     * ({@code !x}), it is ignored, and the scalar it is written on converts as it would without it. Nor is
+     * an unquoted placeholder recognised: written as a value, it is a mapping whose key is a mapping, refused
+     * as any such key is.
      *
      * @param yaml the document content
      * @param limits the limits to read it within, and its name in messages; must not be {@code null}
      * @return the document's root value: a {@code Map<String, Object>} for a mapping, a {@code List}
      *         for a list, or the scalar; {@code null} only for a document that is a lone null
-     * @throws BratException in every case {@link #compose(String, YamlLimits)} does, {@code !remove}
-     *         aside
+     * @throws BratException in every case {@link #compose(String, YamlLimits)} does, its tags aside
      */
     public static Object tree(String yaml, YamlLimits limits) {
         return compose(yaml, limits, false).root();
@@ -243,6 +255,9 @@ public final class YamlComposer {
         if (context.suiteGrammar() && RemoveMarker.TAG.equals(node.getTag().getValue())) {
             return convertRemoveTag(node);
         }
+        if (context.suiteGrammar()) {
+            rejectTag(node);
+        }
         if (context.suiteGrammar() && node instanceof MappingNode mapping && keyedByAMapping(mapping)) {
             var placeholder = unquotedPlaceholder(mapping);
             if (placeholder.isPresent()) {
@@ -279,6 +294,9 @@ public final class YamlComposer {
             if (!(tuple.getKeyNode() instanceof ScalarNode)) {
                 throw keyNotText(tuple.getKeyNode());
             }
+            if (context.suiteGrammar()) {
+                rejectKeyTag(tuple.getKeyNode());
+            }
             // A key is converted into an index of its own: recorded under the mapping's pointer, each key
             // would overwrite where the mapping itself begins.
             var key = String.valueOf(convert(tuple.getKeyNode(), pointer, Context.forKey()));
@@ -314,6 +332,52 @@ public final class YamlComposer {
             result.add(convert(items.get(i), pointer + "/" + i, context));
         }
         return result;
+    }
+
+    /**
+     * Rejects a node whose tag is not the one YAML gives it untagged, {@code !remove} aside: a tag written
+     * on it that changes, or could change, what it is.
+     *
+     * @param node a node of a suite or a template document
+     * @throws BratException naming the tag as written and where it sat
+     */
+    private static void rejectTag(Node node) {
+        var tag = node.getTag();
+        if (RemoveMarker.TAG.equals(tag.getValue()) || tag.equals(untagged(node))) {
+            return;
+        }
+        var written = tag.getValue().startsWith(Tag.PREFIX)
+                ? "!!" + tag.getValue().substring(Tag.PREFIX.length())
+                : tag.getValue();
+        throw new BratException("Unknown tag '" + written + "'" + at(node) + ". '" + RemoveMarker.TAG
+                + "' is the only tag a suite or a template takes; to make a value text, quote it");
+    }
+
+    /**
+     * Rejects a key holding any tag {@link #rejectTag} rejects, and {@code !remove} too: a key is not a value
+     * that can be removed.
+     *
+     * @param key a key of a suite or a template document
+     * @throws BratException naming the tag and where it sat
+     */
+    private static void rejectKeyTag(Node key) {
+        if (RemoveMarker.TAG.equals(key.getTag().getValue())) {
+            throw new BratException("'" + RemoveMarker.TAG + "' on a key" + at(key) + ". It removes a value: write it"
+                    + " after the key, as in 'name: " + RemoveMarker.TAG + "'");
+        }
+        rejectTag(key);
+    }
+
+    /** The tag YAML gives {@code node} when nothing is written on it. */
+    private static Tag untagged(Node node) {
+        return switch (node) {
+            case MappingNode mapping -> Tag.MAP;
+            case SequenceNode sequence -> Tag.SEQ;
+            case ScalarNode scalar ->
+                scalar.getScalarStyle() == ScalarStyle.PLAIN ? RESOLVER.resolve(scalar.getValue(), true) : Tag.STR;
+            // Unreachable, as in convert: composing yields only these three, and Node is not sealed.
+            default -> node.getTag();
+        };
     }
 
     /**

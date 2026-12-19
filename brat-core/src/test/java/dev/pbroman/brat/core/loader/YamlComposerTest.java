@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.loader;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -379,6 +380,79 @@ class YamlComposerTest {
         assertThatThrownBy(() -> YamlComposer.compose("b: !remove [1]\n", YamlLimits.SUITE))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("no value");
+    }
+
+    // --- other tags ---
+
+    @Test
+    void compose_rejectsALocalTagOtherThanRemoveNamingItAndWhereItSat() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\nb: !remvoe\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!remvoe'")
+                .hasMessageContaining("!remove")
+                .hasMessageContaining("quot")
+                .hasMessageContaining("line 2");
+        assertThatThrownBy(() -> YamlComposer.compose("b: !secret token\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!secret'");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"b: !!str 5", "b: !!bool maybe", "b: !!int abc", "b: !!float x"})
+    void compose_rejectsACoreTagThatChangesWhatTheValueIs(String tagged) {
+        // when / then - none of these may become a value silently, or escape as a raw engine exception
+        assertThatThrownBy(() -> YamlComposer.compose(tagged + "\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!!")
+                .hasMessageContaining("line 1");
+    }
+
+    @Test
+    void compose_acceptsACoreTagNamingWhatYamlGivesTheValueAnyway() {
+        // when
+        var document =
+                YamlComposer.compose("a: !!str \"x\"\nb: !!int 5\nc: !!map {d: 1}\ne: !!seq [1]\n", YamlLimits.SUITE);
+
+        // then
+        assertThat(asMap(document.root()))
+                .containsEntry("a", "x")
+                .containsEntry("b", new BigDecimal("5"))
+                .containsEntry("c", Map.of("d", new BigDecimal("1")))
+                .containsEntry("e", List.of(new BigDecimal("1")));
+    }
+
+    @Test
+    void compose_rejectsATagOnAMappingOrAList() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("b: !thing {c: 1}\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!thing'");
+        assertThatThrownBy(() -> YamlComposer.compose("b: !!set {c: }\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!!set'");
+        assertThatThrownBy(() -> YamlComposer.compose("b: !thing [1]\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!thing'");
+    }
+
+    @Test
+    void compose_rejectsATaggedKey() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\n!thing b: 2\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!thing'")
+                .hasMessageContaining("line 2");
+    }
+
+    @Test
+    void compose_rejectsTheRemoveTagOnAKeySayingWhereItGoes() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\n!remove b: 2\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!remove' on a key")
+                .hasMessageContaining("line 2")
+                .hasMessageContaining("name: !remove");
     }
 
     @Test
