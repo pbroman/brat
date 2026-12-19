@@ -1,0 +1,8 @@
+# Deliberately broken: the template it calls uses an arg it does not declare. LoadingTest checks that the
+# error names the template's line and this call. Both schemas accept it: only the loader knows the args.
+name: a call to a broken template
+
+requests:
+  - template: typo
+    args:
+      username: carol

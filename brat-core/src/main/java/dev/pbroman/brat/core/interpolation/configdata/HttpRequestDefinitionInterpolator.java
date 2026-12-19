@@ -7,7 +7,9 @@
  */
 package dev.pbroman.brat.core.interpolation.configdata;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import dev.pbroman.brat.core.api.interpolation.Interpolation;
@@ -17,10 +19,13 @@ import dev.pbroman.brat.core.data.HttpBody;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.interpolation.TokenScanner;
 import dev.pbroman.brat.core.util.HttpHeaderUtils;
+import dev.pbroman.brat.core.util.JacksonUtils;
 
 import static dev.pbroman.brat.core.data.HttpRequestDefinition.OUTCOME_BODY_FILE;
 import static dev.pbroman.brat.core.data.HttpRequestDefinition.OUTCOME_BODY_FILE_CONTENT;
+import static dev.pbroman.brat.core.data.HttpRequestDefinition.OUTCOME_BODY_JSON;
 import static dev.pbroman.brat.core.data.HttpRequestDefinition.OUTCOME_BODY_RAW;
 import static dev.pbroman.brat.core.data.HttpRequestDefinition.OUTCOME_FORM_PREFIX;
 import static dev.pbroman.brat.core.data.HttpRequestDefinition.OUTCOME_HEADER_PREFIX;
@@ -29,7 +34,9 @@ import static dev.pbroman.brat.core.data.HttpRequestDefinition.OUTCOME_URL;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.checkNotInterpolated;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.interpolateMapWithOutcomes;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.interpolatedBodyFile;
+import static dev.pbroman.brat.core.util.Constants.MASK;
 import static org.apache.hc.core5.http.ContentType.APPLICATION_FORM_URLENCODED;
+import static org.apache.hc.core5.http.ContentType.APPLICATION_JSON;
 import static org.apache.hc.core5.http.HttpHeaders.CONTENT_TYPE;
 
 /**
@@ -63,13 +70,34 @@ public final class HttpRequestDefinitionInterpolator implements RequestDefinitio
      *       handler never reads from disk. A bare path resolves relative to the suite document, whose
      *       location the runtime data carries;</li>
      *   <li>{@code form}: each entry's value interpolated, outcome {@code body.form.<key>}, in the order
-     *       written. The copy's form holds the resolved values, which its payload encodes.</li>
+     *       written. The copy's form holds the resolved values, which its payload encodes;</li>
+     *   <li>{@code json}: walked as a tree and rebuilt with its structure and key order intact. Keys are
+     *       never interpolated. Each string value is interpolated: one that is a single {@code ${...}}
+     *       token and nothing else keeps its resolved value's type — a map, a list, a number, a boolean,
+     *       or {@code null}, which is sent as JSON {@code null} — while one with text around its tokens
+     *       becomes a string, and fails as below when a token inside it resolves to {@code null}. A
+     *       number, a boolean or a {@code null} as written is kept as it is. A body that is a single
+     *       string ({@code json: "${vars.order}"}) is interpolated the same way, so a captured value can
+     *       be the whole body; one that resolves to {@code null} fails, as {@code json: null} does at load. The
+     *       copy's json holds the resolved values, which its payload serialises.
+     *       <br>Outcomes, in this order: first {@code body.json}, whose value is the copy's json and whose
+     *       reporting string is that json as JSON, pretty-printed one field per line, with every value
+     *       whose own outcome {@code containsSecret} shown as the string {@code ***} in its place, and
+     *       which {@code containsSecret} when any of them does; then one outcome per string value holding
+     *       a {@code ${...}} token, in document order, keyed {@code body.json} followed by the value's
+     *       JSON Pointer — each key escaped as RFC 6901 says ({@code ~} as {@code ~0}, {@code /} as
+     *       {@code ~1}), each list entry by its index — so {@code body.json/user/name},
+     *       {@code body.json/items/0}. A value without a token has no outcome of its own. A body that is
+     *       a single string has only {@code body.json}, which is then that string's own outcome.</li>
      * </ul>
-     * <strong>A form's {@code Content-Type}.</strong> When the body is a form and the headers declare no
-     * {@code Content-Type} (under any capitalisation), the copy gains
-     * {@code Content-Type: application/x-www-form-urlencoded}, after the authored headers, with the
-     * outcome {@code header.Content-Type} reading {@code body form → application/x-www-form-urlencoded}.
-     * A declared one is kept as it resolved, and the copy's constructor checks it.
+     * <strong>The {@code Content-Type} of a form or a JSON body.</strong> When the body is a form or JSON
+     * and the headers declare no {@code Content-Type} (under any capitalisation), the copy gains one
+     * after the authored headers — {@code application/x-www-form-urlencoded} for a form,
+     * {@code application/json} for JSON — with the outcome {@code header.Content-Type} reading
+     * {@code body form → application/x-www-form-urlencoded} or {@code body json → application/json}. A
+     * declared one is kept as it resolved: a form's is then checked by the copy's constructor, a JSON
+     * body's not at all, so {@code application/problem+json} or a deliberately wrong type is sent as
+     * written.
      *
      * @param target the request definition to interpolate
      * @param interpolation the interpolation implementation
@@ -78,8 +106,10 @@ public final class HttpRequestDefinitionInterpolator implements RequestDefinitio
      * @return a new request definition whose every declared field is interpolated
      * @throws BratException if {@code target} is already an interpolated copy; if the interpolated
      *         headers contain two names differing only in case; if a {@code file} body cannot be
-     *         resolved, read, or interpolated; if a value resolves to JSON {@code null}, which has no
-     *         text; or if a form's declared {@code Content-Type} resolves to another media type
+     *         resolved, read, or interpolated; if a value resolves to JSON {@code null} where it must be
+     *         text — anywhere but as a whole value inside a {@code json} body; if a {@code json} body
+     *         that is a single token resolves to {@code null} as a whole; or if a form's declared
+     *         {@code Content-Type} resolves to another media type
      */
     @Override
     public HttpRequestDefinition interpolated(
@@ -102,7 +132,10 @@ public final class HttpRequestDefinitionInterpolator implements RequestDefinitio
         putPrefixed(outcomes, OUTCOME_HEADER_PREFIX, headerOutcomes);
         var headers = resolveOrNull(target.getHeaders(), headerOutcomes);
         if (body != null && body.getForm() != null) {
-            headers = withFormContentType(headers, outcomes);
+            headers = withContentType(headers, outcomes, "form", APPLICATION_FORM_URLENCODED.getMimeType());
+        }
+        if (body != null && body.getJson() != null) {
+            headers = withContentType(headers, outcomes, "json", APPLICATION_JSON.getMimeType());
         }
 
         // The handler's own arguments, interpolated like everything else so a ${secrets.…} inside one
@@ -143,7 +176,10 @@ public final class HttpRequestDefinitionInterpolator implements RequestDefinitio
             outcomes.put(OUTCOME_BODY_FILE, path);
             var content = interpolatedBodyFile(path.asString(), interpolation, runtimeData);
             outcomes.put(OUTCOME_BODY_FILE_CONTENT, content);
-            return new HttpBody(null, path.asString(), null, content.asString());
+            return new HttpBody(null, path.asString(), null, null, content.asString());
+        }
+        if (body.getJson() != null) {
+            return interpolatedJson(body.getJson(), interpolation, runtimeData, outcomes);
         }
         return interpolatedForm(body.getForm(), interpolation, runtimeData, outcomes);
     }
@@ -172,22 +208,147 @@ public final class HttpRequestDefinitionInterpolator implements RequestDefinitio
     }
 
     /**
-     * {@code headers} with the form {@code Content-Type} added when none is declared, recording its
+     * The json body with every string value interpolated, recording the whole body's outcome and one per
+     * value holding a token.
+     *
+     * @param json the authored json value
+     * @param interpolation the interpolation implementation
+     * @param runtimeData the runtime data
+     * @param outcomes the definition's outcomes, mutated
+     * @return the interpolated json body
+     */
+    private static HttpBody interpolatedJson(
+            Object json,
+            Interpolation interpolation,
+            RuntimeData runtimeData,
+            Map<String, InterpolationOutcome> outcomes) {
+        if (json instanceof String text) {
+            var outcome = interpolatedJsonString(text, interpolation, runtimeData);
+            if (outcome == null) {
+                outcomes.put(OUTCOME_BODY_JSON, new InterpolationOutcome(text, text));
+                return HttpBody.json(text);
+            }
+            if (outcome.value() == null) {
+                throw new BratException("The json body resolved to null: " + outcome.reportingString()
+                        + ". A json body needs a value. To send a bare JSON null, write raw: \"null\"");
+            }
+            outcomes.put(OUTCOME_BODY_JSON, outcome);
+            return HttpBody.json(outcome.value());
+        }
+        var valueOutcomes = new LinkedHashMap<String, InterpolationOutcome>();
+        var resolved = new JsonWalk(interpolation, runtimeData, valueOutcomes).walk(json, "");
+        var containsSecret = valueOutcomes.values().stream().anyMatch(InterpolationOutcome::containsSecret);
+        outcomes.put(
+                OUTCOME_BODY_JSON,
+                new InterpolationOutcome(
+                        resolved.value(), JacksonUtils.toJson(resolved.shown(), true), containsSecret));
+        for (var entry : valueOutcomes.entrySet()) {
+            outcomes.put(OUTCOME_BODY_JSON + entry.getKey(), entry.getValue());
+        }
+        return HttpBody.json(resolved.value());
+    }
+
+    /**
+     * A json string value interpolated, or {@code null} when it holds no token and stays as written.
+     * <p>
+     * A single token keeps its resolved value's type, {@code null} included; text around a token makes it
+     * text, so a token resolving to {@code null} there fails.
+     *
+     * @param text the string value as written
+     * @param interpolation the interpolation implementation
+     * @param runtimeData the runtime data
+     * @return its outcome, or {@code null} for a value without a token
+     * @throws BratException if a token inside text resolves to {@code null}
+     */
+    private static InterpolationOutcome interpolatedJsonString(
+            String text, Interpolation interpolation, RuntimeData runtimeData) {
+        if (TokenScanner.tokensIn(text).isEmpty()) {
+            return null;
+        }
+        var outcome = interpolation.outcome(text, runtimeData);
+        if (TokenScanner.isToken(text)) {
+            return outcome;
+        }
+        // text around a token can only be text, and asString refuses a null
+        return new InterpolationOutcome(outcome.asString(), outcome.reportingString(), outcome.containsSecret());
+    }
+
+    /**
+     * A json value interpolated, beside the same value as a report shows it.
+     *
+     * @param value the value sent
+     * @param shown the value with every secret-bearing value replaced by the mask
+     */
+    private record Resolved(Object value, Object shown) {}
+
+    /**
+     * Walks a json tree, interpolating its string values and recording an outcome per value that held a
+     * token, keyed by that value's JSON Pointer.
+     *
+     * @param interpolation the interpolation implementation
+     * @param runtimeData the runtime data
+     * @param outcomes where each value's outcome is recorded, mutated
+     */
+    private record JsonWalk(
+            Interpolation interpolation, RuntimeData runtimeData, Map<String, InterpolationOutcome> outcomes) {
+
+        Resolved walk(Object node, String pointer) {
+            return switch (node) {
+                case Map<?, ?> map -> {
+                    var value = new LinkedHashMap<Object, Object>();
+                    var shown = new LinkedHashMap<Object, Object>();
+                    for (var entry : map.entrySet()) {
+                        var child = walk(
+                                entry.getValue(),
+                                pointer + "/" + JacksonUtils.pointerToken(String.valueOf(entry.getKey())));
+                        value.put(entry.getKey(), child.value());
+                        shown.put(entry.getKey(), child.shown());
+                    }
+                    yield new Resolved(value, shown);
+                }
+                case List<?> list -> {
+                    var value = new ArrayList<Object>();
+                    var shown = new ArrayList<Object>();
+                    for (var i = 0; i < list.size(); i++) {
+                        var child = walk(list.get(i), pointer + "/" + i);
+                        value.add(child.value());
+                        shown.add(child.shown());
+                    }
+                    yield new Resolved(value, shown);
+                }
+                case String text -> {
+                    var outcome = interpolatedJsonString(text, interpolation, runtimeData);
+                    if (outcome == null) {
+                        yield new Resolved(text, text);
+                    }
+                    outcomes.put(pointer, outcome);
+                    yield new Resolved(outcome.value(), outcome.containsSecret() ? MASK : outcome.value());
+                }
+                case null, default -> new Resolved(node, node);
+            };
+        }
+    }
+
+    /**
+     * {@code headers} with a body kind's {@code Content-Type} added when none is declared, recording its
      * outcome.
      *
      * @param headers the interpolated headers, or {@code null}
      * @param outcomes the definition's outcomes, mutated
+     * @param kind the body kind, as the outcome names it
+     * @param mediaType the media type to add
      * @return the headers to send
      */
-    private static Map<String, String> withFormContentType(
-            Map<String, String> headers, Map<String, InterpolationOutcome> outcomes) {
+    private static Map<String, String> withContentType(
+            Map<String, String> headers, Map<String, InterpolationOutcome> outcomes, String kind, String mediaType) {
         if (HttpHeaderUtils.get(headers, CONTENT_TYPE) != null) {
             return headers;
         }
-        var form = APPLICATION_FORM_URLENCODED.getMimeType();
         var withContentType = headers == null ? new LinkedHashMap<String, String>() : new LinkedHashMap<>(headers);
-        withContentType.put(CONTENT_TYPE, form);
-        outcomes.put(OUTCOME_HEADER_PREFIX + CONTENT_TYPE, new InterpolationOutcome(form, "body form → " + form));
+        withContentType.put(CONTENT_TYPE, mediaType);
+        outcomes.put(
+                OUTCOME_HEADER_PREFIX + CONTENT_TYPE,
+                new InterpolationOutcome(mediaType, "body " + kind + " → " + mediaType));
         return withContentType;
     }
 

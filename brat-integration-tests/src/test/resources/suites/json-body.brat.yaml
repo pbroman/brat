@@ -1,0 +1,61 @@
+# A JSON body written as YAML. The server only reads JSON, so the create succeeding proves BRAT sent it
+# as JSON with a Content-Type nobody wrote; the read-back proves each value arrived with its type.
+name: json body
+description: creates a user from a json body, then copies a captured object into a second one
+
+requests:
+  - name: create a user
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:                       # no Content-Type above: BRAT adds application/json
+          username: "${env.username}"
+          age: 30                   # sent as a number
+          active: false             # sent as a boolean
+          email: null               # sent as JSON null
+          roles:
+            - admin
+            - dev
+          address:
+            street: Main Street 1
+            city: Springfield
+            zip: "01234"            # quoted, so it stays text and keeps its leading zero
+    responseActions:
+      assertions:
+        - a: "${response.statusCode}"
+          func: isEqualTo
+          b: 201
+        - a: "${response.json.$.age}"
+          func: isEqualTo
+          b: 30
+        - a: "${response.json.$.active}"
+          func: isFalse
+        - a: "${response.json.$.roles[1]}"
+          func: isEqualTo
+          b: dev
+        - a: "${response.json.$.address.zip}"
+          func: isEqualTo
+          b: "01234"
+      setVars:
+        address: "${response.json.$.address}"
+
+  - name: create a neighbour at the same address
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: "${env.username}-neighbour"   # a token inside text gives text
+          address: "${vars.address}"             # a whole token keeps its type: the object is embedded
+    responseActions:
+      assertions:
+        - a: "${response.statusCode}"
+          func: isEqualTo
+          b: 201
+        - a: "${response.json.$.username}"
+          func: isEqualTo
+          b: "${env.username}-neighbour"
+        - a: "${response.json.$.address.city}"
+          func: isEqualTo
+          b: Springfield

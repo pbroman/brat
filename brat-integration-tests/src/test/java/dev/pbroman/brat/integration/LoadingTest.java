@@ -10,6 +10,8 @@ package dev.pbroman.brat.integration;
 import java.util.Map;
 
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.launch.Launch;
+import dev.pbroman.brat.core.launch.LaunchReader;
 import dev.pbroman.brat.integration.support.EndToEndTestBase;
 import org.junit.jupiter.api.Test;
 
@@ -53,6 +55,23 @@ class LoadingTest extends EndToEndTestBase {
                 .hasMessageContaining("suites/broken/mis-indented-body.brat.yaml")
                 .hasMessageContaining("'body' under 'headers' is not a String")
                 .hasMessageContaining("line 12, column 9");
+    }
+
+    @Test
+    void load_namesTheTemplatesLineAndTheCallForAnErrorInATemplate() {
+        // given
+        var launch = Launch.of("classpath:suites/broken/templated/undeclared-arg.brat.yaml");
+
+        // when
+        var thrown = assertThatThrownBy(() -> new LaunchReader(BRAT.loader(), BRAT.environmentReader()).read(launch));
+
+        // then - where the typo is, in the template, and where the template was used, in the suite
+        thrown.isInstanceOf(BratException.class)
+                .hasMessageContaining("usernmae")
+                .hasMessageContaining("suites/broken/templated/templates/typo.brat-template.yaml")
+                .hasMessageContaining("at line 11, column 11")
+                .hasMessageContaining(
+                        "used at classpath:suites/broken/templated/undeclared-arg.brat.yaml line 6, " + "column 5");
     }
 
     @Test

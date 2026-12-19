@@ -51,6 +51,20 @@ class VarsInterpolationRuleTest extends AbstractInterpolationTest {
     }
 
     @Test
+    void outcome_resolvesACapturedObjectAsTheObject() {
+        // given - what setVars stores for ${response.json.$.address}
+        var address = Map.of("city", "Springfield");
+        var data = new RuntimeData(Map.of(), Map.of(), new HashMap<>(Map.of("address", address)));
+
+        // when
+        var outcome = underTest.outcome("${vars.address}", data);
+
+        // then
+        assertThat(outcome)
+                .hasValueSatisfying(resolved -> assertThat(resolved.value()).isSameAs(address));
+    }
+
+    @Test
     void onMissingReplacement_returnsEmptyStringForAVariableNeverSet() throws Exception {
         // given
         var input = "${vars.missing}";

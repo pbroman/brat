@@ -49,7 +49,7 @@ public final class ResponseHeaderInterpolationRule extends AbstractInterpolation
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     @Override
-    protected String resolve(String input, RuntimeData runtimeData) {
+    protected Object resolve(String input, RuntimeData runtimeData) {
         requireNamespaces(runtimeData, RESPONSE_VARS);
         if (runtimeData.getResponseVars().get(HEADERS) instanceof Map headers) {
             return simpleInterpolation(input, runtimeData, firstValues(headers));

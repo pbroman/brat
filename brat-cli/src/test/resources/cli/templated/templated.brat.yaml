@@ -1,0 +1,6 @@
+# Uses a template found only through --templates, so it loads only when that option names
+# shared-templates. Skipped, since nothing listens anywhere.
+name: templated
+
+requests:
+  - template: acme/skipped-ping          # shared-templates/acme/skipped-ping.brat-template.yaml

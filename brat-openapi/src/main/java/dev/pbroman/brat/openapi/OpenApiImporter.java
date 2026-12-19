@@ -90,10 +90,15 @@ public final class OpenApiImporter {
      * {@code application/x-www-form-urlencoded}, else the first — a media type's case and its parameters
      * ({@code ; charset=UTF-8}) aside.
      * <ul>
-     *   <li><em>JSON</em>: a {@code Content-Type} header of the media type as written, and the example
-     *       printed as JSON — two spaces of indent, {@code "key": value}, one member or element per line.
+     *   <li><em>JSON</em>: the example as the request's {@code json}, in block style — one key or element per
+     *       line, nested ones indented two spaces more, keys in the example's order; {@code {}} and
+     *       {@code []} for an empty object and list; a string, and a key, as {@link YamlText#scalar} writes it;
+     *       a number as the example gives it; {@code true}, {@code false} and {@code null}. With it, a
+     *       {@code Content-Type} header of the media type as written, except that none is written when the
+     *       body is a {@code json} and the media type is exactly {@code application/json}, which a
+     *       {@code json} body sends by itself; a body written as {@code raw} or {@code file} always has one.
      *       An example given as text is read as JSON where it is an object or a list
-     *       ({@code '{"item":"book"}'}); any other text is a JSON string, printed as one ({@code "."}).
+     *       ({@code '{"item":"book"}'}); any other text is a JSON string ({@code json: "."}).
      *       An example given as {@code serializedValue} is already in its final form: it is the request's
      *       {@code raw} as it is, with a comment, whatever its length. <strong>Without an example</strong>,
      *       the body is built from the schema: a value's own example, else its first enum value; an
@@ -106,9 +111,10 @@ public final class OpenApiImporter {
      *       it. A built body
      *       carries a comment on {@code body:} — {@code built from the schema's examples}, then
      *       {@code ; fill in: } and the required properties written blank, nested ones as
-     *       {@code customer.name} — and, where any is blank, a note. Printed JSON of up to
-     *       {@link ImportOptions#bodyFileLines()} lines is the request's {@code raw}, as a literal block;
-     *       longer, it is written to {@code bodies/<name>.json} and the
+     *       {@code customer.name} — and, where any is blank, a note. A body whose JSON, printed with two spaces
+     *       of indent and one member or element per line, has up to {@link ImportOptions#bodyFileLines()}
+     *       lines is the request's {@code json}; longer, it is written, printed so, to
+     *       {@code bodies/<name>.json} and the
      *       request's {@code file} names it, with a comment giving its length and the limit. A file name is
      *       the request's name made into a file name, or {@code body}, a taken one getting {@code -2},
      *       {@code -3}… across the whole suite. No example and nothing to build, or a body holding

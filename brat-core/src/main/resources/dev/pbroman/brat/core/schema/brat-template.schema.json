@@ -1,0 +1,1458 @@
+{
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "type" : "object",
+  "properties" : {
+    "args" : {
+      "type" : "object",
+      "propertyNames" : {
+        "pattern" : "^[A-Za-z_][A-Za-z0-9_-]*$"
+      }
+    },
+    "requests" : {
+      "type" : "array",
+      "items" : {
+        "anyOf" : [ {
+          "if" : {
+            "required" : [ "template" ]
+          },
+          "then" : {
+            "$ref" : "#/$defs/TemplatedRequestTemplateCall"
+          },
+          "else" : {
+            "$ref" : "#/$defs/TemplatedRequest"
+          }
+        }, {
+          "$ref" : "#/$defs/Placeholder"
+        } ]
+      }
+    },
+    "assertions" : {
+      "type" : "array",
+      "items" : {
+        "anyOf" : [ {
+          "if" : {
+            "required" : [ "template" ]
+          },
+          "then" : {
+            "$ref" : "#/$defs/TemplatedAssertionTemplateCall"
+          },
+          "else" : {
+            "$ref" : "#/$defs/TemplatedAssertion"
+          }
+        }, {
+          "$ref" : "#/$defs/Placeholder"
+        } ]
+      }
+    },
+    "cases" : {
+      "type" : "array",
+      "items" : {
+        "anyOf" : [ {
+          "if" : {
+            "required" : [ "template" ]
+          },
+          "then" : {
+            "$ref" : "#/$defs/TemplatedCaseTemplateCall"
+          },
+          "else" : {
+            "$ref" : "#/$defs/SharedCase"
+          }
+        }, {
+          "$ref" : "#/$defs/Placeholder"
+        } ]
+      }
+    },
+    "subSuites" : {
+      "type" : "array",
+      "items" : {
+        "anyOf" : [ {
+          "if" : {
+            "required" : [ "template" ]
+          },
+          "then" : {
+            "$ref" : "#/$defs/TemplatedSuiteTemplateCall"
+          },
+          "else" : {
+            "$ref" : "#/$defs/TemplatedSubSuite"
+          }
+        }, {
+          "$ref" : "#/$defs/Placeholder"
+        } ]
+      }
+    }
+  },
+  "additionalProperties" : false,
+  "oneOf" : [ {
+    "required" : [ "requests" ]
+  }, {
+    "required" : [ "assertions" ]
+  }, {
+    "required" : [ "cases" ]
+  }, {
+    "required" : [ "subSuites" ]
+  } ],
+  "title" : "BRAT template",
+  "$defs" : {
+    "TemplatedAssertion" : {
+      "type" : "object",
+      "properties" : {
+        "a" : { },
+        "args" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "b" : { },
+        "chain" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "$ref" : "#/$defs/TemplatedChainedCondition"
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "func" : {
+          "anyOf" : [ {
+            "enum" : [ "<", "<=", "=", ">", ">=", "contains", "containsAnyOf", "containsExactly", "containsExactlyInAnyOrder", "containsIgnoringCase", "containsKey", "containsOnly", "doesNotHaveDuplicates", "endsWith", "equals", "equalsIgnoreCase", "hasSize", "hasSizeBetween", "hasSizeGreaterThan", "isAfter", "isBefore", "isBetween", "isBlank", "isCloseTo", "isEmail", "isEmpty", "isEqual", "isEqualTo", "isEqualToIgnoringCase", "isFalse", "isFuture", "isGreaterThan", "isGreaterThanOrEqualTo", "isIsoDateTime", "isLessThan", "isLessThanOrEqualTo", "isMediaType", "isNotAfter", "isNotBefore", "isNotBetween", "isNotBlank", "isNotCloseTo", "isNotEmail", "isNotEmpty", "isNotEqual", "isNotEqualTo", "isNotEqualToIgnoringCase", "isNotFalse", "isNotFuture", "isNotGreaterThan", "isNotGreaterThanOrEqualTo", "isNotIsoDateTime", "isNotLessThan", "isNotLessThanOrEqualTo", "isNotMediaType", "isNotNull", "isNotOneOf", "isNotPast", "isNotSorted", "isNotSortedDescending", "isNotTrue", "isNotUrl", "isNotUuid", "isNull", "isOneOf", "isPast", "isSorted", "isSortedDescending", "isTrue", "isUrl", "isUuid", "matches", "notContains", "notContainsAnyOf", "notContainsExactly", "notContainsExactlyInAnyOrder", "notContainsIgnoringCase", "notContainsKey", "notContainsOnly", "notEndsWith", "notEquals", "notEqualsIgnoreCase", "notHasSize", "notHasSizeBetween", "notHasSizeGreaterThan", "notMatches", "notStartsWith", "startsWith" ]
+          }, {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ],
+          "additionalProperties" : false
+        },
+        "message" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "severity" : {
+          "anyOf" : [ {
+            "enum" : [ "warn", "WARN", "fail", "FAIL", null ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        }
+      },
+      "additionalProperties" : false
+    },
+    "TemplatedAuth" : {
+      "type" : "object",
+      "properties" : {
+        "args" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "type" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        }
+      },
+      "additionalProperties" : false
+    },
+    "TemplatedChainedCondition" : {
+      "type" : "object",
+      "properties" : {
+        "args" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "b" : { },
+        "func" : {
+          "anyOf" : [ {
+            "enum" : [ "<", "<=", "=", ">", ">=", "contains", "containsAnyOf", "containsExactly", "containsExactlyInAnyOrder", "containsIgnoringCase", "containsKey", "containsOnly", "doesNotHaveDuplicates", "endsWith", "equals", "equalsIgnoreCase", "hasSize", "hasSizeBetween", "hasSizeGreaterThan", "isAfter", "isBefore", "isBetween", "isBlank", "isCloseTo", "isEmail", "isEmpty", "isEqual", "isEqualTo", "isEqualToIgnoringCase", "isFalse", "isFuture", "isGreaterThan", "isGreaterThanOrEqualTo", "isIsoDateTime", "isLessThan", "isLessThanOrEqualTo", "isMediaType", "isNotAfter", "isNotBefore", "isNotBetween", "isNotBlank", "isNotCloseTo", "isNotEmail", "isNotEmpty", "isNotEqual", "isNotEqualTo", "isNotEqualToIgnoringCase", "isNotFalse", "isNotFuture", "isNotGreaterThan", "isNotGreaterThanOrEqualTo", "isNotIsoDateTime", "isNotLessThan", "isNotLessThanOrEqualTo", "isNotMediaType", "isNotNull", "isNotOneOf", "isNotPast", "isNotSorted", "isNotSortedDescending", "isNotTrue", "isNotUrl", "isNotUuid", "isNull", "isOneOf", "isPast", "isSorted", "isSortedDescending", "isTrue", "isUrl", "isUuid", "matches", "notContains", "notContainsAnyOf", "notContainsExactly", "notContainsExactlyInAnyOrder", "notContainsIgnoringCase", "notContainsKey", "notContainsOnly", "notEndsWith", "notEquals", "notEqualsIgnoreCase", "notHasSize", "notHasSizeBetween", "notHasSizeGreaterThan", "notMatches", "notStartsWith", "startsWith" ]
+          }, {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ],
+          "additionalProperties" : false
+        },
+        "message" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        }
+      },
+      "additionalProperties" : false
+    },
+    "TemplatedCondition" : {
+      "type" : "object",
+      "properties" : {
+        "a" : { },
+        "args" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "b" : { },
+        "func" : {
+          "anyOf" : [ {
+            "enum" : [ "<", "<=", "=", ">", ">=", "contains", "containsAnyOf", "containsExactly", "containsExactlyInAnyOrder", "containsIgnoringCase", "containsKey", "containsOnly", "doesNotHaveDuplicates", "endsWith", "equals", "equalsIgnoreCase", "hasSize", "hasSizeBetween", "hasSizeGreaterThan", "isAfter", "isBefore", "isBetween", "isBlank", "isCloseTo", "isEmail", "isEmpty", "isEqual", "isEqualTo", "isEqualToIgnoringCase", "isFalse", "isFuture", "isGreaterThan", "isGreaterThanOrEqualTo", "isIsoDateTime", "isLessThan", "isLessThanOrEqualTo", "isMediaType", "isNotAfter", "isNotBefore", "isNotBetween", "isNotBlank", "isNotCloseTo", "isNotEmail", "isNotEmpty", "isNotEqual", "isNotEqualTo", "isNotEqualToIgnoringCase", "isNotFalse", "isNotFuture", "isNotGreaterThan", "isNotGreaterThanOrEqualTo", "isNotIsoDateTime", "isNotLessThan", "isNotLessThanOrEqualTo", "isNotMediaType", "isNotNull", "isNotOneOf", "isNotPast", "isNotSorted", "isNotSortedDescending", "isNotTrue", "isNotUrl", "isNotUuid", "isNull", "isOneOf", "isPast", "isSorted", "isSortedDescending", "isTrue", "isUrl", "isUuid", "matches", "notContains", "notContainsAnyOf", "notContainsExactly", "notContainsExactlyInAnyOrder", "notContainsIgnoringCase", "notContainsKey", "notContainsOnly", "notEndsWith", "notEquals", "notEqualsIgnoreCase", "notHasSize", "notHasSizeBetween", "notHasSizeGreaterThan", "notMatches", "notStartsWith", "startsWith" ]
+          }, {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ],
+          "additionalProperties" : false
+        }
+      },
+      "additionalProperties" : false
+    },
+    "TemplatedFlowControl" : {
+      "type" : "object",
+      "properties" : {
+        "repeatUntil" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedRepeatUntil"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "waitAfter" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        }
+      },
+      "additionalProperties" : false
+    },
+    "TemplatedHttpBody" : {
+      "type" : "object",
+      "properties" : {
+        "file" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "form" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "json" : { },
+        "raw" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        }
+      },
+      "additionalProperties" : false,
+      "oneOf" : [ {
+        "required" : [ "raw" ],
+        "properties" : {
+          "raw" : {
+            "anyOf" : [ {
+              "not" : {
+                "type" : "null"
+              }
+            }, {
+              "$ref" : "#/$defs/Placeholder"
+            } ]
+          }
+        }
+      }, {
+        "required" : [ "file" ],
+        "properties" : {
+          "file" : {
+            "anyOf" : [ {
+              "not" : {
+                "type" : "null"
+              }
+            }, {
+              "$ref" : "#/$defs/Placeholder"
+            } ]
+          }
+        }
+      }, {
+        "required" : [ "form" ],
+        "properties" : {
+          "form" : {
+            "anyOf" : [ {
+              "not" : {
+                "type" : "null"
+              }
+            }, {
+              "$ref" : "#/$defs/Placeholder"
+            } ]
+          }
+        }
+      }, {
+        "required" : [ "json" ],
+        "properties" : {
+          "json" : {
+            "anyOf" : [ {
+              "not" : {
+                "type" : "null"
+              }
+            }, {
+              "$ref" : "#/$defs/Placeholder"
+            } ]
+          }
+        }
+      } ]
+    },
+    "TemplatedHttpRequestDefinition" : {
+      "type" : "object",
+      "properties" : {
+        "args" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "body" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedHttpBody"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "headers" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "method" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "url" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "protocol" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "const" : "http"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        }
+      },
+      "additionalProperties" : false
+    },
+    "TemplatedMap(String,Object)" : {
+      "type" : "object"
+    },
+    "TemplatedMap(String,String)" : {
+      "type" : "object",
+      "additionalProperties" : {
+        "type" : [ "string", "number", "boolean", "null" ]
+      }
+    },
+    "TemplatedRepeatUntil" : {
+      "type" : "object",
+      "properties" : {
+        "condition" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedCondition"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "maxAttempts" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "messageOnFail" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "waitBetweenAttempts" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        }
+      },
+      "additionalProperties" : false
+    },
+    "TemplatedRequest" : {
+      "type" : "object",
+      "properties" : {
+        "auth" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedAuth"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "description" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "flowControl" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedFlowControl"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "followRedirects" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "id" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "name" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "phase" : {
+          "anyOf" : [ {
+            "enum" : [ "setup", "SETUP", "main", "MAIN", "teardown", "TEARDOWN", null ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "requestDefinition" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedRequestDefinition"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "requestHandlers" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "responseActions" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedResponseActions"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "skipCondition" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedCondition"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "timeout" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "cases" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "minItems" : 1,
+            "items" : {
+              "anyOf" : [ {
+                "if" : {
+                  "required" : [ "template" ]
+                },
+                "then" : {
+                  "$ref" : "#/$defs/TemplatedCaseTemplateCall"
+                },
+                "else" : {
+                  "$ref" : "#/$defs/TemplatedRequestCase"
+                }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        }
+      },
+      "additionalProperties" : false
+    },
+    "TemplatedRequestDefinition" : {
+      "if" : {
+        "required" : [ "protocol" ],
+        "properties" : {
+          "protocol" : {
+            "not" : {
+              "const" : "http"
+            }
+          }
+        }
+      },
+      "then" : {
+        "type" : "object"
+      },
+      "else" : {
+        "$ref" : "#/$defs/TemplatedHttpRequestDefinition"
+      }
+    },
+    "TemplatedResponseActions" : {
+      "type" : "object",
+      "properties" : {
+        "assertions" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "if" : {
+                  "required" : [ "template" ]
+                },
+                "then" : {
+                  "$ref" : "#/$defs/TemplatedAssertionTemplateCall"
+                },
+                "else" : {
+                  "$ref" : "#/$defs/TemplatedAssertion"
+                }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "setVars" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        }
+      },
+      "additionalProperties" : false
+    },
+    "TemplatedCaseTemplateCall" : {
+      "type" : "object",
+      "properties" : {
+        "template" : {
+          "type" : "string"
+        },
+        "args" : {
+          "anyOf" : [ {
+            "type" : [ "object", "null" ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        }
+      },
+      "required" : [ "template" ],
+      "additionalProperties" : false
+    },
+    "TemplatedRequestCase" : {
+      "type" : "object",
+      "properties" : {
+        "auth" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedAuth"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "description" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "flowControl" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedFlowControl"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "followRedirects" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "id" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "name" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "phase" : {
+          "anyOf" : [ {
+            "enum" : [ "setup", "SETUP", "main", "MAIN", "teardown", "TEARDOWN", null ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "requestDefinition" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedRequestDefinition"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "requestHandlers" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "responseActions" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedResponseActions"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "skipCondition" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedCondition"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "timeout" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "args" : {
+          "anyOf" : [ {
+            "type" : [ "object", "null" ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        }
+      },
+      "required" : [ "name" ],
+      "additionalProperties" : false
+    },
+    "TemplatedRequestTemplateCall" : {
+      "type" : "object",
+      "properties" : {
+        "auth" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedAuth"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "description" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "flowControl" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedFlowControl"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "followRedirects" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "id" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "name" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "phase" : {
+          "anyOf" : [ {
+            "enum" : [ "setup", "SETUP", "main", "MAIN", "teardown", "TEARDOWN", null ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "requestDefinition" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedRequestDefinition"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "requestHandlers" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "responseActions" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedResponseActions"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "skipCondition" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedCondition"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "timeout" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "cases" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "minItems" : 1,
+            "items" : {
+              "anyOf" : [ {
+                "if" : {
+                  "required" : [ "template" ]
+                },
+                "then" : {
+                  "$ref" : "#/$defs/TemplatedCaseTemplateCall"
+                },
+                "else" : {
+                  "$ref" : "#/$defs/TemplatedRequestCase"
+                }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "template" : {
+          "type" : "string"
+        },
+        "args" : {
+          "anyOf" : [ {
+            "type" : [ "object", "null" ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        }
+      },
+      "required" : [ "template" ],
+      "additionalProperties" : false
+    },
+    "TemplatedAssertionTemplateCall" : {
+      "type" : "object",
+      "properties" : {
+        "a" : { },
+        "args" : {
+          "anyOf" : [ {
+            "type" : [ "object", "null" ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "b" : { },
+        "chain" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "$ref" : "#/$defs/TemplatedChainedCondition"
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "func" : {
+          "anyOf" : [ {
+            "enum" : [ "<", "<=", "=", ">", ">=", "contains", "containsAnyOf", "containsExactly", "containsExactlyInAnyOrder", "containsIgnoringCase", "containsKey", "containsOnly", "doesNotHaveDuplicates", "endsWith", "equals", "equalsIgnoreCase", "hasSize", "hasSizeBetween", "hasSizeGreaterThan", "isAfter", "isBefore", "isBetween", "isBlank", "isCloseTo", "isEmail", "isEmpty", "isEqual", "isEqualTo", "isEqualToIgnoringCase", "isFalse", "isFuture", "isGreaterThan", "isGreaterThanOrEqualTo", "isIsoDateTime", "isLessThan", "isLessThanOrEqualTo", "isMediaType", "isNotAfter", "isNotBefore", "isNotBetween", "isNotBlank", "isNotCloseTo", "isNotEmail", "isNotEmpty", "isNotEqual", "isNotEqualTo", "isNotEqualToIgnoringCase", "isNotFalse", "isNotFuture", "isNotGreaterThan", "isNotGreaterThanOrEqualTo", "isNotIsoDateTime", "isNotLessThan", "isNotLessThanOrEqualTo", "isNotMediaType", "isNotNull", "isNotOneOf", "isNotPast", "isNotSorted", "isNotSortedDescending", "isNotTrue", "isNotUrl", "isNotUuid", "isNull", "isOneOf", "isPast", "isSorted", "isSortedDescending", "isTrue", "isUrl", "isUuid", "matches", "notContains", "notContainsAnyOf", "notContainsExactly", "notContainsExactlyInAnyOrder", "notContainsIgnoringCase", "notContainsKey", "notContainsOnly", "notEndsWith", "notEquals", "notEqualsIgnoreCase", "notHasSize", "notHasSizeBetween", "notHasSizeGreaterThan", "notMatches", "notStartsWith", "startsWith" ]
+          }, {
+            "type" : "string"
+          }, {
+            "type" : "null"
+          } ],
+          "additionalProperties" : false
+        },
+        "message" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "severity" : {
+          "anyOf" : [ {
+            "enum" : [ "warn", "WARN", "fail", "FAIL", null ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "template" : {
+          "type" : "string"
+        }
+      },
+      "required" : [ "template" ],
+      "additionalProperties" : false
+    },
+    "TemplatedSubSuite" : {
+      "type" : "object",
+      "properties" : {
+        "auth" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedAuth"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "constants" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,Object)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "description" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "followRedirects" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "name" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "requestHandlers" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "requests" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "if" : {
+                  "required" : [ "template" ]
+                },
+                "then" : {
+                  "$ref" : "#/$defs/TemplatedRequestTemplateCall"
+                },
+                "else" : {
+                  "$ref" : "#/$defs/TemplatedRequest"
+                }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "setVars" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "skipCondition" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedCondition"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "subSuites" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "if" : {
+                  "required" : [ "template" ]
+                },
+                "then" : {
+                  "$ref" : "#/$defs/TemplatedSuiteTemplateCall"
+                },
+                "else" : {
+                  "$ref" : "#/$defs/TemplatedSubSuite"
+                }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "timeout" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "defaults" : {
+          "anyOf" : [ {
+            "type" : [ "object", "null" ],
+            "properties" : {
+              "http" : {
+                "anyOf" : [ {
+                  "if" : {
+                    "type" : "null"
+                  },
+                  "else" : {
+                    "$ref" : "#/$defs/TemplatedHttpRequestDefinition"
+                  }
+                }, {
+                  "$ref" : "#/$defs/Placeholder"
+                } ]
+              }
+            },
+            "additionalProperties" : {
+              "anyOf" : [ {
+                "type" : [ "object", "null" ]
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "cases" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "minItems" : 1,
+            "items" : {
+              "anyOf" : [ {
+                "if" : {
+                  "required" : [ "template" ]
+                },
+                "then" : {
+                  "$ref" : "#/$defs/TemplatedCaseTemplateCall"
+                },
+                "else" : {
+                  "$ref" : "#/$defs/TemplatedSuiteCase"
+                }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        }
+      },
+      "additionalProperties" : false
+    },
+    "TemplatedSuiteCase" : {
+      "type" : "object",
+      "properties" : {
+        "auth" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedAuth"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "constants" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,Object)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "description" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "followRedirects" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "name" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "requestHandlers" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "requests" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "if" : {
+                  "required" : [ "template" ]
+                },
+                "then" : {
+                  "$ref" : "#/$defs/TemplatedRequestTemplateCall"
+                },
+                "else" : {
+                  "$ref" : "#/$defs/TemplatedRequest"
+                }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "setVars" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "skipCondition" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedCondition"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "subSuites" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "if" : {
+                  "required" : [ "template" ]
+                },
+                "then" : {
+                  "$ref" : "#/$defs/TemplatedSuiteTemplateCall"
+                },
+                "else" : {
+                  "$ref" : "#/$defs/TemplatedSubSuite"
+                }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "timeout" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "defaults" : {
+          "anyOf" : [ {
+            "type" : [ "object", "null" ],
+            "properties" : {
+              "http" : {
+                "anyOf" : [ {
+                  "if" : {
+                    "type" : "null"
+                  },
+                  "else" : {
+                    "$ref" : "#/$defs/TemplatedHttpRequestDefinition"
+                  }
+                }, {
+                  "$ref" : "#/$defs/Placeholder"
+                } ]
+              }
+            },
+            "additionalProperties" : {
+              "anyOf" : [ {
+                "type" : [ "object", "null" ]
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "args" : {
+          "anyOf" : [ {
+            "type" : [ "object", "null" ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        }
+      },
+      "required" : [ "name" ],
+      "additionalProperties" : false
+    },
+    "TemplatedSuiteTemplateCall" : {
+      "type" : "object",
+      "properties" : {
+        "auth" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedAuth"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "constants" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,Object)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "description" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "followRedirects" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "name" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "requestHandlers" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "requests" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "if" : {
+                  "required" : [ "template" ]
+                },
+                "then" : {
+                  "$ref" : "#/$defs/TemplatedRequestTemplateCall"
+                },
+                "else" : {
+                  "$ref" : "#/$defs/TemplatedRequest"
+                }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "setVars" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedMap(String,String)"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "skipCondition" : {
+          "anyOf" : [ {
+            "if" : {
+              "type" : "null"
+            },
+            "else" : {
+              "$ref" : "#/$defs/TemplatedCondition"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "subSuites" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "if" : {
+                  "required" : [ "template" ]
+                },
+                "then" : {
+                  "$ref" : "#/$defs/TemplatedSuiteTemplateCall"
+                },
+                "else" : {
+                  "$ref" : "#/$defs/TemplatedSubSuite"
+                }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "timeout" : {
+          "type" : [ "string", "number", "boolean", "null" ]
+        },
+        "defaults" : {
+          "anyOf" : [ {
+            "type" : [ "object", "null" ],
+            "properties" : {
+              "http" : {
+                "anyOf" : [ {
+                  "if" : {
+                    "type" : "null"
+                  },
+                  "else" : {
+                    "$ref" : "#/$defs/TemplatedHttpRequestDefinition"
+                  }
+                }, {
+                  "$ref" : "#/$defs/Placeholder"
+                } ]
+              }
+            },
+            "additionalProperties" : {
+              "anyOf" : [ {
+                "type" : [ "object", "null" ]
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "cases" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "minItems" : 1,
+            "items" : {
+              "anyOf" : [ {
+                "if" : {
+                  "required" : [ "template" ]
+                },
+                "then" : {
+                  "$ref" : "#/$defs/TemplatedCaseTemplateCall"
+                },
+                "else" : {
+                  "$ref" : "#/$defs/TemplatedSuiteCase"
+                }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "template" : {
+          "type" : "string"
+        },
+        "args" : {
+          "anyOf" : [ {
+            "type" : [ "object", "null" ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        }
+      },
+      "required" : [ "template" ],
+      "additionalProperties" : false
+    },
+    "Placeholder" : {
+      "type" : "string",
+      "pattern" : "^\\{\\{[^{}]*\\}\\}$"
+    },
+    "SharedCase" : {
+      "type" : "object",
+      "properties" : {
+        "name" : {
+          "type" : [ "string", "number", "boolean" ]
+        },
+        "args" : {
+          "anyOf" : [ {
+            "type" : [ "object", "null" ]
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        }
+      },
+      "required" : [ "name" ],
+      "additionalProperties" : false
+    }
+  }
+}

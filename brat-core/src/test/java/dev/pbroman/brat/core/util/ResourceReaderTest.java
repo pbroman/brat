@@ -8,6 +8,8 @@
 package dev.pbroman.brat.core.util;
 
 import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -244,5 +246,130 @@ class ResourceReaderTest {
     void exists_throwsWhenTheLocationIsBlank() {
         assertThatThrownBy(() -> ResourceReader.exists(" ")).isInstanceOf(BratException.class);
         assertThatThrownBy(() -> ResourceReader.exists(null)).isInstanceOf(BratException.class);
+    }
+
+    // ---------- a given class loader ----------
+
+    @Test
+    void readFileToString_readsAClasspathResourceOnlyTheGivenClassLoaderSees() throws IOException {
+        // given
+        Files.writeString(Files.createDirectories(tempDir.resolve("only-here")).resolve("greeting.txt"), "hello");
+
+        // when
+        var content = ResourceReader.readFileToString("classpath:only-here/greeting.txt", isolatedLoader());
+
+        // then
+        assertThat(content).isEqualTo("hello");
+    }
+
+    @Test
+    void readFileToString_doesNotFindAResourceOnlyItsOwnClassLoaderSees() throws IOException {
+        // given
+        var loader = isolatedLoader();
+
+        // then - on the test classpath, not in the given loader
+        assertThatThrownBy(() -> ResourceReader.readFileToString("resource-reader/greeting-utf8.txt", loader))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("resource-reader/greeting-utf8.txt");
+    }
+
+    @Test
+    void readFileToString_withAClassLoaderAppliesTheGivenCharset() {
+        // when
+        var content = ResourceReader.readFileToString(
+                "resource-reader/greeting-latin1.txt",
+                StandardCharsets.ISO_8859_1,
+                getClass().getClassLoader());
+
+        // then
+        assertThat(content).isEqualTo("café");
+    }
+
+    @Test
+    void readFileToString_withAClassLoaderDefaultsToUtf8() {
+        // when
+        var content = ResourceReader.readFileToString(
+                "resource-reader/greeting-utf8.txt", getClass().getClassLoader());
+
+        // then
+        assertThat(content).isEqualTo("café");
+    }
+
+    @Test
+    void readFileToString_withAClassLoaderReadsAFileLocationFromTheFilesystem() throws IOException {
+        // given
+        var file = Files.writeString(tempDir.resolve("greeting.txt"), "hello from filesystem");
+
+        // when
+        var content = ResourceReader.readFileToString("file:" + file, isolatedLoader());
+
+        // then
+        assertThat(content).isEqualTo("hello from filesystem");
+    }
+
+    @Test
+    void readFileToString_throwsForANullClassLoader() {
+        // then
+        assertThatThrownBy(
+                        () -> ResourceReader.readFileToString("resource-reader/greeting-utf8.txt", (ClassLoader) null))
+                .isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> ResourceReader.readFileToString(
+                        "resource-reader/greeting-utf8.txt", StandardCharsets.UTF_8, null))
+                .isInstanceOf(BratException.class);
+    }
+
+    @Test
+    void exists_isTrueForAResourceOnlyTheGivenClassLoaderSees() throws IOException {
+        // given
+        Files.writeString(Files.createDirectories(tempDir.resolve("only-here")).resolve("greeting.txt"), "hello");
+
+        // when / then
+        assertThat(ResourceReader.exists("classpath:only-here/greeting.txt", isolatedLoader()))
+                .isTrue();
+        assertThat(ResourceReader.exists("classpath:only-here/greeting.txt")).isFalse();
+    }
+
+    @Test
+    void exists_isFalseForAResourceOnlyItsOwnClassLoaderSees() throws IOException {
+        // when / then
+        assertThat(ResourceReader.exists("resource-reader/greeting-utf8.txt", isolatedLoader()))
+                .isFalse();
+    }
+
+    @Test
+    void exists_withAClassLoaderIsFalseForADirectory() throws IOException {
+        // given
+        Files.createDirectories(tempDir.resolve("only-here/nested"));
+
+        // when / then
+        assertThat(ResourceReader.exists("classpath:only-here/nested", isolatedLoader()))
+                .isFalse();
+    }
+
+    @Test
+    void exists_withAClassLoaderLooksAFileLocationUpOnTheFilesystem() throws IOException {
+        // given
+        var file = Files.writeString(tempDir.resolve("greeting.txt"), "hello");
+
+        // when / then
+        assertThat(ResourceReader.exists("file:" + file, isolatedLoader())).isTrue();
+    }
+
+    @Test
+    void exists_throwsForANullClassLoader() {
+        // then
+        assertThatThrownBy(() -> ResourceReader.exists("resource-reader/greeting-utf8.txt", null))
+                .isInstanceOf(BratException.class);
+    }
+
+    /**
+     * A class loader seeing only the test's temporary directory, so nothing on the test classpath answers a
+     * lookup through it.
+     *
+     * @return the class loader
+     * @throws IOException if the directory cannot be turned into a URL
+     */
+    private ClassLoader isolatedLoader() throws IOException {
+        return new URLClassLoader(new URL[] {tempDir.toUri().toURL()}, null);
     }
 }

@@ -8,11 +8,14 @@
 package dev.pbroman.brat.core.loader;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.snakeyaml.engine.v2.exceptions.Mark;
 import org.snakeyaml.engine.v2.exceptions.ParserException;
 import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
@@ -52,6 +55,25 @@ class YamlComposerTest {
         // then
         assertThat(document.positions().at("/requests/0/name"))
                 .hasValueSatisfying(position -> assertThat(position.line()).isEqualTo(3));
+    }
+
+    @Test
+    void compose_placesAMappingWhereItBeginsNotAtItsLastKey() {
+        // given
+        var yaml = """
+                name: s
+                requests:
+                  - name: create
+                    requestDefinition:
+                      url: http://x
+                """;
+
+        // when
+        var document = YamlComposer.compose(yaml, YamlLimits.SUITE);
+
+        // then - the root at its first key, a request at its first key
+        assertThat(document.positions().at("")).hasValue(new SourcePosition(1, 1));
+        assertThat(document.positions().at("/requests/0")).hasValue(new SourcePosition(3, 5));
     }
 
     @Test
@@ -314,5 +336,250 @@ class YamlComposerTest {
         assertThatThrownBy(() -> new YamlLimits(null, 1, 1)).isInstanceOf(BratException.class);
         assertThatThrownBy(() -> new YamlLimits("The spec", 0, 1)).isInstanceOf(BratException.class);
         assertThatThrownBy(() -> new YamlLimits("The spec", 1, 0)).isInstanceOf(BratException.class);
+    }
+
+    // --- !remove ---
+
+    @Test
+    void compose_turnsAnEmptyRemoveTagIntoTheMarkerAndIndexesIt() {
+        // when
+        var document = YamlComposer.compose("headers:\n  X-Tenant: !remove\n", YamlLimits.SUITE);
+
+        // then
+        assertThat(asMap(asMap(document.root()).get("headers"))).containsEntry("X-Tenant", RemoveMarker.INSTANCE);
+        assertThat(RemoveMarker.INSTANCE).hasToString("!remove");
+        assertThat(document.positions().at("/headers/X-Tenant"))
+                .hasValueSatisfying(position -> assertThat(position.line()).isEqualTo(2));
+    }
+
+    @Test
+    void compose_rejectsARemoveWithAValueSayingWhere() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\nb: !remove x\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("!remove")
+                .hasMessageContaining("no value")
+                .hasMessageContaining("line 2");
+    }
+
+    @Test
+    void compose_rejectsARemoveOnAQuotedEmptyString() {
+        // when / then - "" is a value written after the tag, not nothing
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\nb: !remove \"\"\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("no value")
+                .hasMessageContaining("line 2");
+    }
+
+    @Test
+    void compose_rejectsARemoveOnAMappingOrAList() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("b: !remove {c: 1}\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("no value");
+        assertThatThrownBy(() -> YamlComposer.compose("b: !remove [1]\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("no value");
+    }
+
+    // --- other tags ---
+
+    @Test
+    void compose_rejectsALocalTagOtherThanRemoveNamingItAndWhereItSat() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\nb: !remvoe\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!remvoe'")
+                .hasMessageContaining("!remove")
+                .hasMessageContaining("quot")
+                .hasMessageContaining("line 2");
+        assertThatThrownBy(() -> YamlComposer.compose("b: !secret token\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!secret'");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"b: !!str 5", "b: !!bool maybe", "b: !!int abc", "b: !!float x"})
+    void compose_rejectsACoreTagThatChangesWhatTheValueIs(String tagged) {
+        // when / then - none of these may become a value silently, or escape as a raw engine exception
+        assertThatThrownBy(() -> YamlComposer.compose(tagged + "\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!!")
+                .hasMessageContaining("line 1");
+    }
+
+    @Test
+    void compose_acceptsACoreTagNamingWhatYamlGivesTheValueAnyway() {
+        // when
+        var document =
+                YamlComposer.compose("a: !!str \"x\"\nb: !!int 5\nc: !!map {d: 1}\ne: !!seq [1]\n", YamlLimits.SUITE);
+
+        // then
+        assertThat(asMap(document.root()))
+                .containsEntry("a", "x")
+                .containsEntry("b", new BigDecimal("5"))
+                .containsEntry("c", Map.of("d", new BigDecimal("1")))
+                .containsEntry("e", List.of(new BigDecimal("1")));
+    }
+
+    @Test
+    void compose_rejectsATagOnAMappingOrAList() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("b: !thing {c: 1}\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!thing'");
+        assertThatThrownBy(() -> YamlComposer.compose("b: !!set {c: }\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!!set'");
+        assertThatThrownBy(() -> YamlComposer.compose("b: !thing [1]\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!thing'");
+    }
+
+    @Test
+    void compose_rejectsATaggedKey() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\n!thing b: 2\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!thing'")
+                .hasMessageContaining("line 2");
+    }
+
+    @Test
+    void compose_rejectsTheRemoveTagOnAKeySayingWhereItGoes() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\n!remove b: 2\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!remove' on a key")
+                .hasMessageContaining("line 2")
+                .hasMessageContaining("name: !remove");
+    }
+
+    @Test
+    void tree_ignoresTheRemoveTagAsItDoesAnyTagItDoesNotDefine() {
+        // when
+        var tree = asMap(YamlComposer.tree("a: !remove\nb: !remove x\n", YamlLimits.SUITE));
+
+        // then
+        assertThat(tree).containsEntry("a", "").containsEntry("b", "x");
+    }
+
+    // --- nulls written out ---
+
+    @Test
+    void compose_recordsTheNullsWrittenOutAndNotTheValuesLeftEmpty() {
+        // when
+        var document = YamlComposer.compose("""
+                empty:
+                word: null
+                tilde: ~
+                capital: Null
+                quoted: "null"
+                list:
+                  - ~
+                  -
+                """, YamlLimits.SUITE);
+
+        // then
+        assertThat(document.writtenNulls()).containsExactlyInAnyOrder("/word", "/tilde", "/capital", "/list/0");
+        assertThat(asMap(document.root())).containsEntry("empty", null).containsEntry("word", null);
+    }
+
+    @Test
+    void yamlDocument_builtWithoutNullsHasNone() {
+        // when
+        var document = new YamlDocument(Map.of(), new SourceIndex(Map.of()));
+
+        // then
+        assertThat(document.writtenNulls()).isEmpty();
+    }
+
+    // --- unquoted placeholders ---
+
+    @Test
+    void compose_turnsAnUnquotedPlaceholderValueIntoAMarkerAndIndexesIt() {
+        // when
+        var document = YamlComposer.compose("a: 1\nb: {{status}}\nc: {{ status }}\n", YamlLimits.SUITE);
+
+        // then
+        assertThat(asMap(document.root()))
+                .containsEntry("b", new UnquotedPlaceholder("status"))
+                .containsEntry("c", new UnquotedPlaceholder("status"));
+        assertThat(new UnquotedPlaceholder("status")).hasToString("{{status}}");
+        assertThat(document.positions().at("/b"))
+                .hasValueSatisfying(position -> assertThat(position.line()).isEqualTo(2));
+    }
+
+    @Test
+    void compose_keepsWhatAnUnquotedPlaceholderNamingNothingHolds() {
+        // when
+        var root = asMap(YamlComposer.compose("a: {{}}\nb: {{ a b }}\nc: {{1x}}\n", YamlLimits.SUITE)
+                .root());
+
+        // then
+        assertThat(root)
+                .containsEntry("a", new UnquotedPlaceholder(""))
+                .containsEntry("b", new UnquotedPlaceholder("a b"))
+                .containsEntry("c", new UnquotedPlaceholder("1x"));
+    }
+
+    @Test
+    void compose_turnsAnUnquotedPlaceholderListItemIntoAMarker() {
+        // when
+        var root =
+                asMap(YamlComposer.compose("a:\n  - {{x}}\n", YamlLimits.SUITE).root());
+
+        // then
+        assertThat(root.get("a")).isEqualTo(java.util.List.of(new UnquotedPlaceholder("x")));
+    }
+
+    @Test
+    void compose_leavesAQuotedPlaceholderAndAnOrdinaryFlowMappingAlone() {
+        // when
+        var root = asMap(YamlComposer.compose("a: \"{{x}}\"\nb: {c: 1}\n", YamlLimits.SUITE)
+                .root());
+
+        // then
+        assertThat(root).containsEntry("a", "{{x}}").containsEntry("b", Map.of("c", BigDecimal.ONE));
+    }
+
+    @Test
+    void compose_rejectsAnUnquotedPlaceholderKeySayingToQuoteItAndThatASuiteTakesNone() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\n{{user}}: x\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'{{user}}'")
+                .hasMessageContaining("quoted")
+                .hasMessageContaining("suite")
+                .hasMessageContaining("line 2");
+    }
+
+    @Test
+    void compose_rejectsAMappingOrAListAsAKeySayingAKeyMustBeText() {
+        // when / then
+        assertThatThrownBy(() -> YamlComposer.compose("a: 1\n? {b: 1}\n: x\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("key must be text")
+                .hasMessageContaining("line 2");
+        assertThatThrownBy(() -> YamlComposer.compose("? [b, c]\n: x\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("key must be text");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{{a: 1}}", "{{\"x\"}}", "{{a, b}}", "{{a}: 1}", "{[a]}", "\n  ? {a}\n  :"})
+    void compose_refusesAMappingKeyedByAnotherShapeAsAKeyThatIsNotText(String value) {
+        // when / then - not an unquoted placeholder, so a mapping holding a key that is not text
+        assertThatThrownBy(() -> YamlComposer.compose("b: " + value + "\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("key must be text");
+    }
+
+    @Test
+    void tree_refusesAnUnquotedPlaceholderAsAMappingKey() {
+        // when / then - outside the suite grammar it is a mapping whose key is a mapping
+        assertThatThrownBy(() -> YamlComposer.tree("b: {{status}}\n", YamlLimits.SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("key must be text");
     }
 }

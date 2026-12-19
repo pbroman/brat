@@ -10,23 +10,24 @@ package dev.pbroman.brat.core.loader;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.JacksonUtils;
 import dev.pbroman.brat.core.util.Require;
 import org.snakeyaml.engine.v2.api.LoadSettings;
 import org.snakeyaml.engine.v2.api.lowlevel.Compose;
+import org.snakeyaml.engine.v2.common.FlowStyle;
+import org.snakeyaml.engine.v2.common.ScalarStyle;
 import org.snakeyaml.engine.v2.exceptions.Mark;
 import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
 import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
-import org.snakeyaml.engine.v2.nodes.MappingNode;
-import org.snakeyaml.engine.v2.nodes.Node;
-import org.snakeyaml.engine.v2.nodes.NodeTuple;
-import org.snakeyaml.engine.v2.nodes.ScalarNode;
-import org.snakeyaml.engine.v2.nodes.SequenceNode;
-import org.snakeyaml.engine.v2.nodes.Tag;
+import org.snakeyaml.engine.v2.nodes.*;
+import org.snakeyaml.engine.v2.resolver.ScalarResolver;
 import org.snakeyaml.engine.v2.schema.CoreSchema;
 
 /**
@@ -48,6 +49,9 @@ import org.snakeyaml.engine.v2.schema.CoreSchema;
  */
 public final class YamlComposer {
 
+    /** How YAML 1.2's core schema reads a plain scalar with no tag, as the documents are composed. */
+    private static final ScalarResolver RESOLVER = new CoreSchema().getScalarResolver();
+
     private YamlComposer() {
         // utility class
     }
@@ -65,6 +69,28 @@ public final class YamlComposer {
      * limit}, {@code <documentName> uses more than the <n> permitted aliases} — since a large generated
      * document is a plausible accident and an unexplained parser error is not a useful thing to hand
      * its author. Recursive keys are never allowed.
+     * <p>
+     * <strong>{@code !remove}</strong>, the suite grammar's one tag, becomes {@link RemoveMarker} wherever
+     * it is written with nothing after it ({@code key: !remove}). Whether it is allowed there is for the
+     * merges that consume it to decide; this only recognises it.
+     * <p>
+     * <strong>Every other tag is refused</strong>, on a value or a key, a scalar, a mapping or a list: a local
+     * tag ({@code !remvoe}, {@code !secret x}), and a core tag that changes what the value is ({@code !!str 5},
+     * {@code !!bool maybe}, {@code !!int abc}). A core tag naming what YAML gives the value untagged anyway
+     * ({@code !!str "x"}, {@code !!int 5}, {@code !!map {a: 1}}) cannot be told from no tag, and is accepted.
+     * {@code !remove} is refused on a key: it removes a value, and a key is none.
+     * <p>
+     * <strong>An unquoted placeholder</strong> written as a value — {@code b: {{status}}}, which YAML reads
+     * as a mapping whose one key is a mapping — becomes an {@link UnquotedPlaceholder} holding what was
+     * written between the braces, trimmed ({@code status}; {@code ""} for <code>{{}}</code>). Precisely: a flow
+     * mapping holding one entry with no value, whose key is a flow mapping holding at most one entry, a
+     * plain scalar with no value. Whether it is an error, and which, is for the loader to decide, since it
+     * depends on whether the value stands in a template.
+     * <p>
+     * <strong>Nulls written out.</strong> The returned document's {@link YamlDocument#writtenNulls()} holds the
+     * pointer of every value written as a null — {@code null}, {@code ~} or another spelling the core
+     * schema reads as one — and not of a value left empty ({@code key:}), though both convert to
+     * {@code null}.
      *
      * @param yaml the document content
      * @param limits the limits to read it within, and its name in messages; must not be {@code null}
@@ -72,28 +98,59 @@ public final class YamlComposer {
      * @throws BratException if the document is empty ({@code <documentName> is empty}); if it is not
      *         valid YAML ({@code <documentName> is not valid YAML: <the engine's reason> at line L, column
      *         C} — the reason only, never a quoted part of the document, which may hold secrets); if one
-     *         mapping holds the same key twice, naming the key and where the second one sat; or if it
-     *         exceeds a limit, naming which limit and its value
+     *         mapping holds the same key twice, naming the key and where the second one sat; if it
+     *         exceeds a limit, naming which limit and its value; or if anything is written after
+     *         {@code !remove} — a value, even {@code ""}, a mapping or a list — saying that it takes no
+     *         value, and where it sat; or if a key is a mapping or a list, where it sat — for an unquoted
+     *         placeholder ({@code {{user}}: …}) saying it must be quoted to be a key in a template and
+     *         that a suite takes no placeholders, otherwise that a key must be text; or at a tag other than
+     *         {@code !remove}, naming the tag as written and where it sat, saying {@code !remove} is the only
+     *         tag a suite or a template takes and that a value is made text by quoting it; or at {@code !remove} on a
+     *         key, saying it is written after the key
      */
     static YamlDocument compose(String yaml, YamlLimits limits) {
+        return compose(yaml, limits, true);
+    }
+
+    private static YamlDocument compose(String yaml, YamlLimits limits, boolean suiteGrammar) {
         var node = composeNode(yaml, limits);
-        var positions = new LinkedHashMap<String, SourcePosition>();
-        var root = convert(node, "", positions);
-        return new YamlDocument(root, new SourceIndex(positions));
+        var context = new Context(new LinkedHashMap<>(), new LinkedHashSet<>(), suiteGrammar);
+        var root = convert(node, "", context);
+        return new YamlDocument(root, new SourceIndex(context.positions()), Set.copyOf(context.writtenNulls()));
+    }
+
+    /**
+     * What one conversion builds and how it reads the document.
+     *
+     * @param positions the index being built, added to
+     * @param writtenNulls the pointers of the nulls written out, added to
+     * @param suiteGrammar whether the suite grammar — {@code !remove}, unquoted placeholders — is recognised
+     */
+    private record Context(Map<String, SourcePosition> positions, Set<String> writtenNulls, boolean suiteGrammar) {
+
+        /** A context for converting a key: what it records is thrown away, and no grammar is recognised. */
+        static Context forKey() {
+            return new Context(new LinkedHashMap<>(), new LinkedHashSet<>(), false);
+        }
     }
 
     /**
      * Composes {@code yaml} and converts it, as {@link #compose(String, YamlLimits)} does, returning
      * only the value: for a reader that needs the document but not where each part of it sat.
+     * <p>
+     * It is for documents that are not suites, so {@code !remove} means nothing here: like any local tag
+     * ({@code !x}), it is ignored, and the scalar it is written on converts as it would without it. Nor is
+     * an unquoted placeholder recognised: written as a value, it is a mapping whose key is a mapping, refused
+     * as any such key is.
      *
      * @param yaml the document content
      * @param limits the limits to read it within, and its name in messages; must not be {@code null}
      * @return the document's root value: a {@code Map<String, Object>} for a mapping, a {@code List}
      *         for a list, or the scalar; {@code null} only for a document that is a lone null
-     * @throws BratException in every case {@link #compose(String, YamlLimits)} does
+     * @throws BratException in every case {@link #compose(String, YamlLimits)} does, its tags aside
      */
     public static Object tree(String yaml, YamlLimits limits) {
-        return compose(yaml, limits).root();
+        return compose(yaml, limits, false).root();
     }
 
     /**
@@ -119,6 +176,9 @@ public final class YamlComposer {
                             .setSchema(new CoreSchema())
                             .setCodePointLimit(limits.maxMegabytes() * 1024 * 1024)
                             .setMaxAliasesForCollections(limits.maxAliases())
+                            // Let a mapping or list as key through to the conversion, which refuses it in
+                            // its own words, and first recognises an unquoted placeholder written as a value.
+                            .setAllowNonScalarKeys(true)
                             .build())
                     .composeString(yaml)
                     .orElseThrow(() -> new BratException(limits.documentName() + " is empty"));
@@ -185,14 +245,33 @@ public final class YamlComposer {
      *
      * @param node the node to convert
      * @param pointer this node's JSON Pointer
-     * @param positions the index being built, added to
+     * @param context what is built, and how the document is read
      * @return the plain value
      */
-    private static Object convert(Node node, String pointer, Map<String, SourcePosition> positions) {
-        node.getStartMark().map(YamlComposer::positionOf).ifPresent(p -> positions.put(pointer, p));
+    private static Object convert(Node node, String pointer, Context context) {
+        node.getStartMark()
+                .map(YamlComposer::positionOf)
+                .ifPresent(p -> context.positions().put(pointer, p));
+        if (context.suiteGrammar() && RemoveMarker.TAG.equals(node.getTag().getValue())) {
+            return convertRemoveTag(node);
+        }
+        if (context.suiteGrammar()) {
+            rejectTag(node);
+        }
+        if (context.suiteGrammar() && node instanceof MappingNode mapping && keyedByAMapping(mapping)) {
+            var placeholder = unquotedPlaceholder(mapping);
+            if (placeholder.isPresent()) {
+                return placeholder.get();
+            }
+        }
+        if (node instanceof ScalarNode scalar
+                && Tag.NULL.equals(scalar.getTag())
+                && !scalar.getValue().isEmpty()) {
+            context.writtenNulls().add(pointer);
+        }
         return switch (node) {
-            case MappingNode mapping -> convertMapping(mapping, pointer, positions);
-            case SequenceNode sequence -> convertSequence(sequence, pointer, positions);
+            case MappingNode mapping -> convertMapping(mapping, pointer, context);
+            case SequenceNode sequence -> convertSequence(sequence, pointer, context);
             case ScalarNode scalar -> convertScalar(scalar);
             // Unreachable: composing yields only these three, and the fourth concrete Node type
             // (AnchorNode) is built solely by the representer, which is the dumping side. The arm
@@ -206,27 +285,34 @@ public final class YamlComposer {
      *
      * @param mapping the mapping node
      * @param pointer the mapping's JSON Pointer
-     * @param positions the index being built
+     * @param context what is built, and how the document is read
      * @return a map of converted entries, in document order
      */
-    private static Map<String, Object> convertMapping(
-            MappingNode mapping, String pointer, Map<String, SourcePosition> positions) {
+    private static Map<String, Object> convertMapping(MappingNode mapping, String pointer, Context context) {
         var result = new LinkedHashMap<String, Object>();
         for (NodeTuple tuple : mapping.getValue()) {
-            var key = String.valueOf(convert(tuple.getKeyNode(), pointer, positions));
+            if (!(tuple.getKeyNode() instanceof ScalarNode)) {
+                throw keyNotText(tuple.getKeyNode());
+            }
+            if (context.suiteGrammar()) {
+                rejectKeyTag(tuple.getKeyNode());
+            }
+            // A key is converted into an index of its own: recorded under the mapping's pointer, each key
+            // would overwrite where the mapping itself begins.
+            var key = String.valueOf(convert(tuple.getKeyNode(), pointer, Context.forKey()));
             if (result.containsKey(key)) {
                 throw new BratException(String.format(
                         "Duplicate key '%s'%s. A mapping may hold each key once", key, at(tuple.getKeyNode())));
             }
-            var entryPointer = pointer + "/" + escape(key);
-            result.put(key, convert(tuple.getValueNode(), entryPointer, positions));
+            var entryPointer = pointer + "/" + JacksonUtils.pointerToken(key);
+            result.put(key, convert(tuple.getValueNode(), entryPointer, context));
             // An entry begins at its key, and that is where an author looks when told a key is
             // unknown, duplicated or missing. Recorded after the recursion so it wins over the value's
             // own position, which for a nested block is the line below.
             tuple.getKeyNode()
                     .getStartMark()
                     .map(YamlComposer::positionOf)
-                    .ifPresent(position -> positions.put(entryPointer, position));
+                    .ifPresent(position -> context.positions().put(entryPointer, position));
         }
         return result;
     }
@@ -236,17 +322,152 @@ public final class YamlComposer {
      *
      * @param sequence the sequence node
      * @param pointer the sequence's JSON Pointer
-     * @param positions the index being built
+     * @param context what is built, and how the document is read
      * @return a list of converted entries
      */
-    private static List<Object> convertSequence(
-            SequenceNode sequence, String pointer, Map<String, SourcePosition> positions) {
+    private static List<Object> convertSequence(SequenceNode sequence, String pointer, Context context) {
         var result = new ArrayList<>();
         var items = sequence.getValue();
         for (var i = 0; i < items.size(); i++) {
-            result.add(convert(items.get(i), pointer + "/" + i, positions));
+            result.add(convert(items.get(i), pointer + "/" + i, context));
         }
         return result;
+    }
+
+    /**
+     * Rejects a node whose tag is not the one YAML gives it untagged, {@code !remove} aside: a tag written
+     * on it that changes, or could change, what it is.
+     *
+     * @param node a node of a suite or a template document
+     * @throws BratException naming the tag as written and where it sat
+     */
+    private static void rejectTag(Node node) {
+        var tag = node.getTag();
+        if (RemoveMarker.TAG.equals(tag.getValue()) || tag.equals(untagged(node))) {
+            return;
+        }
+        var written = tag.getValue().startsWith(Tag.PREFIX)
+                ? "!!" + tag.getValue().substring(Tag.PREFIX.length())
+                : tag.getValue();
+        throw new BratException("Unknown tag '" + written + "'" + at(node) + ". '" + RemoveMarker.TAG
+                + "' is the only tag a suite or a template takes; to make a value text, quote it");
+    }
+
+    /**
+     * Rejects a key holding any tag {@link #rejectTag} rejects, and {@code !remove} too: a key is not a value
+     * that can be removed.
+     *
+     * @param key a key of a suite or a template document
+     * @throws BratException naming the tag and where it sat
+     */
+    private static void rejectKeyTag(Node key) {
+        if (RemoveMarker.TAG.equals(key.getTag().getValue())) {
+            throw new BratException("'" + RemoveMarker.TAG + "' on a key" + at(key) + ". It removes a value: write it"
+                    + " after the key, as in 'name: " + RemoveMarker.TAG + "'");
+        }
+        rejectTag(key);
+    }
+
+    /** The tag YAML gives {@code node} when nothing is written on it. */
+    private static Tag untagged(Node node) {
+        return switch (node) {
+            case MappingNode mapping -> Tag.MAP;
+            case SequenceNode sequence -> Tag.SEQ;
+            case ScalarNode scalar ->
+                scalar.getScalarStyle() == ScalarStyle.PLAIN ? RESOLVER.resolve(scalar.getValue(), true) : Tag.STR;
+            // Unreachable, as in convert: composing yields only these three, and Node is not sealed.
+            default -> node.getTag();
+        };
+    }
+
+    /**
+     * Whether {@code mapping} holds one entry whose key is a mapping: the shape an unquoted placeholder
+     * gives, checked first so that only it reaches {@link #unquotedPlaceholder}.
+     *
+     * @param mapping a mapping node
+     * @return whether its one key is a mapping
+     */
+    private static boolean keyedByAMapping(MappingNode mapping) {
+        return mapping.getValue().size() == 1 && mapping.getValue().getFirst().getKeyNode() instanceof MappingNode;
+    }
+
+    /**
+     * Recognises an unquoted placeholder: YAML reads {@code {{status}}} as a flow mapping whose one key is
+     * another flow mapping, {@code {status}}. If {@code mapping} has exactly that shape — the outer key a
+     * flow mapping holding at most one entry, that entry's key a plain scalar, and no value anywhere — it
+     * is turned back into the placeholder that was written.
+     *
+     * @param mapping a mapping holding one entry whose key is a mapping
+     * @return the placeholder, holding the inner key's text, trimmed ({@code status}; {@code ""} for
+     *         <code>{{}}</code>); empty when {@code mapping} has any other shape
+     */
+    private static Optional<UnquotedPlaceholder> unquotedPlaceholder(MappingNode mapping) {
+        var outer = mapping.getValue().getFirst();
+        if (mapping.getFlowStyle() != FlowStyle.FLOW
+                || !isEmpty(outer.getValueNode())
+                || !(outer.getKeyNode() instanceof MappingNode inner)
+                || inner.getFlowStyle() != FlowStyle.FLOW
+                || inner.getValue().size() > 1) {
+            return Optional.empty();
+        }
+        if (inner.getValue().isEmpty()) {
+            return Optional.of(new UnquotedPlaceholder(""));
+        }
+        var entry = inner.getValue().getFirst();
+        if (entry.getKeyNode() instanceof ScalarNode name
+                && name.getScalarStyle() == ScalarStyle.PLAIN
+                && isEmpty(entry.getValueNode())) {
+            return Optional.of(new UnquotedPlaceholder(name.getValue().strip()));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Whether {@code node} is a value left empty: a plain scalar with no text.
+     *
+     * @param node a node
+     * @return whether nothing was written there
+     */
+    private static boolean isEmpty(Node node) {
+        return node instanceof ScalarNode scalar
+                && scalar.getScalarStyle() == ScalarStyle.PLAIN
+                && scalar.getValue().isEmpty();
+    }
+
+    /**
+     * The error for a key that is a mapping or a list.
+     *
+     * @param key the key node
+     * @return for an unquoted placeholder, that it must be quoted to be a key in a template and that a
+     *         suite takes no placeholders; otherwise that a key must be text — each with where it sat
+     */
+    private static BratException keyNotText(Node key) {
+        if (key instanceof MappingNode mapping && keyedByAMapping(mapping)) {
+            var placeholder = unquotedPlaceholder(mapping);
+            if (placeholder.isPresent()) {
+                return new BratException("'" + placeholder.get() + "' must be quoted to be a key: write \""
+                        + placeholder.get() + "\" in a template; a suite takes no placeholders" + at(key));
+            }
+        }
+        return new BratException("A key must be text, not a mapping or a list" + at(key));
+    }
+
+    /**
+     * Converts a node tagged {@code !remove} into the {@link RemoveMarker} it stands for.
+     *
+     * @param node the node tagged {@code !remove}
+     * @return {@link RemoveMarker#INSTANCE}
+     * @throws BratException if anything is written after {@code !remove} — a value, even {@code ""}, a
+     *         mapping or a list — saying that it takes no value, and where it sat
+     */
+    private static RemoveMarker convertRemoveTag(Node node) {
+        if (node instanceof ScalarNode scalar
+                && scalar.getValue().isEmpty()
+                && scalar.getScalarStyle() == ScalarStyle.PLAIN) {
+            return RemoveMarker.INSTANCE;
+        }
+        throw new BratException("'" + RemoveMarker.TAG + "' takes no value" + at(node)
+                + ". It deletes the key it is written under: write nothing after it");
     }
 
     /**
@@ -291,15 +512,5 @@ public final class YamlComposer {
      */
     private static String at(Node node) {
         return node.getStartMark().map(mark -> " at " + positionOf(mark)).orElse("");
-    }
-
-    /**
-     * Escapes a key for use in a JSON Pointer, per RFC 6901.
-     *
-     * @param key the mapping key
-     * @return the escaped key
-     */
-    private static String escape(String key) {
-        return key.replace("~", "~0").replace("/", "~1");
     }
 }

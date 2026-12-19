@@ -7,7 +7,9 @@
  */
 package dev.pbroman.brat.core.interpolation.rules;
 
+import java.math.BigDecimal;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -82,6 +84,75 @@ class AbstractInterpolationRuleTest {
         protected String resolve(String input, RuntimeData runtimeData) {
             return resolveFunction.apply(input);
         }
+    }
+
+    @Test
+    void outcome_keepsTheResolvedValuesTypeAndReportsItsText() {
+        // given
+        var address = Map.of("city", "Springfield");
+        var rule = new TypedStubInterpolationRule(address);
+
+        // when
+        var outcome = claimed(rule, "${stub.key}", runtimeData);
+
+        // then
+        assertThat(outcome.value()).isSameAs(address);
+        assertThat(outcome.reportingString()).isEqualTo("${stub.key} → {city=Springfield}");
+    }
+
+    private static final class TypedStubInterpolationRule extends AbstractInterpolationRule {
+
+        private final Object value;
+
+        TypedStubInterpolationRule(Object value) {
+            super("stub");
+            this.value = value;
+        }
+
+        @Override
+        protected Object resolve(String input, RuntimeData runtimeData) {
+            return value;
+        }
+    }
+
+    @Test
+    void simpleInterpolation_returnsAStoredValueAsItIsStored() {
+        // given - a captured object, a list, a composed number and a boolean
+        var address = Map.of("city", "Springfield");
+        var roles = List.of("admin");
+        var rule = new FallbackStubInterpolationRule(
+                Map.of("address", address, "roles", roles, "age", new BigDecimal("30"), "active", false));
+
+        // when / then
+        assertThat(claimed(rule, "${stub.address}", runtimeData).value()).isSameAs(address);
+        assertThat(claimed(rule, "${stub.roles}", runtimeData).value()).isSameAs(roles);
+        assertThat(claimed(rule, "${stub.age}", runtimeData).value()).isEqualTo(new BigDecimal("30"));
+        assertThat(claimed(rule, "${stub.active}", runtimeData).value()).isEqualTo(false);
+    }
+
+    @Test
+    void simpleInterpolation_returnsAnotherNamespacesValueAsItIsStored() {
+        // given
+        var rule = new FallbackStubInterpolationRule(Map.of());
+        var data = new RuntimeData(Map.of(), Map.of("threadCount", new BigDecimal("7")));
+
+        // when
+        var result = claimed(rule, "${stub.threadCount:-env.threadCount}", data);
+
+        // then
+        assertThat(result.value()).isEqualTo(new BigDecimal("7"));
+    }
+
+    @Test
+    void simpleInterpolation_returnsALiteralFallbackAsText() {
+        // given
+        var rule = new FallbackStubInterpolationRule(Map.of());
+
+        // when
+        var result = claimed(rule, "${stub.threadCount:-10}", runtimeData);
+
+        // then
+        assertThat(result.value()).isEqualTo("10");
     }
 
     @Test
@@ -424,7 +495,7 @@ class AbstractInterpolationRuleTest {
         }
 
         @Override
-        protected String resolve(String input, RuntimeData runtimeData) {
+        protected Object resolve(String input, RuntimeData runtimeData) {
             return simpleInterpolation(input, runtimeData, values);
         }
 

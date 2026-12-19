@@ -42,6 +42,17 @@ class SchemaCommandTest {
     }
 
     @Test
+    void call_printsTheTemplateSchemaExactlyAsCoreShipsItForTemplate() {
+        // when
+        var exitCode = underTest.execute("schema", "--template");
+
+        // then
+        assertThat(exitCode).isZero();
+        assertThat(out.toString()).isEqualTo(SuiteSchema.templateJson());
+        assertThat(err.toString()).isEmpty();
+    }
+
+    @Test
     void call_exitsWith2ForAnArgumentItDoesNotTake() {
         // when
         var exitCode = underTest.execute("schema", "orders.brat.yaml");
@@ -58,7 +69,12 @@ class SchemaCommandTest {
 
         // then
         assertThat(exitCode).isZero();
-        assertThat(out.toString()).contains("Usage: brat schema", "brat schema > brat-suite.schema.json");
+        assertThat(out.toString())
+                .contains(
+                        "Usage: brat schema",
+                        "--template",
+                        "brat schema > brat-suite.schema.json",
+                        "brat schema --template > brat-template.schema.json");
     }
 
     @Test
@@ -67,6 +83,6 @@ class SchemaCommandTest {
         underTest.execute("--help");
 
         // then
-        assertThat(out.toString()).contains("schema", "Prints the JSON Schema of a suite file");
+        assertThat(out.toString()).contains("schema", "Prints the JSON Schema of a suite file, or of a template file");
     }
 }

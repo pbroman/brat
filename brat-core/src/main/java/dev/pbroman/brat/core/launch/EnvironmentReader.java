@@ -38,6 +38,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 import static dev.pbroman.brat.core.launch.LaunchUtils.fileName;
 import static dev.pbroman.brat.core.util.Constants.FILE_PREFIX;
 import static dev.pbroman.brat.core.util.Constants.TOKEN_PREFIX;
+import static dev.pbroman.brat.core.util.Constants.YAML_EXTENSIONS;
 
 /**
  * Reads an environment directory into the {@link Environment} a run is launched against.
@@ -67,7 +68,6 @@ public final class EnvironmentReader {
     private static final String ENV_FILE = "env";
     private static final String PROVIDERS_FILE = "providers";
     private static final Pattern SECRETS_FILE = Pattern.compile("secrets|secrets[0-9].*");
-    private static final List<String> YAML_EXTENSIONS = List.of(".yaml", ".yml");
     private static final YAMLMapper YAML = YAMLMapper.builder().build();
 
     private final List<SecretsProviderFactory> factories;

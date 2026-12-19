@@ -119,6 +119,16 @@ class OpenApiImporterTest {
         return request.get("requestDefinition").get("body").get("raw").asString();
     }
 
+    private static JsonNode json(JsonNode request) {
+        var body = request.get("requestDefinition").get("body");
+        assertThat(body.has("json")).as("a json body in " + body).isTrue();
+        return body.get("json");
+    }
+
+    private static JsonNode headers(JsonNode request) {
+        return request.get("requestDefinition").path("headers");
+    }
+
     private static final String GET_HEALTH = """
             /health:
               get:
@@ -655,7 +665,7 @@ class OpenApiImporterTest {
     // --- bodies ---
 
     @Test
-    void scaffold_writesAJsonExampleInlineAsPrintedJson() {
+    void scaffold_writesAJsonExampleAsTheBodysJsonWithoutAContentTypeForApplicationJson() {
         // when
         var scaffold = withPaths("""
                 /orders:
@@ -668,15 +678,16 @@ class OpenApiImporterTest {
                 """);
 
         // then
-        var definition = onlyRequest(scaffold).get("requestDefinition");
-        assertThat(definition.get("headers").get("Content-Type").asString()).isEqualTo("application/json");
-        assertThat(raw(onlyRequest(scaffold)).strip()).isEqualTo("""
-                        {
-                          "item": "book",
-                          "quantity": 2,
-                          "tags": [],
-                          "meta": {}
-                        }""");
+        assertThat(headers(onlyRequest(scaffold)).has("Content-Type")).isFalse();
+        assertThat(json(onlyRequest(scaffold)))
+                .isEqualTo(JSON.readTree("{\"item\":\"book\",\"quantity\":2,\"tags\":[],\"meta\":{}}"));
+        assertThat(suiteText(scaffold)).contains("""
+                                json:
+                                  item: book
+                                  quantity: 2
+                                  tags: []
+                                  meta: {}
+                        """);
     }
 
     @Test
@@ -693,7 +704,7 @@ class OpenApiImporterTest {
                 """);
 
         // then
-        assertThat(raw(onlyRequest(scaffold)).strip()).isEqualTo("{\n  \"item\": \"book\"\n}");
+        assertThat(json(onlyRequest(scaffold))).isEqualTo(JSON.readTree("{\"item\":\"book\"}"));
     }
 
     @ParameterizedTest
@@ -711,9 +722,9 @@ class OpenApiImporterTest {
                 """.formatted(example));
 
         // then
-        var raw = raw(onlyRequest(scaffold)).strip();
-        assertThat(JSON.readTree(raw).isString()).as(raw).isTrue();
-        assertThat(JSON.readTree(raw).asString())
+        var json = json(onlyRequest(scaffold));
+        assertThat(json.isString()).as(json.toString()).isTrue();
+        assertThat(json.asString())
                 .isEqualTo(YAML.readTree("v: " + example).get("v").asString());
     }
 
@@ -731,7 +742,7 @@ class OpenApiImporterTest {
                 """);
 
         // then
-        assertThat(raw(onlyRequest(scaffold)).strip()).isEqualTo("\".\"");
+        assertThat(json(onlyRequest(scaffold))).isEqualTo(JSON.readTree("\".\""));
     }
 
     @Test
@@ -773,7 +784,7 @@ class OpenApiImporterTest {
         // then
         var definition = onlyRequest(scaffold).get("requestDefinition");
         assertThat(definition.get("headers").get("Content-Type").asString()).isEqualTo("application/vnd.orders+json");
-        assertThat(definition.get("body").has("raw")).isTrue();
+        assertThat(definition.get("body").has("json")).isTrue();
     }
 
     @Test
@@ -794,9 +805,107 @@ class OpenApiImporterTest {
         var scaffold = OpenApiImporter.scaffold(spec, SOURCE, new ImportOptions(5));
 
         // then
-        assertThat(onlyRequest(scaffold).get("requestDefinition").get("body").has("raw"))
+        assertThat(onlyRequest(scaffold).get("requestDefinition").get("body").has("json"))
                 .isTrue();
         assertThat(scaffold.files().keySet()).noneMatch(path -> path.startsWith("bodies/"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"application/json; charset=UTF-8", "application/problem+json", "Application/JSON"})
+    void scaffold_writesTheContentTypeOfAJsonBodyWhoseMediaTypeIsNotExactlyApplicationJson(String type) {
+        // when
+        var scaffold = withPaths("""
+                /orders:
+                  post:
+                    summary: create an order
+                    requestBody:
+                      content:
+                        "%s":
+                          example: {"item":"book"}
+                """.formatted(type));
+
+        // then
+        assertThat(headers(onlyRequest(scaffold)).get("Content-Type").asString())
+                .isEqualTo(type);
+        assertThat(json(onlyRequest(scaffold))).isEqualTo(JSON.readTree("{\"item\":\"book\"}"));
+    }
+
+    @Test
+    void scaffold_writesTheContentTypeOfAJsonBodyWrittenToAFile() {
+        // when
+        var scaffold = OpenApiImporter.scaffold(HEAD + """
+                        paths:
+                          /orders:
+                            post:
+                              summary: create an order
+                              requestBody:
+                                content:
+                                  application/json:
+                                    example: {"item":"book"}
+                        """, SOURCE, new ImportOptions(0));
+
+        // then
+        assertThat(headers(onlyRequest(scaffold)).get("Content-Type").asString())
+                .isEqualTo("application/json");
+    }
+
+    @Test
+    void scaffold_writesTheContentTypeOfAJsonBodyWrittenAsRaw() {
+        // when - a serialized value, then an example that would be read as a placeholder
+        var serialized =
+                OpenApiImporter.scaffold(HEAD.replace("3.0.3", "3.2.0") + """
+                        paths:
+                          /orders:
+                            post:
+                              summary: create an order
+                              requestBody:
+                                content:
+                                  application/json:
+                                    examples:
+                                      one:
+                                        serializedValue: '{"item":"book"}'
+                        """, SOURCE, ImportOptions.defaults());
+        var placeholder = withPaths("""
+                /orders:
+                  post:
+                    summary: create an order
+                    requestBody:
+                      content:
+                        application/json:
+                          example: {"id": "${vars.id}"}
+                """);
+
+        // then
+        assertThat(headers(onlyRequest(serialized)).get("Content-Type").asString())
+                .isEqualTo("application/json");
+        assertThat(headers(onlyRequest(placeholder)).get("Content-Type").asString())
+                .isEqualTo("application/json");
+    }
+
+    @Test
+    void scaffold_countsTheLinesOfThePrintedJsonNotOfTheSuite() {
+        // given - six lines printed as JSON, four as the suite's json
+        var spec = HEAD + """
+                paths:
+                  /orders:
+                    post:
+                      summary: create an order
+                      requestBody:
+                        content:
+                          application/json:
+                            example: {"a": [1, 2]}
+                """;
+
+        // when
+        var scaffold = OpenApiImporter.scaffold(spec, SOURCE, new ImportOptions(5));
+
+        // then
+        assertThat(onlyRequest(scaffold)
+                        .get("requestDefinition")
+                        .get("body")
+                        .get("file")
+                        .asString())
+                .isEqualTo("bodies/create-an-order.json");
     }
 
     @Test
@@ -1469,7 +1578,7 @@ class OpenApiImporterTest {
                 """);
 
         // then
-        assertThat(JSON.readTree(raw(onlyRequest(scaffold))))
+        assertThat(json(onlyRequest(scaffold)))
                 .isEqualTo(
                         JSON.readTree("{\"item\":\"book\",\"quantity\":2,\"currency\":\"EUR\",\"customerRef\":\"\"}"));
         assertThat(lineWith(scaffold, "body:")).contains("# built from the schema's examples; fill in: customerRef");
@@ -1496,7 +1605,7 @@ class OpenApiImporterTest {
                 """);
 
         // then - an object is built of its own required properties, named by path
-        assertThat(JSON.readTree(raw(onlyRequest(scaffold))))
+        assertThat(json(onlyRequest(scaffold)))
                 .isEqualTo(JSON.readTree(
                         "{\"s\":\"\",\"i\":0,\"n\":0,\"b\":false,\"a\":[],\"o\":{\"inner\":\"\"},\"u\":\"\"}"));
         assertThat(lineWith(scaffold, "body:")).contains("fill in: s, i, n, b, a, o.inner, u");
@@ -1521,7 +1630,7 @@ class OpenApiImporterTest {
                 """);
 
         // then - optional parts without a value are left out, and nothing needs filling in
-        assertThat(JSON.readTree(raw(onlyRequest(scaffold))))
+        assertThat(json(onlyRequest(scaffold)))
                 .isEqualTo(JSON.readTree(
                         "{\"status\":\"OPEN\",\"customer\":{\"name\":\"Ada\"},\"lines\":[{\"sku\":\"B-1\"}]}"));
         assertThat(lineWith(scaffold, "body:"))
@@ -1540,7 +1649,7 @@ class OpenApiImporterTest {
                 """);
 
         // then
-        assertThat(JSON.readTree(raw(onlyRequest(scaffold)))).isEqualTo(JSON.readTree("{\"level\":3,\"strict\":true}"));
+        assertThat(json(onlyRequest(scaffold))).isEqualTo(JSON.readTree("{\"level\":3,\"strict\":true}"));
     }
 
     @Test
@@ -1558,7 +1667,7 @@ class OpenApiImporterTest {
                 """);
 
         // then
-        assertThat(JSON.readTree(raw(onlyRequest(scaffold)))).isEqualTo(JSON.readTree("{\"item\":\"pen\"}"));
+        assertThat(json(onlyRequest(scaffold))).isEqualTo(JSON.readTree("{\"item\":\"pen\"}"));
         assertThat(lineWith(scaffold, "body:")).doesNotContain("#");
     }
 
@@ -1684,7 +1793,7 @@ class OpenApiImporterTest {
                 """);
 
         // then - meta is {} and named; owner keeps its required child's example and blanks the other
-        assertThat(JSON.readTree(raw(onlyRequest(scaffold))))
+        assertThat(json(onlyRequest(scaffold)))
                 .isEqualTo(JSON.readTree("{\"meta\":{},\"owner\":{\"id\":\"u-1\",\"name\":\"\"}}"));
         assertThat(lineWith(scaffold, "body:")).contains("fill in: meta, owner.name");
     }
@@ -1725,7 +1834,7 @@ class OpenApiImporterTest {
         // then
         var definition = onlyRequest(scaffold).get("requestDefinition");
         assertThat(definition.get("method").asString()).isEqualTo("QUERY");
-        assertThat(JSON.readTree(raw(onlyRequest(scaffold)))).isEqualTo(JSON.readTree("{\"near\":\"Berlin\"}"));
+        assertThat(json(onlyRequest(scaffold))).isEqualTo(JSON.readTree("{\"near\":\"Berlin\"}"));
     }
 
     // --- which requests carry a body ---
@@ -1766,7 +1875,7 @@ class OpenApiImporterTest {
                 """);
 
         // then
-        assertThat(JSON.readTree(raw(onlyRequest(scaffold)))).isEqualTo(JSON.readTree("{\"ids\":[1,2]}"));
+        assertThat(json(onlyRequest(scaffold))).isEqualTo(JSON.readTree("{\"ids\":[1,2]}"));
     }
 
     // --- forms ---

@@ -7,14 +7,19 @@
  */
 package dev.pbroman.brat.core.loader;
 
+import java.math.BigDecimal;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import dev.pbroman.brat.core.api.data.RequestDefinition;
+import dev.pbroman.brat.core.data.AssertionSeverity;
 import dev.pbroman.brat.core.data.ConfigData;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Phase;
+import dev.pbroman.brat.core.data.Request;
+import dev.pbroman.brat.core.data.TestSuite;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
 
@@ -623,6 +628,513 @@ class SuiteLoaderTest {
         }
     }
 
+    // ---------- defaults ----------
+
+    private static HttpRequestDefinition definitionOf(TestSuite suite, int request) {
+        return (HttpRequestDefinition) suite.requests().get(request).requestDefinition();
+    }
+
+    @Test
+    void load_givesEveryRequestTheDefaultsOfItsProtocolWhateverItsPhase() {
+        // given
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                requests:
+                  - name: log in
+                    phase: setup
+                    requestDefinition:
+                      url: http://x/login
+                  - name: read
+                    requestDefinition:
+                      url: http://x/read
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(definitionOf(suite, 0).getHeaders()).containsEntry("Accept", "application/json");
+        assertThat(definitionOf(suite, 1).getHeaders()).containsEntry("Accept", "application/json");
+    }
+
+    @Test
+    void load_letsARequestsOwnValueWinOverADefault() {
+        // given
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    method: POST
+                    headers:
+                      Accept: application/json
+                      X-Tenant: acme
+                requests:
+                  - name: r
+                    requestDefinition:
+                      url: http://x
+                      headers:
+                        X-Tenant: other
+                """;
+
+        // when
+        var definition = definitionOf(underTest.load(yaml), 0);
+
+        // then
+        assertThat(definition.getMethod()).isEqualTo("POST");
+        assertThat(definition.getHeaders())
+                .containsExactly(Map.entry("Accept", "application/json"), Map.entry("X-Tenant", "other"));
+    }
+
+    @Test
+    void load_mergesASubSuitesDefaultsOverItsParentsAndOnlyForItsOwnRequests() {
+        // given
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                      X-Tenant: acme
+                requests:
+                  - name: outer
+                    requestDefinition:
+                      url: http://x
+                subSuites:
+                  - name: inner
+                    defaults:
+                      http:
+                        headers:
+                          X-Tenant: other
+                          X-Trace: on
+                    requests:
+                      - name: r
+                        requestDefinition:
+                          url: http://x
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(definitionOf(suite, 0).getHeaders())
+                .containsExactly(Map.entry("Accept", "application/json"), Map.entry("X-Tenant", "acme"));
+        assertThat(definitionOf(suite.subSuites().getFirst(), 0).getHeaders())
+                .containsExactly(
+                        Map.entry("Accept", "application/json"),
+                        Map.entry("X-Tenant", "other"),
+                        Map.entry("X-Trace", "on"));
+    }
+
+    @Test
+    void load_letsARequestRemoveAnInheritedDefault() {
+        // given
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                      X-Tenant: acme
+                requests:
+                  - name: a missing tenant is refused
+                    requestDefinition:
+                      url: http://x
+                      headers:
+                        X-Tenant: !remove
+                """;
+
+        // when
+        var definition = definitionOf(underTest.load(yaml), 0);
+
+        // then
+        assertThat(definition.getHeaders()).containsExactly(Map.entry("Accept", "application/json"));
+    }
+
+    @Test
+    void load_letsASubSuiteRemoveAParentsDefault() {
+        // given
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                      X-Tenant: acme
+                subSuites:
+                  - name: inner
+                    defaults:
+                      http:
+                        headers:
+                          X-Tenant: !remove
+                    requests:
+                      - name: r
+                        requestDefinition:
+                          url: http://x
+                """;
+
+        // when
+        var definition = definitionOf(underTest.load(yaml).subSuites().getFirst(), 0);
+
+        // then
+        assertThat(definition.getHeaders()).containsExactly(Map.entry("Accept", "application/json"));
+    }
+
+    @Test
+    void load_givesASubSuiteWithoutDefaultsOfItsOwnItsParents() {
+        // given
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                subSuites:
+                  - name: middle
+                    subSuites:
+                      - name: inner
+                        requests:
+                          - name: r
+                            requestDefinition:
+                              url: http://x
+                """;
+
+        // when
+        var inner = underTest.load(yaml).subSuites().getFirst().subSuites().getFirst();
+
+        // then
+        assertThat(definitionOf(inner, 0).getHeaders()).containsEntry("Accept", "application/json");
+    }
+
+    @Test
+    void load_appliesDefaultsDeclaredOnlyInASubSuite() {
+        // given
+        var yaml = """
+                name: s
+                requests:
+                  - name: outer
+                    requestDefinition:
+                      url: http://x
+                subSuites:
+                  - name: inner
+                    defaults:
+                      http:
+                        method: POST
+                    requests:
+                      - name: r
+                        requestDefinition:
+                          url: http://x
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(definitionOf(suite, 0).getMethod()).isEqualTo("GET");
+        assertThat(definitionOf(suite.subSuites().getFirst(), 0).getMethod()).isEqualTo("POST");
+    }
+
+    @Test
+    void load_leavesARequestWhoseProtocolHasNoDefaultsAsItIs() {
+        // given
+        var loader = new SuiteLoader(Map.of(HTTP, HttpRequestDefinition.class, "stub", StubDefinition.class), Set.of());
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    url: http://x
+                requests:
+                  - name: plugin
+                    requestDefinition:
+                      protocol: stub
+                      target: somewhere
+                """;
+
+        // when
+        var definition =
+                (StubDefinition) loader.load(yaml).requests().getFirst().requestDefinition();
+
+        // then
+        assertThat(definition.getTarget()).isEqualTo("somewhere");
+    }
+
+    @Test
+    void load_rejectsARemoveInDefaultsThatFindsNothingInTheParents() {
+        // given
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                subSuites:
+                  - name: inner
+                    defaults:
+                      http:
+                        headers:
+                          X-Tenant: !remove
+                """;
+
+        // when / then - reported even though no request is there to inherit it
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!remove' found nothing to remove")
+                .hasMessageContaining("inherit from a parent suite's 'defaults'")
+                .hasMessageNotContaining("request")
+                .hasMessageContaining("line 11, column 11");
+    }
+
+    @Test
+    void load_leavesAWronglyShapedListForBindingToReport() {
+        // given
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    method: POST
+                requests: not a list
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'requests'")
+                .hasMessageContaining("line 5");
+    }
+
+    @Test
+    void load_leavesAWronglyShapedRequestOrSuiteForBindingToReport() {
+        // given - the second sub-suite's defaults make the walk meet the first, which is text
+        var badRequest = """
+                name: s
+                defaults:
+                  http:
+                    method: POST
+                requests:
+                  - just text
+                """;
+        var badSuite = """
+                name: s
+                subSuites:
+                  - just text
+                  - name: inner
+                    defaults:
+                      http:
+                        method: POST
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(badRequest))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("An entry under 'requests'");
+        assertThatThrownBy(() -> underTest.load(badSuite))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("An entry under 'subSuites'");
+    }
+
+    @Test
+    void load_givesARequestWithNoDefinitionTheDefaultsAlone() {
+        // given
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    url: http://x/health
+                requests:
+                  - name: health
+                """;
+
+        // when
+        var definition = definitionOf(underTest.load(yaml), 0);
+
+        // then
+        assertThat(definition.getUrl()).isEqualTo("http://x/health");
+    }
+
+    @Test
+    void load_givesARequestOfAnotherProtocolNoneOfTheHttpDefaults() {
+        // given
+        var loader = new SuiteLoader(Map.of(HTTP, HttpRequestDefinition.class, "stub", StubDefinition.class), Set.of());
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                  stub:
+                    target: from-defaults
+                requests:
+                  - name: plugin
+                    requestDefinition:
+                      protocol: stub
+                  - name: http
+                    requestDefinition:
+                      url: http://x
+                """;
+
+        // when
+        var suite = loader.load(yaml);
+
+        // then - each protocol gets its own block, and only that
+        assertThat(((StubDefinition) suite.requests().getFirst().requestDefinition()).getTarget())
+                .isEqualTo("from-defaults");
+        assertThat(definitionOf(suite, 1).getHeaders()).containsEntry("Accept", "application/json");
+    }
+
+    @Test
+    void load_mergesARequestDefinitionKeyByKeyEvenWhereAnObjectHoldsAType() {
+        // given - inside a request definition nothing is replaced whole: a body field named type is data
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    body:
+                      json:
+                        type: basic
+                        username: alice
+                requests:
+                  - name: r
+                    requestDefinition:
+                      url: http://x
+                      body:
+                        json:
+                          type: premium
+                """;
+
+        // when
+        var definition = definitionOf(underTest.load(yaml), 0);
+
+        // then
+        assertThat(definition.getBody().getPayload()).isEqualTo("{\"type\":\"premium\",\"username\":\"alice\"}");
+    }
+
+    @Test
+    void load_rejectsADefaultsKeyThatIsNoProtocolNamingTheKnownOnes() {
+        // given
+        var yaml = """
+                name: s
+                defaults:
+                  htpp:
+                    method: POST
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("htpp")
+                .hasMessageContaining("http")
+                .hasMessageContaining("line 3");
+    }
+
+    @Test
+    void load_rejectsDefaultsThatAreNotAMapping() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load("name: s\ndefaults: [http]\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("defaults")
+                .hasMessageContaining("line 2");
+        assertThatThrownBy(() -> underTest.load("name: s\ndefaults:\n  http: text\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("http")
+                .hasMessageContaining("line 3");
+    }
+
+    @Test
+    void load_placesAnInheritedValueWhereItWasWrittenAndNamesTheRequest() {
+        // given - a header value of the wrong shape, written in the defaults
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    headers:
+                      Accept:
+                        nested: map
+                requests:
+                  - name: r
+                    requestDefinition:
+                      url: http://x
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'Accept' under 'headers'")
+                .hasMessageContaining("at line 5, column 7, inherited by the request at line 8, column 5");
+    }
+
+    @Test
+    void load_saysABindingErrorIncludesAnInheritedValue() {
+        // given - Accept inherited, accept written: the clash is reported at the definition
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    headers:
+                      Accept: text/plain
+                requests:
+                  - name: r
+                    requestDefinition:
+                      url: http://x
+                      headers:
+                        accept: application/json
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("differ only in case")
+                .hasMessageContaining("(it includes a value written at line 5, column 7, "
+                        + "inherited by the request at line 7, column 5)");
+    }
+
+    // ---------- !remove ----------
+
+    @Test
+    void load_rejectsARemoveThatFindsNothingToRemove() {
+        // given - no default holds X-Tenant
+        var yaml = """
+                name: s
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                requests:
+                  - name: r
+                    requestDefinition:
+                      url: http://x
+                      headers:
+                        X-Tenant: !remove
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!remove' found nothing to remove")
+                .hasMessageContaining("line 11");
+    }
+
+    @Test
+    void load_rejectsARemoveWhereNoMergeReachesIt() {
+        // when / then - a suite's own key is never merged into
+        assertThatThrownBy(() -> underTest.load("name: s\ndescription: !remove\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!remove' found nothing to remove")
+                .hasMessageContaining("line 2");
+    }
+
+    @Test
+    void load_rejectsARemoveWrittenWithAValue() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load("name: s\ndescription: !remove text\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("!remove")
+                .hasMessageContaining("no value")
+                .hasMessageContaining("line 2");
+    }
+
     // ---------- the body ----------
 
     private static String requestWithBody(String body) {
@@ -712,7 +1224,72 @@ class SuiteLoaderTest {
         // when / then
         assertThatThrownBy(() -> underTest.load(requestWithBody("{}\n")))
                 .isInstanceOf(BratException.class)
-                .hasMessageContaining("none of raw, file or form");
+                .hasMessageContaining("none of raw, file, form or json");
+    }
+
+    @Test
+    void load_bindsAJsonBodyAsComposedKeepingItsOrderAndTypes() {
+        // given
+        var yaml = requestWithBody("""
+                json:
+                  username: alice
+                  age: 30
+                  price: 9.90
+                  zip: "01234"
+                  active: true
+                  manager: null
+                  roles: [admin, dev]
+                  id: "${vars.aliceId}"
+                """);
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then - a number keeps the digits written, and a quoted one stays text
+        var body = ((HttpRequestDefinition) suite.requests().getFirst().requestDefinition()).getBody();
+        assertThat(body.getPayload())
+                .isEqualTo("{\"username\":\"alice\",\"age\":30,\"price\":9.90,\"zip\":\"01234\","
+                        + "\"active\":true,\"manager\":null,\"roles\":[\"admin\",\"dev\"],"
+                        + "\"id\":\"${vars.aliceId}\"}");
+    }
+
+    @Test
+    void load_bindsAJsonBodyThatIsAListOrAScalar() {
+        // when
+        var list = underTest.load(requestWithBody("json: [1, 2]\n"));
+        var scalar = underTest.load(requestWithBody("json: \"${vars.order}\"\n"));
+
+        // then
+        assertThat(((HttpRequestDefinition) list.requests().getFirst().requestDefinition())
+                        .getBody()
+                        .getPayload())
+                .isEqualTo("[1,2]");
+        assertThat(((HttpRequestDefinition) scalar.requests().getFirst().requestDefinition())
+                        .getBody()
+                        .getJson())
+                .isEqualTo("${vars.order}");
+    }
+
+    @Test
+    void load_rejectsAJsonBodyWithNoValueSayingHowToSendNull() {
+        // when / then - both spellings of "no value" are refused, with the way to send a bare null
+        for (var json : new String[] {"json:\n", "json: ~\n", "json: null\n"}) {
+            assertThatThrownBy(() -> underTest.load(requestWithBody(json)))
+                    .as(json)
+                    .isInstanceOf(BratException.class)
+                    .hasMessageContaining("json")
+                    .hasMessageContaining("raw: \"null\"")
+                    .hasMessageContaining("line");
+        }
+    }
+
+    @Test
+    void load_rejectsAJsonBodyBesideAnotherKind() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load(requestWithBody("raw: x\njson:\n  a: 1\n")))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("raw and json")
+                .hasMessageContaining("line");
     }
 
     @Test
@@ -1189,5 +1766,741 @@ class SuiteLoaderTest {
         assertThatThrownBy(() -> underTest.load(yaml))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("followRedirects");
+    }
+
+    // ---------- templates ----------
+
+    private static final String TEMPLATE_ORIGIN = "file:/work/api/templates/temp-user.brat-template.yaml";
+
+    @Test
+    void load_bindsTheRequestsATemplateGives() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(suite.requests()).singleElement().satisfies(request -> {
+            assertThat(request.name()).isEqualTo("create user");
+            assertThat(((HttpRequestDefinition) request.requestDefinition()).getUrl())
+                    .isEqualTo("http://x/users");
+        });
+    }
+
+    @Test
+    void load_givesTheRequestsATemplateGivesTheirSuitesDefaults() {
+        // given
+        var yaml = """
+                name: users
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                requests:
+                  - template: temp-user
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        var definition = (HttpRequestDefinition) suite.requests().getFirst().requestDefinition();
+        assertThat(definition.getHeaders()).containsEntry("Accept", "application/json");
+    }
+
+    @Test
+    void load_namesTheTemplatesFileForAnErrorInAValueItGivesThenWhereItWasUsed() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefnition:
+                      url: http://x/users
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessage(TEMPLATE_ORIGIN + ": Unknown key 'requestDefnition' at line 3, column 5, "
+                        + "used at file:/work/api/users.brat.yaml line 3, column 5");
+    }
+
+    @Test
+    void load_bindsTheRequestsATemplateGivesWithTheCallsArgsSubstituted() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    args:
+                      user: alice
+                      age: 30
+                """;
+        var template = """
+                args:
+                  user:
+                  age:
+                requests:
+                  - name: create {{user}}
+                    requestDefinition:
+                      url: http://x/users
+                      method: POST
+                      body:
+                        json:
+                          username: "{{user}}"
+                          age: "{{age}}"
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        var request = suite.requests().getFirst();
+        assertThat(request.name()).isEqualTo("create alice");
+        assertThat(((HttpRequestDefinition) request.requestDefinition())
+                        .getBody()
+                        .getJson())
+                .isEqualTo(Map.of("username", "alice", "age", new BigDecimal("30")));
+    }
+
+    @Test
+    void load_placesAnErrorInAWholeValueArgWhereTheCallerWroteIt() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    args:
+                      phase: setp
+                """;
+        var template = """
+                args:
+                  phase:
+                requests:
+                  - name: create user
+                    phase: "{{phase}}"
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/api/users.brat.yaml: ")
+                .hasMessageContaining("'phase'")
+                .hasMessageContaining("at line 5, column 7");
+    }
+
+    @Test
+    void load_rejectsAnUnquotedPlaceholderInTheSuiteSayingItIsNotATemplate() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: read
+                    phase: {{phase}}
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "users.brat.yaml"))
+                .isInstanceOf(BratException.class)
+                .hasMessage("users.brat.yaml: '{{phase}}' is a template placeholder, and this file is not a template"
+                        + " at line 4, column 5");
+    }
+
+    @Test
+    void load_rejectsAnUnquotedPlaceholderTheCallPassesAsAnArgAtTheArg() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    args:
+                      user: {{name}}
+                """;
+        var template = """
+                args:
+                  user:
+                requests:
+                  - name: "{{user}}"
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'{{name}}'")
+                .hasMessageContaining("not a template")
+                .hasMessageEndingWith("at line 5, column 7");
+    }
+
+    @Test
+    void load_sendsAQuotedPlaceholderInTheSuiteAsWritten() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: read {{user}}
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "users.brat.yaml");
+
+        // then
+        assertThat(suite.requests().getFirst().name()).isEqualTo("read {{user}}");
+    }
+
+    @Test
+    void load_withoutATemplateSourceRejectsATemplateCall() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "users.brat.yaml"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'temp-user'")
+                .hasMessageContaining("without a template source")
+                .hasMessageEndingWith("at line 3, column 5");
+    }
+
+    @Test
+    void load_bindsACallSiteKeyOverTheTemplatesRequest() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    name: create bob
+                    requestDefinition:
+                      method: PUT
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                      method: POST
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(suite.requests()).singleElement().satisfies(request -> {
+            assertThat(request.name()).isEqualTo("create bob");
+            var definition = (HttpRequestDefinition) request.requestDefinition();
+            assertThat(definition.getUrl()).isEqualTo("http://x/users");
+            assertThat(definition.getMethod()).isEqualTo("PUT");
+        });
+    }
+
+    @Test
+    void load_letsACallSiteRemoveADefaultTheTemplatesRequestWouldInherit() {
+        // given - the template has no X-Tenant, so the marker waits for the defaults
+        var yaml = """
+                name: users
+                defaults:
+                  http:
+                    headers:
+                      X-Tenant: acme
+                      Accept: application/json
+                requests:
+                  - template: temp-user
+                    requestDefinition:
+                      headers:
+                        X-Tenant: !remove
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(definitionOf(suite, 0).getHeaders()).isEqualTo(Map.of("Accept", "application/json"));
+    }
+
+    @Test
+    void load_rejectsACallSiteRemoveThatNothingConsumesSayingWhatItDeletes() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    requestDefinition:
+                      headers:
+                        X-Tenant: !remove
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessage("file:/work/api/users.brat.yaml: '!remove' found nothing to remove. It deletes a key"
+                        + " that would otherwise be inherited from a template or from defaults at line 6, column 9");
+    }
+
+    @Test
+    void load_bindsTheAssertionsAnAssertionsTemplateGivesOverriddenAtTheCallSite() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: read
+                    requestDefinition:
+                      url: http://x/users/1
+                    responseActions:
+                      assertions:
+                        - template: problem-json
+                          severity: WARN
+                """;
+        var template = """
+                assertions:
+                  - a: "${response.statusCode}"
+                    func: isEqualTo
+                    b: 404
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("problem-json", template));
+
+        // then
+        assertThat(suite.requests().getFirst().responseActions().getAssertions())
+                .singleElement()
+                .satisfies(assertion -> {
+                    assertThat(assertion.getFunc()).isEqualTo("isEqualTo");
+                    assertThat(assertion.getSeverity()).isEqualTo(AssertionSeverity.WARN);
+                });
+    }
+
+    @Test
+    void load_bindsTheRequestsOfNestedTemplates() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: outer
+                    args:
+                      user: bob
+                """;
+        var outer = """
+                args:
+                  user:
+                requests:
+                  - template: inner
+                    args:
+                      who: "{{user}}"
+                """;
+        var inner = """
+                args:
+                  who:
+                requests:
+                  - name: "create {{who}}"
+                    requestDefinition:
+                      url: "http://x/users/{{who}}"
+                """;
+        TemplateSource source = name -> Optional.ofNullable(
+                        Map.of("outer", outer, "inner", inner).get(name))
+                .map(content ->
+                        new TemplateDocument(content, "file:/work/api/templates/" + name + ".brat-template.yaml"));
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", source);
+
+        // then
+        assertThat(suite.requests()).singleElement().satisfies(request -> {
+            assertThat(request.name()).isEqualTo("create bob");
+            assertThat(((HttpRequestDefinition) request.requestDefinition()).getUrl())
+                    .isEqualTo("http://x/users/bob");
+        });
+    }
+
+    @Test
+    void load_namesWhereTheFirstOfTwoSiblingsSharingANameIsAndGivesNoHintForTwoWrittenApart() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load("name: s\nrequests:\n  - name: a\n  - name: a\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("Two siblings are named 'a'", "line 3, column 5")
+                .hasMessageNotContaining("arg")
+                .hasMessageEndingWith("at line 4, column 5");
+    }
+
+    @Test
+    void load_namesWhereTheFirstOfTwoRequestsSharingAnIdIs() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load("name: s\nrequests:\n  - name: a\n    id: x\n  - name: b\n    id: x\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("the id 'x'", "line 4, column 5")
+                .hasMessageNotContaining("case")
+                .hasMessageEndingWith("at line 6, column 5");
+    }
+
+    @Test
+    void load_hintsAtAnArgOrANameBesideTheCallForANameATemplateGivesAtEachUse() {
+        // given
+        var yaml = "name: users\nrequests:\n  - template: temp-user\n  - template: temp-user\n";
+        var template = "requests:\n  - name: create user\n";
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("Two siblings are named 'create user'", "arg", "'name:' beside 'template:'");
+    }
+
+    @Test
+    void load_hintsAtAnArgForAnIdATemplateGivesAtEachUse() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    args:
+                      user: alice
+                  - template: temp-user
+                    args:
+                      user: bob
+                """;
+        var template = "args:\n  user:\nrequests:\n  - name: \"create {{user}}\"\n    id: create-user\n";
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("the id 'create-user'", "arg")
+                .hasMessageNotContaining("'name:'");
+    }
+
+    @Test
+    void load_hintsAtAnIdOnEachCaseForAnIdCopiedIntoEveryCase() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: read
+                    id: read-user
+                    cases:
+                      - name: a
+                      - name: b
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("the id 'read-user'", "'id:' on each case");
+    }
+
+    @Test
+    void load_bindsTheRequestsACasesListMakes() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: read
+                    requestDefinition:
+                      url: "http://x/users/{{id}}"
+                    cases:
+                      - name: alice
+                        args:
+                          id: 1
+                      - name: bob
+                        id: read-bob
+                        args:
+                          id: 2
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(suite.requests()).extracting(Request::name).containsExactly("read [alice]", "read [bob]");
+        assertThat(definitionOf(suite, 1).getUrl()).isEqualTo("http://x/users/2");
+        assertThat(suite.requests().get(1).id()).isEqualTo("read-bob");
+    }
+
+    @Test
+    void load_letsACaseRemoveADefaultHeader() {
+        // given
+        var yaml = """
+                name: users
+                defaults:
+                  http:
+                    headers:
+                      X-Tenant: acme
+                requests:
+                  - name: read
+                    requestDefinition:
+                      url: http://x
+                    cases:
+                      - name: with tenant
+                      - name: without tenant
+                        requestDefinition:
+                          headers:
+                            X-Tenant: !remove
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(definitionOf(suite, 0).getHeaders()).containsEntry("X-Tenant", "acme");
+        assertThat(definitionOf(suite, 1).getHeaders()).doesNotContainKey("X-Tenant");
+    }
+
+    @Test
+    void load_bindsTheRequestsASharedCaseSetMakesBesideTheRequestsOwnCases() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - name: create
+                    requestDefinition:
+                      url: http://x/create
+                      method: POST
+                      body:
+                        json:
+                          username: "{{username}}"
+                    cases:
+                      - template: invalid-usernames
+                      - name: taken
+                        args:
+                          username: alice
+                """;
+        var set = "cases:\n  - name: empty\n    args:\n      username: \"\"\n      password: unused\n";
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("invalid-usernames", set));
+
+        // then
+        assertThat(suite.requests()).extracting(Request::name).containsExactly("create [empty]", "create [taken]");
+    }
+
+    @Test
+    void load_givesTheRequestsOfASuiteTemplatesSuiteItsDefaultsOverThoseOfTheSuiteItEndsUpIn() {
+        // given
+        var yaml = """
+                name: shop
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                      X-LOB: none
+                subSuites:
+                  - template: flow
+                """;
+        var template = """
+                subSuites:
+                  - name: flow
+                    defaults:
+                      http:
+                        headers:
+                          X-LOB: retail
+                    requests:
+                      - name: create
+                        requestDefinition:
+                          url: http://x/orders
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/shop.brat.yaml", only("flow", template));
+
+        // then
+        var definition = (HttpRequestDefinition)
+                suite.subSuites().getFirst().requests().getFirst().requestDefinition();
+        assertThat(definition.getHeaders())
+                .containsEntry("Accept", "application/json")
+                .containsEntry("X-LOB", "retail");
+    }
+
+    @Test
+    void load_bindsTheSubSuitesACasesListMakesEachWithItsCasesDefaults() {
+        // given
+        var yaml = """
+                name: shop
+                defaults:
+                  http:
+                    headers:
+                      X-Tenant: acme
+                subSuites:
+                  - name: flow
+                    requests:
+                      - name: create
+                        requestDefinition:
+                          url: "http://x/{{lob}}/orders"
+                    cases:
+                      - name: retail
+                        args:
+                          lob: retail
+                        defaults:
+                          http:
+                            headers:
+                              X-LOB: retail
+                      - name: anonymous
+                        args:
+                          lob: public
+                        defaults:
+                          http:
+                            headers:
+                              X-Tenant: !remove
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(suite.subSuites()).extracting(TestSuite::name).containsExactly("flow [retail]", "flow [anonymous]");
+        var retail = (HttpRequestDefinition)
+                suite.subSuites().get(0).requests().getFirst().requestDefinition();
+        var anonymous = (HttpRequestDefinition)
+                suite.subSuites().get(1).requests().getFirst().requestDefinition();
+        assertThat(retail.getUrl()).isEqualTo("http://x/retail/orders");
+        assertThat(retail.getHeaders()).containsEntry("X-Tenant", "acme").containsEntry("X-LOB", "retail");
+        assertThat(anonymous.getHeaders()).doesNotContainKey("X-Tenant");
+    }
+
+    @Test
+    void load_hintsAtAnArgOrANameBesideTheCallForASubSuiteNameATemplateGivesAtEachUse() {
+        // given
+        var yaml = "name: shop\nsubSuites:\n  - template: flow\n  - template: flow\n";
+        var template = "subSuites:\n  - name: order flow\n";
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/shop.brat.yaml", only("flow", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("Two siblings are named 'order flow'", "arg", "'name:' beside 'template:'");
+    }
+
+    // ---------- expand ----------
+
+    @Test
+    void expand_printsTheSuiteWithItsTemplateCallsExpanded() {
+        // given
+        var yaml = "name: users\nrequests:\n  - template: temp-user\n";
+        var template = "requests:\n  - name: create user\n    requestDefinition:\n      url: http://x/users\n";
+
+        // when
+        var printed = underTest.expand(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(printed)
+                .startsWith("# file:/work/api/users.brat.yaml, expanded:")
+                .contains("  - name: create user\n", "      url: http://x/users\n", "used at line 3, column 5")
+                .doesNotContain("template: temp-user");
+    }
+
+    @Test
+    void expand_printsADocumentThatExpandsButWouldNotLoad() {
+        // given - a key binding does not know
+        var yaml = "name: users\nrequests:\n  - name: read\n    nmae: typo\n";
+
+        // when
+        var printed = underTest.expand(yaml, "users.brat.yaml", TemplateSource.NONE);
+
+        // then
+        assertThat(printed).contains("    nmae: typo\n");
+    }
+
+    @Test
+    void expand_rejectsWhatLoadRejectsBeforeBindingNamingTheOrigin() {
+        // given
+        var yaml = "name: users\nrequests:\n  - template: missing\n";
+
+        // when / then
+        assertThatThrownBy(
+                        () -> underTest.expand(yaml, "file:/work/api/users.brat.yaml", only("other", "requests: []\n")))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/api/users.brat.yaml: ")
+                .hasMessageContaining("No template 'missing'");
+    }
+
+    @Test
+    void expand_throwsForANullTemplateSource() {
+        // when / then
+        assertThatThrownBy(() -> underTest.expand("name: s\n", "s.brat.yaml", null))
+                .isInstanceOf(BratException.class);
+    }
+
+    @Test
+    void expand_printsTextThatLoadsWithoutTemplatesAsTheSameSuite() {
+        // given
+        var yaml = """
+                name: users
+                defaults:
+                  http:
+                    headers:
+                      Accept: application/json
+                requests:
+                  - template: temp-user
+                  - name: read
+                    requestDefinition:
+                      url: "http://x/users/{{id}}"
+                    cases:
+                      - name: alice
+                        args:
+                          id: 1
+                """;
+        var template = "requests:\n  - name: create user\n    requestDefinition:\n      url: http://x/users\n";
+        var source = only("temp-user", template);
+        var loaded = underTest.load(yaml, "file:/work/api/users.brat.yaml", source);
+
+        // when
+        var printed = underTest.expand(yaml, "file:/work/api/users.brat.yaml", source);
+
+        // then
+        var reloaded = underTest.load(printed, "<printed>", TemplateSource.NONE);
+        assertThat(reloaded.requests()).extracting(Request::name).containsExactly("create user", "read [alice]");
+        assertThat(definitionOf(reloaded, 1).getUrl())
+                .isEqualTo(definitionOf(loaded, 1).getUrl());
+        assertThat(definitionOf(reloaded, 0).getHeaders())
+                .isEqualTo(definitionOf(loaded, 0).getHeaders());
+    }
+
+    @Test
+    void load_throwsForANullTemplateSource() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load("name: s\n", "s.brat.yaml", null))
+                .isInstanceOf(BratException.class);
+    }
+
+    /**
+     * A source holding one template, at {@link #TEMPLATE_ORIGIN}.
+     *
+     * @param name its name
+     * @param content its content
+     * @return the source
+     */
+    private static TemplateSource only(String name, String content) {
+        return asked ->
+                asked.equals(name) ? Optional.of(new TemplateDocument(content, TEMPLATE_ORIGIN)) : Optional.empty();
     }
 }

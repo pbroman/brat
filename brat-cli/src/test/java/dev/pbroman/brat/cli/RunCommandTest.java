@@ -355,6 +355,62 @@ class RunCommandTest {
         assertThat(result.exitCode()).isZero();
     }
 
+    // ---------- templates ----------
+
+    @Test
+    void run_findsATemplateInADirectoryGivenWithTemplates() {
+        // when
+        var result = brat("run", FIXTURES + "/templated", "--templates", FIXTURES + "/shared-templates");
+
+        // then
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.out()).contains("ping");
+    }
+
+    @Test
+    void run_searchesRepeatedTemplatesOptionsInTheOrderGiven() {
+        // when
+        var result = brat(
+                "run",
+                FIXTURES + "/templated",
+                "--templates",
+                FIXTURES + "/empty-templates",
+                "--templates",
+                FIXTURES + "/shared-templates");
+
+        // then
+        assertThat(result.exitCode()).isZero();
+    }
+
+    @Test
+    void run_exitsWith2WhenATemplateIsNotFoundNamingWhereItLooked() {
+        // when
+        var result = brat("run", FIXTURES + "/templated");
+
+        // then
+        assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.err()).contains("'acme/skipped-ping'", "classpath:brat/templates/");
+    }
+
+    @Test
+    void run_exitsWith2WhenATemplatesDirectoryIsNotThere() {
+        // when
+        var result = brat("run", FIXTURES + "/templated", "--templates", FIXTURES + "/shraed");
+
+        // then
+        assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.err()).contains("shraed", "does not exist");
+    }
+
+    @Test
+    void help_explainsThatTemplatesNeverReplaceOneBesideTheSuite() {
+        // when
+        var result = brat("run", "--help");
+
+        // then - whitespace normalised, since picocli wraps the description
+        assertThat(result.out().replaceAll("\\s+", " ")).contains("--templates", "never replaces one beside the suite");
+    }
+
     // ---------- logging ----------
 
     @Test

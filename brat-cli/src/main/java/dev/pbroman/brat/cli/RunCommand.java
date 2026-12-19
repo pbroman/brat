@@ -9,6 +9,7 @@ package dev.pbroman.brat.cli;
 
 import java.io.File;
 import java.io.PrintStream;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,8 +37,8 @@ import picocli.CommandLine.Spec;
  *
  * <pre>
  * brat run &lt;suite-or-directory&gt; [-e &lt;name&gt; | --env-dir &lt;path&gt;] [-p key=value]...
- *          [--show-response &lt;scope&gt;] [--show-request &lt;scope&gt;] [--show-assertions &lt;scope&gt;]
- *          [--show-secrets] [--verbose]
+ *          [--templates &lt;dir&gt;]... [--show-response &lt;scope&gt;] [--show-request &lt;scope&gt;]
+ *          [--show-assertions &lt;scope&gt;] [--show-secrets] [--verbose]
  * </pre>
  *
  * <strong>What it runs.</strong> The arguments map onto a {@code Launch} and nothing more — every rule
@@ -46,7 +47,11 @@ import picocli.CommandLine.Spec;
  * {@code --env-dir} names any environment directory, relative to the working directory or absolute;
  * neither means no environment. {@code -e} and {@code --env-dir} are exclusive. Each
  * {@code -p}/{@code --param key=value} is a launch parameter — {@code ${params.key}}, or a namespace
- * override such as {@code env.baseUrl=…}; a key given twice keeps its last value.
+ * override such as {@code env.baseUrl=…}; a key given twice keeps its last value. Each
+ * {@code --templates <dir>} is a directory of templates, relative to the working directory or absolute,
+ * or {@code classpath:…}; given several times, they are searched in the order given. They are searched
+ * after {@code templates/} beside the suite and before the classpath, so they add templates and never
+ * replace one beside the suite.
  * <p>
  * <strong>What the report shows.</strong> {@code --show-response}, {@code --show-request} and
  * {@code --show-assertions} each take {@code failures}, {@code all} or {@code none} ({@code assertions}
@@ -114,10 +119,6 @@ final class RunCommand implements Callable<Integer> {
 
     private static final String SEPARATORS = "/\\";
 
-    private static final String LOG_LEVEL = "org.slf4j.simpleLogger.defaultLogLevel";
-    private static final String LOG_FILE = "org.slf4j.simpleLogger.logFile";
-    private static final String LOG_THREAD_NAME = "org.slf4j.simpleLogger.showThreadName";
-
     private final Supplier<RunControl> controls;
 
     @Spec
@@ -137,6 +138,14 @@ final class RunCommand implements Callable<Integer> {
             paramLabel = "key=value",
             description = "A launch parameter, read as $${params.key}, or a namespace override such as env.baseUrl=….")
     private Map<String, String> params = new LinkedHashMap<>();
+
+    @Option(
+            names = "--templates",
+            paramLabel = "<dir>",
+            description = "A directory of templates, searched after templates/ beside the suite and before the"
+                    + " classpath: it adds templates, and never replaces one beside the suite. Repeatable,"
+                    + " searched in the order given.")
+    private List<String> templates = new ArrayList<>();
 
     @Option(
             names = "--show-response",
@@ -192,7 +201,7 @@ final class RunCommand implements Callable<Integer> {
     @Override
     public Integer call() {
         // Before anything that logs exists: slf4j-simple reads its configuration once, on first use.
-        configureLogging();
+        CliLogging.configure(verbose);
         try (var brat = Brat.builder().build()) {
             // Before anything is printed: a --show-* value the reporter rejects is a bad argument.
             var listeners = List.of(brat.reporter(ConsoleRunReporter.NAME, reporterArgs()));
@@ -214,19 +223,6 @@ final class RunCommand implements Callable<Integer> {
         } catch (RuntimeException | Error e) {
             // An Error ends the run as surely as an exception, and is no more evidence about the API.
             return notRun(e.getClass().getSimpleName() + ": " + e.getMessage(), e);
-        }
-    }
-
-    /** Sets the logging properties this command owns, leaving any already set alone. */
-    private void configureLogging() {
-        setIfAbsent(LOG_LEVEL, verbose ? "debug" : "warn");
-        setIfAbsent(LOG_FILE, "System.err");
-        setIfAbsent(LOG_THREAD_NAME, "false");
-    }
-
-    private static void setIfAbsent(String key, String value) {
-        if (System.getProperty(key) == null) {
-            System.setProperty(key, value);
         }
     }
 
@@ -258,7 +254,7 @@ final class RunCommand implements Callable<Integer> {
      * @return the launch
      */
     private Launch launch() {
-        var launch = Launch.of(suite).withParams(params);
+        var launch = Launch.of(suite).withParams(params).withTemplates(templates);
         if (environment == null) {
             return launch;
         }

@@ -7,6 +7,9 @@
  */
 package dev.pbroman.brat.core.handler;
 
+import java.util.List;
+import java.util.Map;
+
 import dev.pbroman.brat.core.auth.NoneAuthHandler;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.RequestOptions;
@@ -49,7 +52,9 @@ final class CredentialAwareRedirectStrategy extends DefaultRedirectStrategy {
      *   <li>any value built from a secret — an outcome of {@code definition} that
      *       {@code containsSecret}, whether on the url, a header or the body;</li>
      *   <li>a form entry whose name is a sensitive one ({@link SensitiveValues#isSensitiveName}),
-     *       typed in clear included.</li>
+     *       typed in clear included;</li>
+     *   <li>a field of a JSON body whose name is a sensitive one, at any depth and in arrays too, whatever
+     *       its value, typed in clear included.</li>
      * </ul>
      *
      * @param definition the interpolated request; must not be {@code null}
@@ -80,6 +85,25 @@ final class CredentialAwareRedirectStrategy extends DefaultRedirectStrategy {
         if (body != null && body.getForm() != null) {
             for (var name : body.getForm().keySet()) {
                 if (SensitiveValues.isSensitiveName(name)) {
+                    return true;
+                }
+            }
+        }
+        return body != null && hasSensitiveField(body.getJson());
+    }
+
+    /** Whether {@code node} holds a field with a sensitive name, at any depth. */
+    private static boolean hasSensitiveField(Object node) {
+        if (node instanceof Map<?, ?> map) {
+            for (var entry : map.entrySet()) {
+                if (SensitiveValues.isSensitiveName(String.valueOf(entry.getKey()))
+                        || hasSensitiveField(entry.getValue())) {
+                    return true;
+                }
+            }
+        } else if (node instanceof List<?> list) {
+            for (var entry : list) {
+                if (hasSensitiveField(entry)) {
                     return true;
                 }
             }

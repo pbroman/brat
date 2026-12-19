@@ -24,6 +24,9 @@ public record YamlLimits(String documentName, int maxMegabytes, int maxAliases) 
     /** The limits a suite file is read within: 3 MB and 50 aliases. */
     public static final YamlLimits SUITE = new YamlLimits("The suite document", 3, 50);
 
+    /** The limits a template file is read within: those of a suite, under its own name. */
+    public static final YamlLimits TEMPLATE = new YamlLimits("The template document", 3, 50);
+
     /**
      * Checks the limits.
      *

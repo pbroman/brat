@@ -26,6 +26,7 @@ import dev.pbroman.brat.core.data.RepeatUntil;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.ResponseActions;
 import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.loader.SuiteKeys;
 import dev.pbroman.brat.core.resolver.condition.rules.AbstractConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.BooleanConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.DateConditionResolverRule;
@@ -51,6 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SuiteSchemaTest {
 
     private static final Path COMMITTED = Path.of("src/main/resources/" + SuiteSchema.RESOURCE);
+    private static final Path COMMITTED_TEMPLATE = Path.of("src/main/resources/" + SuiteSchema.TEMPLATE_RESOURCE);
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -105,18 +107,54 @@ class SuiteSchemaTest {
     }
 
     @Test
+    void committedTemplateSchema_isWhatTheGeneratorProduces() throws IOException {
+        // given
+        var generated = SuiteSchemaGenerator.render(SuiteSchemaGenerator.generateTemplate(coreRules()));
+        if (Boolean.getBoolean("brat.schema.write")) {
+            Files.writeString(COMMITTED_TEMPLATE, generated, StandardCharsets.UTF_8);
+        }
+
+        // when
+        var committed = SuiteSchema.templateJson();
+
+        // then
+        assertThat(committed)
+                .as("the committed template schema is stale; rerun this test with -Dbrat.schema.write=true and"
+                        + " review the diff")
+                .isEqualTo(generated);
+    }
+
+    @Test
+    void committedSchema_eachTemplatedTwinHasItsOriginalsKeys() throws IOException {
+        // given
+        var definitions = JSON.readTree(committed()).path("$defs");
+        var originals = definitions.propertyNames().stream()
+                .filter(name -> !name.startsWith("Templated") && !name.equals("Placeholder"))
+                .toList();
+
+        // then - so a twin's keys are the bound keys wherever its original's are
+        assertThat(originals).contains("Request", "HttpRequestDefinition", "SubSuite");
+        for (var name : originals) {
+            assertThat(schemaKeys(definitions.path("Templated" + name)))
+                    .as(name)
+                    .isEqualTo(schemaKeys(definitions.path(name)));
+        }
+    }
+
+    @Test
     void committedSchema_rootKeysAreTheKeysJacksonBindsOnATestSuite() throws IOException {
         // when
         var schema = JSON.readTree(committed());
 
-        // then
-        assertThat(schemaKeys(schema)).isEqualTo(boundKeys(TestSuite.class));
+        // then - plus the one key the loader consumes before binding
+        var expected = new HashSet<>(boundKeys(TestSuite.class));
+        expected.add(SuiteKeys.DEFAULTS);
+        assertThat(schemaKeys(schema)).isEqualTo(expected);
     }
 
     @ParameterizedTest
     @ValueSource(
             classes = {
-                Request.class,
                 HttpBody.class,
                 Auth.class,
                 Condition.class,
@@ -132,6 +170,103 @@ class SuiteSchemaTest {
 
         // then
         assertThat(schemaKeys(definition)).isEqualTo(boundKeys(type));
+    }
+
+    @Test
+    void committedSchema_requestKeysAreTheKeysJacksonBindsPlusCases() throws IOException {
+        // given - the loader consumes cases before binding
+        var expected = boundKeys(Request.class);
+        expected.add(SuiteKeys.CASES);
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path("Request");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
+    }
+
+    @Test
+    void committedSchema_requestCaseKeysAreTheKeysJacksonBindsOnARequestPlusArgs() throws IOException {
+        // given
+        var expected = boundKeys(Request.class);
+        expected.add(SuiteKeys.ARGS);
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path("RequestCase");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
+    }
+
+    @Test
+    void committedSchema_subSuiteKeysAreTheKeysJacksonBindsOnATestSuitePlusDefaultsAndCases() throws IOException {
+        // given - the loader consumes defaults and cases before binding
+        var expected = boundKeys(TestSuite.class);
+        expected.add(SuiteKeys.DEFAULTS);
+        expected.add(SuiteKeys.CASES);
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path("SubSuite");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
+    }
+
+    @Test
+    void committedSchema_suiteCaseKeysAreTheKeysJacksonBindsOnATestSuitePlusDefaultsAndArgs() throws IOException {
+        // given
+        var expected = boundKeys(TestSuite.class);
+        expected.add(SuiteKeys.DEFAULTS);
+        expected.add(SuiteKeys.ARGS);
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path("SuiteCase");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
+    }
+
+    @Test
+    void committedSchema_suiteCallKeysAreASubSuitesKeysPlusTemplateAndArgs() throws IOException {
+        // given
+        var expected = boundKeys(TestSuite.class);
+        expected.add(SuiteKeys.DEFAULTS);
+        expected.add(SuiteKeys.CASES);
+        expected.add(SuiteKeys.TEMPLATE);
+        expected.add(SuiteKeys.ARGS);
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path("SuiteTemplateCall");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
+    }
+
+    @Test
+    void committedSchema_aCaseCallHoldsTemplateAndArgsOnly() throws IOException {
+        // when - a shared case set's cases carry name and args only, so its call has nothing to change
+        var definition = JSON.readTree(committed()).path("$defs").path("CaseTemplateCall");
+
+        // then
+        assertThat(schemaKeys(definition)).containsExactlyInAnyOrder(SuiteKeys.TEMPLATE, SuiteKeys.ARGS);
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {Request.class, Assertion.class})
+    void committedSchema_callKeysAreTheKeysOfWhatItStandsInForPlusTemplateAndArgs(Class<?> type) throws IOException {
+        // given - a request's keys include cases
+        var expected = boundKeys(type);
+        expected.add(SuiteKeys.TEMPLATE);
+        expected.add(SuiteKeys.ARGS);
+        if (type == Request.class) {
+            expected.add(SuiteKeys.CASES);
+        }
+
+        // when
+        var definition = JSON.readTree(committed()).path("$defs").path(type.getSimpleName() + "TemplateCall");
+
+        // then
+        assertThat(schemaKeys(definition)).isEqualTo(expected);
     }
 
     @Test

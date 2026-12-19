@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.stream.Stream;
@@ -21,6 +22,8 @@ import dev.pbroman.brat.core.launch.Launch;
 import dev.pbroman.brat.core.launch.LaunchReader;
 import dev.pbroman.brat.core.util.Require;
 import org.junit.jupiter.api.DynamicNode;
+
+import static dev.pbroman.brat.core.util.Constants.CLASSPATH_PREFIX;
 
 /**
  * A suite to run as JUnit tests, returned from a {@code @TestFactory} method: each request a test, each
@@ -35,7 +38,8 @@ import org.junit.jupiter.api.DynamicNode;
  * }
  * </pre>
  *
- * It takes what {@code brat run} takes — a suite, an environment, launch parameters — and is immutable:
+ * It takes what {@code brat run} takes — a suite, an environment, launch parameters, template
+ * directories — and is immutable:
  * every method but {@link #tests()} returns a new instance, so one held in a field can be shared by
  * several factory methods.
  */
@@ -47,6 +51,7 @@ public final class BratTests {
     private final Map<String, String> params;
     private final Map<String, String> shown;
     private final Boolean quiet;
+    private final List<String> templates;
 
     private BratTests(
             String suite,
@@ -54,13 +59,15 @@ public final class BratTests {
             String environmentDirectory,
             Map<String, String> params,
             Map<String, String> shown,
-            Boolean quiet) {
+            Boolean quiet,
+            List<String> templates) {
         this.suite = suite;
         this.environment = environment;
         this.environmentDirectory = environmentDirectory;
         this.params = Collections.unmodifiableMap(new LinkedHashMap<>(params));
         this.shown = Collections.unmodifiableMap(new LinkedHashMap<>(shown));
         this.quiet = quiet;
+        this.templates = List.copyOf(templates);
     }
 
     /**
@@ -74,7 +81,7 @@ public final class BratTests {
      */
     public static BratTests suite(String path) {
         Require.nonBlank(path, "The suite to run must not be blank");
-        return new BratTests(path, null, null, Map.of(), Map.of(), null);
+        return new BratTests(path, null, null, Map.of(), Map.of(), null, List.of());
     }
 
     /**
@@ -99,7 +106,7 @@ public final class BratTests {
      */
     public BratTests environment(String name) {
         Require.nonBlank(name, "The environment name must not be blank");
-        return new BratTests(suite, name, null, params, shown, quiet);
+        return new BratTests(suite, name, null, params, shown, quiet, templates);
     }
 
     /**
@@ -113,7 +120,7 @@ public final class BratTests {
      */
     public BratTests environmentDirectory(String path) {
         Require.nonBlank(path, "The environment directory must not be blank");
-        return new BratTests(suite, null, path, params, shown, quiet);
+        return new BratTests(suite, null, path, params, shown, quiet, templates);
     }
 
     /**
@@ -147,7 +154,7 @@ public final class BratTests {
         Require.nonNull(value, "The value of parameter '" + key + "' must not be null");
         var next = new LinkedHashMap<>(params);
         next.put(key, value);
-        return new BratTests(suite, environment, environmentDirectory, next, shown, quiet);
+        return new BratTests(suite, environment, environmentDirectory, next, shown, quiet, templates);
     }
 
     /**
@@ -180,7 +187,29 @@ public final class BratTests {
         var next = new LinkedHashMap<>(shown);
         next.putAll(args);
         ReportDetail.of(next);
-        return new BratTests(suite, environment, environmentDirectory, params, next, quiet);
+        return new BratTests(suite, environment, environmentDirectory, params, next, quiet, templates);
+    }
+
+    /**
+     * Returns these tests also searching the directories {@code locations} for templates — {@code brat run}'s
+     * {@code --templates}. They are searched after {@code templates/} beside the suite and before the
+     * classpath, so they add templates and never replace one beside the suite; directories given before
+     * stay, and are searched first. A relative directory is found as the suite's is; a
+     * {@code classpath:} one is taken as given.
+     *
+     * @param locations the template directories, in the order they are searched; must not be {@code null}
+     *        or hold a {@code null} or blank entry
+     * @return the new instance
+     * @throws BratException if {@code locations} is {@code null} or holds a {@code null} or blank entry
+     */
+    public BratTests templates(String... locations) {
+        Require.nonNull(locations, "The template directories must not be null");
+        var next = new ArrayList<>(templates);
+        for (var location : locations) {
+            Require.nonBlank(location, "A template directory must not be blank");
+            next.add(location);
+        }
+        return new BratTests(suite, environment, environmentDirectory, params, shown, quiet, next);
     }
 
     /**
@@ -191,7 +220,7 @@ public final class BratTests {
      * @return the new instance
      */
     public BratTests quiet() {
-        return new BratTests(suite, environment, environmentDirectory, params, shown, Boolean.TRUE);
+        return new BratTests(suite, environment, environmentDirectory, params, shown, Boolean.TRUE, templates);
     }
 
     /**
@@ -289,11 +318,17 @@ public final class BratTests {
      *
      * @param workingDirectory where the search starts
      * @return the launch
-     * @throws BratException if the suite or the environment directory cannot be found
+     * @throws BratException if the suite, the environment directory or a template directory cannot be found
      */
     Launch launch(Path workingDirectory) {
+        var located = templates.stream()
+                .map(location -> location.startsWith(CLASSPATH_PREFIX)
+                        ? location
+                        : SuiteLocator.locate(location, workingDirectory).toString())
+                .toList();
         var launch = Launch.of(SuiteLocator.locate(suite, workingDirectory).toString())
-                .withParams(params);
+                .withParams(params)
+                .withTemplates(located);
         if (environment != null) {
             return launch.withEnvironment(environment);
         }

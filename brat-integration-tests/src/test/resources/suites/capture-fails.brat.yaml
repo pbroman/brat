@@ -12,11 +12,9 @@ requests:
     requestDefinition:
       url: "${env.baseUrl}/create"
       method: POST
-      headers:
-        Content-Type: application/json
       body:
-        raw: |
-          {"username": "${env.username}"}
+        json:
+          username: "${env.username}"
     responseActions:
       assertions:
         - a: "${response.statusCode}"

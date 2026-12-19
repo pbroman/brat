@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.handler;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
@@ -210,6 +211,42 @@ class CredentialAwareRedirectStrategyTest {
         // given
         var definition = new HttpRequestDefinition(
                 "http://h/token", "POST", HttpBody.form(Map.of("grant_type", "client_credentials")), null);
+
+        // when / then
+        assertThat(CredentialAwareRedirectStrategy.carriesCredentials(definition, new RequestOptions(null)))
+                .isFalse();
+    }
+
+    @Test
+    void carriesCredentials_isTrueForASensitiveJsonBodyFieldTypedInClearAtAnyDepth() {
+        // given
+        var definition = new HttpRequestDefinition(
+                "http://h/login",
+                "POST",
+                HttpBody.json(Map.of("users", List.of(Map.of("password", "abc-12345")))),
+                null);
+
+        // when / then
+        assertThat(CredentialAwareRedirectStrategy.carriesCredentials(definition, new RequestOptions(null)))
+                .isTrue();
+    }
+
+    @Test
+    void carriesCredentials_isTrueForASensitiveJsonBodyFieldWhateverItsValue() {
+        // given
+        var definition = new HttpRequestDefinition(
+                "http://h/login", "POST", HttpBody.json(Map.of("client_secret", Map.of("value", "x"))), null);
+
+        // when / then
+        assertThat(CredentialAwareRedirectStrategy.carriesCredentials(definition, new RequestOptions(null)))
+                .isTrue();
+    }
+
+    @Test
+    void carriesCredentials_isFalseForAJsonBodyWithNoSensitiveField() {
+        // given
+        var definition = new HttpRequestDefinition(
+                "http://h/orders", "POST", HttpBody.json(Map.of("item", "widget", "tags", List.of("a"))), null);
 
         // when / then
         assertThat(CredentialAwareRedirectStrategy.carriesCredentials(definition, new RequestOptions(null)))

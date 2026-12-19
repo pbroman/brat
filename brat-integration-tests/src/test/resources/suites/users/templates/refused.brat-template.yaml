@@ -1,0 +1,10 @@
+args:
+  # the status the server refuses with
+  status:
+assertions:
+  - a: "${response.statusCode}"
+    func: isEqualTo
+    b: "{{status}}"
+  - a: "${response.json.$.status}"   # the error body repeats it
+    func: isEqualTo
+    b: "{{status}}"

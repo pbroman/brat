@@ -1,0 +1,11 @@
+# Deliberately broken: {{usernmae}} is not an arg this template declares.
+args:
+  username:
+requests:
+  - name: create {{username}}
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: "{{usernmae}}"

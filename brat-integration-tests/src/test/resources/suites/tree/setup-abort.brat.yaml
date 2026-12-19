@@ -11,11 +11,9 @@ subSuites:
         requestDefinition:
           url: "${env.baseUrl}/create"
           method: POST
-          headers:
-            Content-Type: application/json
           body:
-            raw: |
-              {"username": "alice"}
+            json:
+              username: alice
         responseActions:
           assertions:
             - a: "${response.statusCode}"
@@ -38,11 +36,9 @@ subSuites:
         requestDefinition:
           url: "${env.baseUrl}/create"
           method: POST
-          headers:
-            Content-Type: application/json
           body:
-            raw: |
-              {"age": 1}
+            json:
+              age: 1
         responseActions:
           assertions:
             - a: "${response.statusCode}"         # the server answers 400, so this setup fails
@@ -78,11 +74,9 @@ subSuites:
         requestDefinition:
           url: "${env.baseUrl}/create"
           method: POST
-          headers:
-            Content-Type: application/json
           body:
-            raw: |
-              {"username": "carol"}
+            json:
+              username: carol
         responseActions:
           assertions:
             - a: "${response.statusCode}"

@@ -1,0 +1,7 @@
+# What a create answers: 201 and the new user's id. No args, so a call is just its name.
+assertions:
+  - a: "${response.statusCode}"
+    func: isEqualTo
+    b: 201
+  - a: "${response.json.$.id}"
+    func: isUuid

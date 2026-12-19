@@ -10,7 +10,5 @@ requests:
       headers:
         Content-Type: application/json
         body:  # one level too deep: this is now a header holding a mapping
-          raw: |
-            {
-              "name": "Ada"
-            }
+          json:
+            name: Ada

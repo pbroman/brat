@@ -9,11 +9,9 @@ requests:
     requestDefinition:
       url: "${env.baseUrl}/create"
       method: POST
-      headers:
-        Content-Type: application/json
       body:
-        raw: |
-          {"username": "first"}
+        json:
+          username: first
     responseActions:
       setVars:
         userId: "${response.json.$.id}"
@@ -22,11 +20,9 @@ requests:
     requestDefinition:
       url: "${env.baseUrl}/create"
       method: POST
-      headers:
-        Content-Type: application/json
       body:
-        raw: |
-          {"username": "second"}
+        json:
+          username: second
 
   - name: delete the first user
     phase: teardown                       # runs on a stop; a cancel skips it

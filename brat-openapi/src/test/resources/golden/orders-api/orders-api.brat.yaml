@@ -56,15 +56,11 @@ subSuites:
         requestDefinition:
           url: "${env.baseUrl}/orders"
           method: POST
-          headers:
-            Content-Type: application/json
           body:
-            raw: |
-              {
-                "item": "book",
-                "quantity": 2,
-                "currency": "EUR"
-              }
+            json:
+              item: book
+              quantity: 2
+              currency: EUR
         responseActions:
           assertions:
             - a: "${response.statusCode}"
@@ -93,16 +89,12 @@ subSuites:
         requestDefinition:
           url: "${env.baseUrl}/orders/${constants.orderId}"
           method: PUT
-          headers:
-            Content-Type: application/json
           body:                            # built from the schema's examples; fill in: customerRef
-            raw: |
-              {
-                "item": "book",
-                "quantity": 2,
-                "currency": "EUR",
-                "customerRef": ""
-              }
+            json:
+              item: book
+              quantity: 2
+              currency: EUR
+              customerRef: ""
         responseActions:
           assertions:
             - a: "${response.statusCode}"

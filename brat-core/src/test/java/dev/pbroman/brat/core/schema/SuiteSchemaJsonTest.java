@@ -36,6 +36,26 @@ class SuiteSchemaJsonTest {
     }
 
     @Test
+    void templateJson_isADraft202012SchemaOtherThanTheSuiteSchema() {
+        // when
+        var json = SuiteSchema.templateJson();
+
+        // then
+        var schema = JsonMapper.builder().build().readTree(json);
+        assertThat(schema.path("$schema").asString()).isEqualTo("https://json-schema.org/draft/2020-12/schema");
+        assertThat(json).isNotEqualTo(SuiteSchema.json());
+    }
+
+    @Test
+    void templateJson_endsInANewline() {
+        // when
+        var json = SuiteSchema.templateJson();
+
+        // then
+        assertThat(json).endsWith("}\n");
+    }
+
+    @Test
     void json_throwsIfTheResourceIsMissing() {
         // when / then
         assertThatThrownBy(() -> SuiteSchema.json("dev/pbroman/brat/core/schema/no-such.schema.json"))

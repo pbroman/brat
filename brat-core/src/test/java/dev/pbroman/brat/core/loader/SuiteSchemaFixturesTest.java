@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -60,7 +62,7 @@ class SuiteSchemaFixturesTest {
                 .getSchema(SuiteSchema.json(), InputFormat.JSON);
     }
 
-    private static Path root() {
+    static Path root() {
         var root = System.getProperty("brat.repository.root");
         assertThat(root)
                 .as("the system property brat.repository.root, set by surefire")
@@ -69,11 +71,23 @@ class SuiteSchemaFixturesTest {
     }
 
     static Stream<String> suiteFiles() throws IOException {
+        return filesEndingWith(".brat.yaml");
+    }
+
+    /**
+     * Every file in a module's sources whose name ends with {@code suffix}, by path from the repository root,
+     * sorted.
+     *
+     * @param suffix the end of the file name
+     * @return the files
+     * @throws IOException if a directory cannot be listed
+     */
+    static Stream<String> filesEndingWith(String suffix) throws IOException {
         var root = root();
         var found = new ArrayList<String>();
         for (var sources : moduleSources(root)) {
             try (var files = Files.walk(sources)) {
-                found.addAll(files.filter(path -> path.getFileName().toString().endsWith(".brat.yaml"))
+                found.addAll(files.filter(path -> path.getFileName().toString().endsWith(suffix))
                         .map(path -> root.relativize(path).toString().replace('\\', '/'))
                         .toList());
             }
@@ -93,10 +107,49 @@ class SuiteSchemaFixturesTest {
 
     private static List<String> errorLocations(String relativePath) throws IOException {
         var yaml = Files.readString(root().resolve(relativePath), StandardCharsets.UTF_8);
-        var tree = JSON.valueToTree(YamlComposer.compose(yaml, YamlLimits.SUITE).root());
+        var tree = asAnEditorSeesIt(YamlComposer.compose(yaml, YamlLimits.SUITE).root());
         return schema.validate(tree).stream()
                 .map(error -> error.getInstanceLocation().toString())
                 .toList();
+    }
+
+    /**
+     * A composed tree as an editor hands it to a schema: as JSON, each {@code !remove} a {@code null}.
+     *
+     * @param root a composed tree
+     * @return the JSON tree
+     */
+    static JsonNode asAnEditorSeesIt(Object root) {
+        return JSON.valueToTree(withoutRemoveMarkers(root));
+    }
+
+    private static Object withoutRemoveMarkers(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            var copy = new LinkedHashMap<Object, Object>();
+            for (var entry : map.entrySet()) {
+                copy.put(entry.getKey(), withoutRemoveMarkers(entry.getValue()));
+            }
+            return copy;
+        }
+        if (value instanceof List<?> list) {
+            return list.stream()
+                    .map(SuiteSchemaFixturesTest::withoutRemoveMarkers)
+                    .toList();
+        }
+        return value == RemoveMarker.INSTANCE ? null : value;
+    }
+
+    @Test
+    void asAnEditorSeesIt_turnsEachRemoveMarkerIntoNull() {
+        // given
+        var tree = YamlComposer.compose("a:\n  b: !remove\n  c: [x]\n", YamlLimits.SUITE)
+                .root();
+
+        // when
+        var json = asAnEditorSeesIt(tree);
+
+        // then
+        assertThat(json.toString()).isEqualTo("{\"a\":{\"b\":null,\"c\":[\"x\"]}}");
     }
 
     @Test

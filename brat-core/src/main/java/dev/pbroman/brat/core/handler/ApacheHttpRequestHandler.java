@@ -239,8 +239,9 @@ public final class ApacheHttpRequestHandler implements HttpRequestHandler, AutoC
      *   <li><strong>headers</strong> — sent as given. Names differing only in case were already
      *       rejected when the definition was constructed</li>
      *   <li><strong>body</strong> — the body's payload is sent, UTF-8 encoded: a {@code raw} text as it
-     *       is, a {@code file} body as it was read during interpolation, a {@code form} URL-encoded, with
-     *       the {@code Content-Type} interpolation added. A {@code file} body that was never read fails.
+     *       is, a {@code file} body as it was read during interpolation, a {@code form} URL-encoded, a
+     *       {@code json} body as compact JSON — each with the {@code Content-Type} interpolation added,
+     *       where it added one. A {@code file} body that was never read fails.
      *       A body is sent on whatever
      *       method declares one, rather than only on POST/PUT/PATCH — silently dropping a body an
      *       author wrote is worse than letting the server reject it</li>
