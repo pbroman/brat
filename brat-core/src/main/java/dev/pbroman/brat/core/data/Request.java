@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 import dev.pbroman.brat.core.api.data.RequestDefinition;
+import dev.pbroman.brat.core.util.Constants;
 
 // Gains a reader once runs select by tag, which will also give it every enclosing suite's tags.
 /**
@@ -31,7 +32,7 @@ import dev.pbroman.brat.core.api.data.RequestDefinition;
  *        baselines and trend history key on it and fall back to the path without one. The loader
  *        rejects a duplicate id within one document
  * @param tags this request's own tags, as written, in declaration order; never {@code null}. The loader
- *        holds them to {@link dev.pbroman.brat.core.util.Constants#TAG_PATTERN}, rejects a tag listed
+ *        holds them to {@link Constants#TAG_PATTERN}, rejects a tag listed
  *        twice, and rejects tags on a setup or teardown request — this type enforces none of that
  * @param auth credentials for this request, or {@code null} to inherit the nearest suite's. A
  *        declared block replaces the inherited one wholesale, so {@code type: none} cancels it

@@ -22,6 +22,7 @@ import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.launch.Launch;
 import dev.pbroman.brat.core.launch.LaunchReader;
 import dev.pbroman.brat.core.launch.PreparedRun;
+import dev.pbroman.brat.core.rendering.ReportMarkers;
 import dev.pbroman.brat.core.reporting.ConsoleRunReporter;
 import dev.pbroman.brat.core.runner.Brat;
 import org.apache.commons.lang3.StringUtils;
@@ -287,7 +288,7 @@ final class RunCommand implements Callable<Integer> {
         } else {
             shownEnvironment = "environment " + (environment.name != null ? environment.name : environment.directory);
         }
-        return "brat run " + shown + " · " + shownEnvironment;
+        return "brat run " + shown + ReportMarkers.PART_SEPARATOR + shownEnvironment;
     }
 
     /**

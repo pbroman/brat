@@ -212,7 +212,7 @@ final class ConsoleRunListener implements RunListener {
         } else {
             verdict = requestsFailed > 0 || suitesAborted > 0 ? ReportMarkers.FAILED : ReportMarkers.PASSED;
         }
-        out.println(duration(result.elapsedMs()) + " · " + verdict);
+        out.println(duration(result.elapsedMs()) + ReportMarkers.PART_SEPARATOR + verdict);
     }
 
     private static String row(String label, int total) {

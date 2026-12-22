@@ -21,6 +21,7 @@ import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.TestSuite;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.Constants;
 import org.apache.commons.lang3.StringUtils;
 
 import static dev.pbroman.brat.core.util.Constants.PATH_DELIMITER;
@@ -207,7 +208,7 @@ final class SuiteChecks {
      *           selection resolved per environment would make which requests run depend on the
      *           environment. A {@code {{…}}} placeholder never reaches this check: templates are expanded
      *           before it, so a tag built from a template's arg is checked as the value it became;</li>
-     *       <li>one that does not wholly match {@link dev.pbroman.brat.core.util.Constants#TAG_PATTERN} is
+     *       <li>one that does not wholly match {@link Constants#TAG_PATTERN} is
      *           refused, quoting the tag and stating the alphabet in words;</li>
      *       <li>one equal to an earlier tag of the same list is refused at the later one, quoting it.
      *           Only the node's own list is compared: a tag a suite gives and a request beneath it repeats

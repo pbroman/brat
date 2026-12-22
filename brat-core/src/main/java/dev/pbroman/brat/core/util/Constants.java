@@ -114,6 +114,16 @@ public final class Constants {
     public static final String PATH_DELIMITER = "/";
 
     /**
+     * Opens the case's part of the name a case gives its request or sub-suite: {@code create [empty]} is
+     * the case {@code empty} of {@code create}. A path segment naming no node selects the nodes named after
+     * it this way.
+     */
+    public static final String CASE_NAME_OPEN = " [";
+
+    /** Closes the case's part of the name a case gives its request or sub-suite; see {@link #CASE_NAME_OPEN}. */
+    public static final String CASE_NAME_CLOSE = "]";
+
+    /**
      * What a tag must match, whole: lower-case letters, digits, {@code -}, {@code _}, {@code .} and
      * {@code :}, starting with a letter or a digit. Restricted so that a list of tags needs no escaping
      * wherever it is written as one string, and lower case so that a tag has one spelling. The loader and

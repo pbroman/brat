@@ -16,7 +16,6 @@ import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.Require;
 import dev.pbroman.brat.core.util.ResourceReader;
 
-import static dev.pbroman.brat.core.util.Constants.PATH_DELIMITER;
 import static dev.pbroman.brat.core.util.Constants.TOKEN_PREFIX;
 
 /**
@@ -58,7 +57,7 @@ final class BodyFileChecks {
     public static void check(TestSuite suite, String suiteLocation) {
         Require.nonNull(suite, "The suite to check must not be null");
         var unreadable = new ArrayList<String>();
-        collect(suite, suite.name(), suiteLocation, unreadable);
+        collect(suite, SuitePathUtils.root(suite), suiteLocation, unreadable);
         if (!unreadable.isEmpty()) {
             throw new BratException("The suite names body files that cannot be read:" + String.join("", unreadable));
         }
@@ -75,11 +74,11 @@ final class BodyFileChecks {
     private static void collect(TestSuite suite, String path, String suiteLocation, List<String> unreadable) {
         for (var request : suite.requests()) {
             if (request.requestDefinition() instanceof HttpRequestDefinition definition) {
-                checkBody(definition, path + PATH_DELIMITER + request.name(), suiteLocation, unreadable);
+                checkBody(definition, SuitePathUtils.child(path, request.name()), suiteLocation, unreadable);
             }
         }
         for (var subSuite : suite.subSuites()) {
-            collect(subSuite, path + PATH_DELIMITER + subSuite.name(), suiteLocation, unreadable);
+            collect(subSuite, SuitePathUtils.child(path, subSuite.name()), suiteLocation, unreadable);
         }
     }
 

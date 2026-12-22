@@ -25,6 +25,8 @@ import dev.pbroman.brat.core.interpolation.TokenScanner;
 import dev.pbroman.brat.core.util.JacksonUtils;
 import lombok.extern.slf4j.Slf4j;
 
+import static dev.pbroman.brat.core.util.Constants.CASE_NAME_CLOSE;
+import static dev.pbroman.brat.core.util.Constants.CASE_NAME_OPEN;
 import static dev.pbroman.brat.core.util.Constants.PATH_DELIMITER;
 import static dev.pbroman.brat.core.util.Constants.TEMPLATE_EXTENSIONS;
 
@@ -1430,7 +1432,7 @@ final class TemplateExpander {
             for (var entry : request.entrySet()) {
                 named.put(String.valueOf(entry.getKey()), entry.getValue());
             }
-            named.put(SuiteKeys.NAME, requestName + " [" + aCase.get(SuiteKeys.NAME) + "]");
+            named.put(SuiteKeys.NAME, requestName + CASE_NAME_OPEN + aCase.get(SuiteKeys.NAME) + CASE_NAME_CLOSE);
             var positions = new LinkedHashMap<>(instance.positions());
             scope.document()
                     .positions()

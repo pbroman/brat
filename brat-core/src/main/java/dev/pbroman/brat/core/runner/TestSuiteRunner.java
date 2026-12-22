@@ -28,7 +28,6 @@ import dev.pbroman.brat.core.exception.BratException;
 import static dev.pbroman.brat.core.data.Phase.MAIN;
 import static dev.pbroman.brat.core.data.Phase.SETUP;
 import static dev.pbroman.brat.core.data.Phase.TEARDOWN;
-import static dev.pbroman.brat.core.util.Constants.PATH_DELIMITER;
 
 /**
  * Walks a suite tree: visits every suite and request in the decided order, runs each request through
@@ -190,7 +189,7 @@ final class TestSuiteRunner {
      * @throws BratException if the thread is interrupted during a pause, ending the walk the same way
      */
     void walk(TestSuite suite, RuntimeData runtimeData) {
-        walkSuite(suite, runtimeData, suite.name(), InheritedDefaults.NONE, new AtomicInteger());
+        walkSuite(suite, runtimeData, SuitePathUtils.root(suite), InheritedDefaults.NONE, new AtomicInteger());
     }
 
     /**
@@ -304,15 +303,11 @@ final class TestSuiteRunner {
             InheritedDefaults defaults,
             AtomicInteger requestNo) {
         for (TestSuite subSuite : suite.subSuites()) {
-            if (!walkSuite(subSuite, runtimeData, childPath(path, subSuite.name()), defaults, requestNo)) {
+            if (!walkSuite(subSuite, runtimeData, SuitePathUtils.child(path, subSuite.name()), defaults, requestNo)) {
                 return Optional.of(new SuiteStatus.Cancelled());
             }
         }
         return Optional.empty();
-    }
-
-    private static String childPath(String parentPath, String name) {
-        return parentPath + PATH_DELIMITER + name;
     }
 
     /**
@@ -344,7 +339,7 @@ final class TestSuiteRunner {
                 return Optional.of(new SuiteStatus.Cancelled());
             }
             var coordinates = new RequestCoordinates(
-                    childPath(path, request.name()),
+                    SuitePathUtils.child(path, request.name()),
                     request.id(),
                     request.name(),
                     request.phase(),
