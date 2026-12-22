@@ -170,7 +170,7 @@ final class SuiteDefaults {
                             origin, document, at, "'" + protocol + "' under 'defaults' must be a mapping");
                 }
             }
-            var merged = MergePatchUtils.merge(inherited.tree(), block, Map.of());
+            var merged = MergePatchUtils.merge(inherited.tree(), block, Map.of(), Set.of());
             var unconsumed = MergePatchUtils.firstRemove(merged.value());
             if (unconsumed.isPresent()) {
                 // A marker in a block of defaults can only remove what the parent's defaults hold: nothing
@@ -185,11 +185,12 @@ final class SuiteDefaults {
             var written = new LinkedHashMap<String, String>();
             for (var entry : merged.origins().entrySet()) {
                 var at = entry.getKey();
+                var source = entry.getValue();
                 written.put(
                         at,
-                        entry.getValue() == MergePatchUtils.Side.TARGET
-                                ? inherited.written().get(at)
-                                : pointer + at);
+                        source.side() == MergePatchUtils.Side.TARGET
+                                ? inherited.written().get(source.pointer())
+                                : pointer + source.pointer());
             }
             // a mapping merged over a mapping is always one
             return new Defaults((Map<?, ?>) merged.value(), written);
@@ -209,16 +210,19 @@ final class SuiteDefaults {
             }
             var definitionPointer = pointer + "/" + SuiteKeys.REQUEST_DEFINITION;
             var merged = MergePatchUtils.merge(
-                    byProtocol.get(protocol), definition == null ? Map.of() : definition, Map.of());
+                    byProtocol.get(protocol), definition == null ? Map.of() : definition, Map.of(), Set.of());
             positions.remove(definitionPointer);
             // '0' follows '/', so this range holds exactly the pointers under the definition.
             positions.subMap(definitionPointer + "/", definitionPointer + "0").clear();
             var requestPosition = document.positions().at(pointer);
             for (var entry : merged.origins().entrySet()) {
                 var at = entry.getKey();
-                var position = entry.getValue() == MergePatchUtils.Side.PATCH
-                        ? document.positions().at(definitionPointer + at).or(() -> requestPosition)
-                        : inherited(defaults, protocol, at, requestPosition);
+                var source = entry.getValue();
+                var position = source.side() == MergePatchUtils.Side.PATCH
+                        ? document.positions()
+                                .at(definitionPointer + source.pointer())
+                                .or(() -> requestPosition)
+                        : inherited(defaults, protocol, source.pointer(), requestPosition);
                 position.ifPresent(found -> positions.put(definitionPointer + at, found));
             }
             var result = new LinkedHashMap<String, Object>();

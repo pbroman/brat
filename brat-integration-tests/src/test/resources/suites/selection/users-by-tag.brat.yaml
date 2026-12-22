@@ -1,0 +1,69 @@
+# Tags, end to end: SelectionTest loads this suite, and it is meant to be copied. A run can select its
+# requests by tag (--tag smoke) or by path (--select "users by tag/read the user"). Its template is in
+# templates/ beside it.
+name: users by tag
+tags:
+  - users                             # every request beneath carries it as well as its own
+
+requests:
+  - name: create the user
+    phase: setup                      # no tags: it runs whenever a request of its suite does
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: dora
+    responseActions:
+      setVars:
+        doraId: "${response.json.$.id}"
+
+  - name: read the user
+    tags:
+      - smoke
+    requestDefinition:
+      url: "${env.baseUrl}/user/${vars.doraId}"
+    responseActions:
+      assertions:
+        - a: "${response.statusCode}"
+          func: isEqualTo
+          b: 200
+
+  - template: read-missing
+    tags:
+      - negative                      # added to the template's tags, not replacing them
+
+  - name: create refuses a username
+    tags:
+      - negative
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: "{{username}}"
+    responseActions:
+      assertions:
+        - a: "${response.statusCode}"
+          func: isEqualTo
+          b: 400
+    cases:
+      - name: empty
+        args:
+          username: ""
+      - name: blank
+        args:
+          username: "   "
+        tags:
+          - slow                      # this case only: negative and slow
+
+  - name: delete the user
+    phase: teardown
+    requestDefinition:
+      url: "${env.baseUrl}/delete/${vars.doraId}"
+      method: DELETE
+    responseActions:
+      assertions:
+        - a: "${response.statusCode}"
+          func: isEqualTo
+          b: 204

@@ -77,6 +77,12 @@ final class TemplateExpander {
             "/" + SuiteKeys.AUTH, SuiteKeys.TYPE,
             "/" + SuiteKeys.SKIP_CONDITION, SuiteKeys.FUNC);
 
+    /**
+     * The union positions of a request or a suite, for laying call-site keys or a case's keys over one: its
+     * {@code tags}, which a call or a case adds to, so one field behaves the same in a merge as down the tree.
+     */
+    static final Set<String> TAG_UNIONS = Set.of("/" + SuiteKeys.TAGS);
+
     /** The error for a call's or a case's {@code args} that is not a mapping. */
     private static final String ARGS_NOT_A_MAPPING =
             "'" + SuiteKeys.ARGS + "' must be a mapping from each arg's name to its value";
@@ -163,12 +169,14 @@ final class TemplateExpander {
      * which must then be exactly one item: a call with call-site keys whose template, expanded, gives none or
      * several is an error. They are merged by {@link MergePatchUtils#merge} over that item, at the
      * discriminated positions {@link #REQUEST_DISCRIMINATORS} for a request, {@link #SUITE_DISCRIMINATORS} for
-     * a sub-suite and {@link #ASSERTION_DISCRIMINATORS} for an assertion — so a map merges key by key, a list
-     * or a scalar replaces ({@code requests} and {@code subSuites} included), {@code !remove} deletes, a
-     * {@code !remove} that finds nothing stays in the item for a later merge, and an {@code auth},
-     * {@code skipCondition}, poll {@code condition} or assertion that names its {@code type} or {@code func}
-     * replaces the template's whole. The merge comes after substitution and
-     * after nesting.
+     * a sub-suite and {@link #ASSERTION_DISCRIMINATORS} for an assertion, and at the union positions
+     * {@link #TAG_UNIONS} for a request or a sub-suite — so a map merges key by key, a list or a scalar
+     * replaces ({@code requests} and {@code subSuites} included) except {@code tags}, which a call adds to:
+     * the template's tags, then each of the call's the template does not have. {@code !remove} deletes —
+     * {@code tags: !remove} the template's tags with them — a {@code !remove} that finds nothing stays in the
+     * item for a later merge, and an {@code auth}, {@code skipCondition}, poll {@code condition} or assertion
+     * that names its {@code type} or {@code func} replaces the template's whole. The merge comes after
+     * substitution and after nesting.
      * <p>
      * <strong>Splicing.</strong> The call is replaced by the items of the template's list, substituted,
      * nested calls expanded and call-site keys merged, in their order; a template whose list is empty removes
@@ -199,7 +207,8 @@ final class TemplateExpander {
      *       items counted — exactly one is required — and the call-site keys are merged.</li>
      * </ul>
      * Then the case keys are merged over the request as call-site keys are — at
-     * {@link #REQUEST_DISCRIMINATORS} for a request, {@link #SUITE_DISCRIMINATORS} for a sub-suite — a
+     * {@link #REQUEST_DISCRIMINATORS} for a request, {@link #SUITE_DISCRIMINATORS} for a sub-suite, and at
+     * {@link #TAG_UNIONS} for both, so a case's {@code tags} add to the request's — a
      * {@code !remove} that finds nothing being kept for a later merge, so one in a case's {@code defaults}
      * reaches the defaults the sub-suite inherits; and the request is named {@code <name> [<case>]},
      * {@code <name>} its name so far, which must be text. A sub-suite is then expanded as a template's list
@@ -917,13 +926,15 @@ final class TemplateExpander {
                 Map<String, Object> keys,
                 String patchPointer,
                 String list) {
-            var merged = MergePatchUtils.merge(instance.items().getFirst(), keys, discriminatorsOf(list));
+            var merged =
+                    MergePatchUtils.merge(instance.items().getFirst(), keys, discriminatorsOf(list), unionsOf(list));
             var positions = new LinkedHashMap<String, SourcePosition>();
             for (var entry : merged.origins().entrySet()) {
                 var pointer = entry.getKey();
-                var position = entry.getValue() == MergePatchUtils.Side.PATCH
-                        ? scope.document().positions().at(patchPointer + pointer)
-                        : Optional.ofNullable(instance.positions().get("/0" + pointer));
+                var origin = entry.getValue();
+                var position = origin.side() == MergePatchUtils.Side.PATCH
+                        ? scope.document().positions().at(patchPointer + origin.pointer())
+                        : Optional.ofNullable(instance.positions().get("/0" + origin.pointer()));
                 position.ifPresent(found -> positions.put("/0" + pointer, found));
             }
             var result = new ArrayList<Object>();
@@ -1464,6 +1475,10 @@ final class TemplateExpander {
         }
 
         /** The discriminated positions of an item of a list of the kind {@code list}. */
+        private static Set<String> unionsOf(String list) {
+            return SuiteKeys.ASSERTIONS.equals(list) ? Set.of() : TAG_UNIONS;
+        }
+
         private static Map<String, String> discriminatorsOf(String list) {
             return switch (list) {
                 case SuiteKeys.ASSERTIONS -> ASSERTION_DISCRIMINATORS;

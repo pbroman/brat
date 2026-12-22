@@ -302,12 +302,13 @@ class InheritedDefaultsTest {
     private static final Auth BASIC = new Auth("basic", Map.of("username", "admin", "password", "${secrets.pw}"));
 
     private static TestSuite suite(Auth auth) {
-        return new TestSuite("s", null, null, null, auth, null, null, null, null, List.of(), null);
+        return new TestSuite("s", null, null, null, null, auth, null, null, null, null, List.of(), null);
     }
 
     private static Request request(Auth auth) {
         return new Request(
                 "r",
+                null,
                 null,
                 null,
                 auth,
@@ -322,12 +323,13 @@ class InheritedDefaultsTest {
     }
 
     private static TestSuite suite(String timeout, Map<String, String> requestHandlers) {
-        return new TestSuite("s", null, null, null, null, timeout, null, null, requestHandlers, List.of(), null);
+        return new TestSuite("s", null, null, null, null, null, timeout, null, null, requestHandlers, List.of(), null);
     }
 
     private static Request request(String timeout, Map<String, String> requestHandlers) {
         return new Request(
                 "r",
+                null,
                 null,
                 null,
                 null,
@@ -344,11 +346,11 @@ class InheritedDefaultsTest {
     // ---------- followRedirects ----------
 
     private static TestSuite suiteFollowing(String followRedirects) {
-        return new TestSuite("s", null, null, null, null, null, followRedirects, null, null, List.of(), null);
+        return new TestSuite("s", null, null, null, null, null, null, followRedirects, null, null, List.of(), null);
     }
 
     private static Request requestFollowing(String followRedirects) {
-        return new Request("r", null, null, null, null, followRedirects, null, null, null, null, null, null);
+        return new Request("r", null, null, null, null, null, followRedirects, null, null, null, null, null, null);
     }
 
     @Test

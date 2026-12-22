@@ -519,6 +519,21 @@
             "$ref" : "#/$defs/Placeholder"
           } ]
         },
+        "tags" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "type" : [ "string", "number", "boolean" ],
+                "pattern" : "^[a-z0-9][a-z0-9._:-]*$"
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
         "timeout" : {
           "type" : [ "string", "number", "boolean", "null" ]
         },
@@ -717,6 +732,21 @@
             "$ref" : "#/$defs/Placeholder"
           } ]
         },
+        "tags" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "type" : [ "string", "number", "boolean" ],
+                "pattern" : "^[a-z0-9][a-z0-9._:-]*$"
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
         "timeout" : {
           "type" : [ "string", "number", "boolean", "null" ]
         },
@@ -820,6 +850,21 @@
             },
             "else" : {
               "$ref" : "#/$defs/TemplatedCondition"
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "tags" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "type" : [ "string", "number", "boolean" ],
+                "pattern" : "^[a-z0-9][a-z0-9._:-]*$"
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
             }
           }, {
             "$ref" : "#/$defs/Placeholder"
@@ -1034,6 +1079,21 @@
             "$ref" : "#/$defs/Placeholder"
           } ]
         },
+        "tags" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "type" : [ "string", "number", "boolean" ],
+                "pattern" : "^[a-z0-9][a-z0-9._:-]*$"
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
         "timeout" : {
           "type" : [ "string", "number", "boolean", "null" ]
         },
@@ -1207,6 +1267,21 @@
             "$ref" : "#/$defs/Placeholder"
           } ]
         },
+        "tags" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "type" : [ "string", "number", "boolean" ],
+                "pattern" : "^[a-z0-9][a-z0-9._:-]*$"
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
         "timeout" : {
           "type" : [ "string", "number", "boolean", "null" ]
         },
@@ -1357,6 +1432,21 @@
                 "else" : {
                   "$ref" : "#/$defs/TemplatedSubSuite"
                 }
+              }, {
+                "$ref" : "#/$defs/Placeholder"
+              } ]
+            }
+          }, {
+            "$ref" : "#/$defs/Placeholder"
+          } ]
+        },
+        "tags" : {
+          "anyOf" : [ {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "anyOf" : [ {
+                "type" : [ "string", "number", "boolean" ],
+                "pattern" : "^[a-z0-9][a-z0-9._:-]*$"
               }, {
                 "$ref" : "#/$defs/Placeholder"
               } ]

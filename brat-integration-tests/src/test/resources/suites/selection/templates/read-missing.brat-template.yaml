@@ -1,0 +1,12 @@
+# A read that must find nothing. Its tags travel with it to every suite that calls it.
+requests:
+  - name: read a user that does not exist
+    tags:
+      - smoke
+    requestDefinition:
+      url: "${env.baseUrl}/user/no-such-id"
+    responseActions:
+      assertions:
+        - a: "${response.statusCode}"
+          func: isEqualTo
+          b: 404
