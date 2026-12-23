@@ -26,6 +26,7 @@ import org.apache.commons.lang3.StringUtils;
 
 import static dev.pbroman.brat.core.util.Constants.PATH_DELIMITER;
 import static dev.pbroman.brat.core.util.Constants.TAG_PATTERN;
+import static dev.pbroman.brat.core.util.Constants.TAG_RULE;
 import static dev.pbroman.brat.core.util.Constants.TOKEN_PREFIX;
 
 /**
@@ -256,10 +257,7 @@ final class SuiteChecks {
                         origin,
                         document,
                         tagPointer,
-                        String.format(
-                                "The tag '%s' is not a tag: use lower-case letters, digits, '-', '_', '.' and"
-                                        + " ':', starting with a letter or a digit",
-                                tag));
+                        String.format("The tag '%s' is not a tag: use %s", tag, TAG_RULE));
             }
             if (!seen.add(tag)) {
                 throw LoaderErrors.at(origin, document, tagPointer, String.format("The tag '%s' is listed twice", tag));

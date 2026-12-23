@@ -33,7 +33,6 @@ import dev.pbroman.brat.core.api.reporting.ReporterContext;
 import dev.pbroman.brat.core.api.reporting.RunReporter;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
 import dev.pbroman.brat.core.data.plan.RunPlan;
-import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
 import dev.pbroman.brat.core.data.result.RunResult;
@@ -44,7 +43,6 @@ import dev.pbroman.brat.core.rendering.ReportMarkers;
 import dev.pbroman.brat.core.rendering.ReportText;
 import dev.pbroman.brat.core.rendering.RequestRenderer;
 import dev.pbroman.brat.core.runner.Brat;
-import dev.pbroman.brat.core.runner.RunPlanner;
 import org.junit.jupiter.api.DynamicContainer;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.DynamicTest;
@@ -87,12 +85,33 @@ final class RunBridge {
      *
      * @param brat a runner from {@link #newBrat()}, owned from here on; never {@code null}
      * @param prepared the suite and its environment, read by {@code brat}; never {@code null}
+     * @param plan which of the suite's requests run; never {@code null}
      * @param output what the tests print, and the detail a failure carries; never {@code null}
      * @return the tests
      */
-    static Stream<DynamicNode> nodes(Brat brat, PreparedRun prepared, Output output) {
-        var run = new Run(brat, prepared, output);
+    static Stream<DynamicNode> nodes(Brat brat, PreparedRun prepared, RunPlan plan, Output output) {
+        var run = new Run(brat, prepared, plan, output);
         return stream(new Level(run, prepared.suite().name(), Run.TOP, true)).onClose(run::close);
+    }
+
+    /**
+     * Returns the tests of a suite that is not run at all: the one a skipped suite holds.
+     *
+     * @param name the suite's name; never {@code null}
+     * @param reason why it is not run; never {@code null}
+     * @param output what the test prints; never {@code null}
+     * @return the one test
+     */
+    static Stream<DynamicNode> skipped(String name, String reason, Output output) {
+        return Stream.of(skippedTest(name, reason, output, new ValueMask()));
+    }
+
+    /** The test standing for a suite that was skipped. */
+    private static DynamicTest skippedTest(String name, String reason, Output output, ValueMask mask) {
+        return DynamicTest.dynamicTest(name + ": skipped", () -> {
+            TestPrinter.end(System.out, ReportMarkers.SKIPPED, name, reason, output, mask);
+            throw new TestAbortedException(ReportText.shown(reason, mask, false));
+        });
     }
 
     private static Stream<DynamicNode> stream(Iterator<DynamicNode> nodes) {
@@ -130,10 +149,10 @@ final class RunBridge {
 
         private volatile ValueMask mask = new ValueMask();
 
-        Run(Brat brat, PreparedRun prepared, Output output) {
+        Run(Brat brat, PreparedRun prepared, RunPlan plan, Output output) {
             this.brat = brat;
             this.prepared = prepared;
-            this.plan = RunPlanner.plan(Selector.ALL, prepared.suite());
+            this.plan = plan;
             this.output = output;
             this.events = (Events) brat.reporter(REPORTER, Map.of());
         }
@@ -399,11 +418,7 @@ final class RunBridge {
                 });
             }
             if (status instanceof SuiteStatus.Skipped skipped) {
-                var reason = run.shown(skipped.reason());
-                return DynamicTest.dynamicTest(name + ": skipped", () -> {
-                    TestPrinter.end(System.out, ReportMarkers.SKIPPED, name, skipped.reason(), run.output, run.mask);
-                    throw new TestAbortedException(reason);
-                });
+                return skippedTest(name, skipped.reason(), run.output, run.mask);
             }
             return null;
         }

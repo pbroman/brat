@@ -1,0 +1,29 @@
+# One request per tag, and a sub-suite that is unfinished as a whole.
+name: tagged
+
+requests:
+  - name: set up
+    phase: setup
+    requestDefinition:
+      url: "${env.baseUrl}/ok?setup"
+
+  - name: read
+    tags:
+      - smoke
+    requestDefinition:
+      url: "${env.baseUrl}/ok?read"
+
+  - name: read slowly
+    tags:
+      - slow
+    requestDefinition:
+      url: "${env.baseUrl}/ok?slow"
+
+subSuites:
+  - name: refunds
+    tags:
+      - wip
+    requests:
+      - name: refund
+        requestDefinition:
+          url: "${env.baseUrl}/ok?refund"

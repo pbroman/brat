@@ -33,6 +33,9 @@ record Output(boolean quiet, ReportDetail detail) {
     /** The configuration key silencing the tests: {@code brat.quiet=true}. */
     static final String QUIET = "brat.quiet";
 
+    /** What a message calls a system property as the place something is configured. */
+    static final String SYSTEM_PROPERTY = "a system property";
+
     /** The file JUnit reads its configuration from, on the test classpath. */
     static final String PROPERTIES_FILE = "junit-platform.properties";
 
@@ -59,7 +62,7 @@ record Output(boolean quiet, ReportDetail detail) {
         var args = new LinkedHashMap<String, String>();
         // lowest first, so each later source overwrites what an earlier one set
         readShow(file, PROPERTIES_FILE, args);
-        readShow(system, "a system property", args);
+        readShow(system, SYSTEM_PROPERTY, args);
         args.putAll(shown);
         ReportDetail detail;
         try {
@@ -72,7 +75,7 @@ record Output(boolean quiet, ReportDetail detail) {
         }
         var silent = quiet != null
                 ? quiet
-                : readQuiet(system, "a system property")
+                : readQuiet(system, SYSTEM_PROPERTY)
                         .or(() -> readQuiet(file, PROPERTIES_FILE))
                         .orElse(false);
         return new Output(silent, detail);

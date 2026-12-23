@@ -126,10 +126,13 @@ public final class Constants {
     /**
      * What a tag must match, whole: lower-case letters, digits, {@code -}, {@code _}, {@code .} and
      * {@code :}, starting with a letter or a digit. Restricted so that a list of tags needs no escaping
-     * wherever it is written as one string, and lower case so that a tag has one spelling. The loader and
-     * the suite schema both read it.
+     * wherever it is written as one string, and lower case so that a tag has one spelling.
      */
     public static final String TAG_PATTERN = "[a-z0-9][a-z0-9._:-]*";
+
+    /** What {@link #TAG_PATTERN} allows, in words, for a message refusing a tag. */
+    public static final String TAG_RULE =
+            "lower-case letters, digits, '-', '_', '.' and ':', starting with a letter or a digit";
 
     // Condition constants
     // Func names are the canonical spelling a suite author is offered; matching normalises them.

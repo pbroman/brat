@@ -17,6 +17,7 @@ import java.util.Properties;
 import java.util.stream.Stream;
 
 import dev.pbroman.brat.core.api.reporting.ReportDetail;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.launch.Launch;
 import dev.pbroman.brat.core.launch.LaunchReader;
@@ -39,7 +40,7 @@ import static dev.pbroman.brat.core.util.Constants.CLASSPATH_PREFIX;
  * </pre>
  *
  * It takes what {@code brat run} takes — a suite, an environment, launch parameters, template
- * directories — and is immutable:
+ * directories, tags choosing which requests run — and is immutable:
  * every method but {@link #tests()} returns a new instance, so one held in a field can be shared by
  * several factory methods.
  */
@@ -52,6 +53,7 @@ public final class BratTests {
     private final Map<String, String> shown;
     private final Boolean quiet;
     private final List<String> templates;
+    private final Selector selector;
 
     private BratTests(
             String suite,
@@ -60,7 +62,8 @@ public final class BratTests {
             Map<String, String> params,
             Map<String, String> shown,
             Boolean quiet,
-            List<String> templates) {
+            List<String> templates,
+            Selector selector) {
         this.suite = suite;
         this.environment = environment;
         this.environmentDirectory = environmentDirectory;
@@ -68,6 +71,7 @@ public final class BratTests {
         this.shown = Collections.unmodifiableMap(new LinkedHashMap<>(shown));
         this.quiet = quiet;
         this.templates = List.copyOf(templates);
+        this.selector = selector;
     }
 
     /**
@@ -81,7 +85,7 @@ public final class BratTests {
      */
     public static BratTests suite(String path) {
         Require.nonBlank(path, "The suite to run must not be blank");
-        return new BratTests(path, null, null, Map.of(), Map.of(), null, List.of());
+        return new BratTests(path, null, null, Map.of(), Map.of(), null, List.of(), Selector.ALL);
     }
 
     /**
@@ -106,7 +110,7 @@ public final class BratTests {
      */
     public BratTests environment(String name) {
         Require.nonBlank(name, "The environment name must not be blank");
-        return new BratTests(suite, name, null, params, shown, quiet, templates);
+        return new BratTests(suite, name, null, params, shown, quiet, templates, selector);
     }
 
     /**
@@ -120,7 +124,7 @@ public final class BratTests {
      */
     public BratTests environmentDirectory(String path) {
         Require.nonBlank(path, "The environment directory must not be blank");
-        return new BratTests(suite, null, path, params, shown, quiet, templates);
+        return new BratTests(suite, null, path, params, shown, quiet, templates, selector);
     }
 
     /**
@@ -154,7 +158,7 @@ public final class BratTests {
         Require.nonNull(value, "The value of parameter '" + key + "' must not be null");
         var next = new LinkedHashMap<>(params);
         next.put(key, value);
-        return new BratTests(suite, environment, environmentDirectory, next, shown, quiet, templates);
+        return new BratTests(suite, environment, environmentDirectory, next, shown, quiet, templates, selector);
     }
 
     /**
@@ -187,7 +191,7 @@ public final class BratTests {
         var next = new LinkedHashMap<>(shown);
         next.putAll(args);
         ReportDetail.of(next);
-        return new BratTests(suite, environment, environmentDirectory, params, next, quiet, templates);
+        return new BratTests(suite, environment, environmentDirectory, params, next, quiet, templates, selector);
     }
 
     /**
@@ -209,7 +213,46 @@ public final class BratTests {
             Require.nonBlank(location, "A template directory must not be blank");
             next.add(location);
         }
-        return new BratTests(suite, environment, environmentDirectory, params, shown, quiet, next);
+        return new BratTests(suite, environment, environmentDirectory, params, shown, quiet, next, selector);
+    }
+
+    /**
+     * Returns these tests running only the requests that carry one of {@code tags}, as their own or an
+     * enclosing suite's, with the setup and teardown of the suites around them — {@code brat run}'s
+     * {@code --tag}. Tags given before stay: a request carrying any of them all runs.
+     *
+     * @param tags the tags; must not be {@code null} or hold a {@code null} or blank entry
+     * @return the new instance
+     * @throws BratException if {@code tags} is {@code null} or holds a {@code null} or blank entry
+     */
+    public BratTests tag(String... tags) {
+        requireTags(tags);
+        return selecting(selector.tagged(tags));
+    }
+
+    /**
+     * Returns these tests running no request that carries one of {@code tags}, whatever else selects it —
+     * {@code brat run}'s {@code --exclude-tag}. Tags given before stay excluded, and so do those
+     * {@code brat.excludeTags} names, as {@link #tests()} describes.
+     *
+     * @param tags the tags; must not be {@code null} or hold a {@code null} or blank entry
+     * @return the new instance
+     * @throws BratException if {@code tags} is {@code null} or holds a {@code null} or blank entry
+     */
+    public BratTests excludeTag(String... tags) {
+        requireTags(tags);
+        return selecting(selector.excludingTags(tags));
+    }
+
+    private static void requireTags(String... tags) {
+        Require.nonNull(tags, "The tags must not be null");
+        for (var tag : tags) {
+            Require.nonBlank(tag, "A tag must not be blank");
+        }
+    }
+
+    private BratTests selecting(Selector next) {
+        return new BratTests(suite, environment, environmentDirectory, params, shown, quiet, templates, next);
     }
 
     /**
@@ -220,7 +263,8 @@ public final class BratTests {
      * @return the new instance
      */
     public BratTests quiet() {
-        return new BratTests(suite, environment, environmentDirectory, params, shown, Boolean.TRUE, templates);
+        return new BratTests(
+                suite, environment, environmentDirectory, params, shown, Boolean.TRUE, templates, selector);
     }
 
     /**
@@ -238,6 +282,16 @@ public final class BratTests {
      * nothing until JUnit takes the first test from it. Each call builds a runner of its own, with the
      * plugins on the classpath, and that runner is closed when its run ends — or when the stream is
      * closed before its run started.
+     * <p>
+     * <strong>Which requests run.</strong> All of them, unless {@link #tag} or {@link #excludeTag} chooses. A
+     * request left out has no test, and neither has a suite holding none that runs. A tag no request
+     * carries, and a choice that leaves nothing, fail this method; an excluded tag no request carries is
+     * logged at WARN. {@code brat.excludeTags}, a system property or else a key in
+     * {@code junit-platform.properties} on the test classpath, names tags to exclude from every suite as
+     * well, separated by commas: {@code mvn test -Dbrat.excludeTags=flaky,wip}. A tag there fails no
+     * suite: one carrying none of the tags runs as it would without it, and one it leaves nothing of holds a single
+     * test, {@code <suite name>: skipped}, skipped with a reason naming {@code brat.excludeTags}, and does
+     * not run.
      * <p>
      * <strong>The tests.</strong> The suite runs once, on a thread of its own, while JUnit executes the
      * tests; a request's test is handed to JUnit when the request starts and ends when it finishes. JUnit
@@ -281,21 +335,25 @@ public final class BratTests {
      *         run
      * @throws BratException if the suite or the environment directory cannot be found, naming every
      *         directory looked in; if the suite cannot be read or loaded, or the environment cannot be
-     *         read — each as {@code brat run} reports it; or if {@code brat.show.<key>} or
-     *         {@code brat.quiet} is configured with a key or a value it does not take, naming where
+     *         read — each as {@code brat run} reports it; if {@link #tag} names a tag no request carries, or
+     *         {@link #tag} and {@link #excludeTag} leave no request; or if {@code brat.show.<key>},
+     *         {@code brat.quiet} or {@code brat.excludeTags} is configured with a key or a value it does not
+     *         take, naming where
      */
     public Stream<DynamicNode> tests() {
         var brat = RunBridge.newBrat();
         try {
             var prepared = new LaunchReader(brat.loader(), brat.environmentReader())
                     .read(launch(Path.of("").toAbsolutePath()));
-            return RunBridge.nodes(
-                    brat,
-                    prepared,
-                    output(
-                            System.getProperties(),
-                            Output.junitPlatformProperties(
-                                    Thread.currentThread().getContextClassLoader())));
+            var system = System.getProperties();
+            var file = Output.junitPlatformProperties(Thread.currentThread().getContextClassLoader());
+            var output = output(system, file);
+            var selection = Selection.resolve(selector, prepared.suite(), system, file);
+            if (selection.skipReason() != null) {
+                brat.close();
+                return RunBridge.skipped(prepared.suite().name(), selection.skipReason(), output);
+            }
+            return RunBridge.nodes(brat, prepared, selection.plan(), output);
         } catch (RuntimeException e) {
             brat.close();
             throw e;
