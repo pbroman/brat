@@ -33,6 +33,9 @@ import dev.pbroman.brat.core.auth.BasicAuthHandler;
 import dev.pbroman.brat.core.auth.BearerAuthHandler;
 import dev.pbroman.brat.core.auth.NoneAuthHandler;
 import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.plan.PlannedRequest;
+import dev.pbroman.brat.core.data.plan.RunPlan;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RunResult;
 import dev.pbroman.brat.core.data.result.SuiteError;
@@ -399,15 +402,15 @@ public final class Brat implements AutoCloseable {
         nonNull(environment, "The environment to run against must not be null");
         var listeners =
                 defaultReporters.stream().map(name -> reporter(name, Map.of())).toList();
-        return run(suite, environment, listeners, RunControl.create());
+        return run(RunPlanner.plan(Selector.ALL, suite), environment, listeners, RunControl.create());
     }
 
     /**
      * Creates the listener the named reporter reports one run with, for passing to
-     * {@link #run(TestSuite, Environment, List, RunControl)}.
+     * {@link #run(RunPlan, Environment, List, RunControl)}.
      *
      * <pre>{@code
-     * brat.run(suite, environment, List.of(brat.reporter("console", Map.of("response", "all"))), control);
+     * brat.run(plan, environment, List.of(brat.reporter("console", Map.of("response", "all"))), control);
      * }</pre>
      *
      * Every call creates a fresh listener. It belongs to one run: handing the same listener to a
@@ -432,7 +435,22 @@ public final class Brat implements AutoCloseable {
     }
 
     /**
-     * Runs {@code suite}, reporting events as they happen and stopping when asked.
+     * Runs the requests {@code plan} selects, reporting events as they happen and stopping when asked.
+     *
+     * <pre>{@code
+     * var plan = RunPlanner.plan(Selector.ALL.tagged("smoke"), suite);
+     * var result = brat.run(plan, environment, listeners, control);
+     * }</pre>
+     *
+     * Each {@linkplain PlannedRequest#selected() selected} request runs as in a full run, in the same order.
+     * A request that is not selected is not sent and appears in no event and no result, and neither does a
+     * suite with no selected request in it or beneath it. Such a suite's {@code setVars} are still computed,
+     * so a selected request can read them; a failure computing them fails only a request that reads the var,
+     * not the run. As in a full run, nothing beneath a suite that is skipped or aborted on entry is
+     * computed: a var declared there stays unset, and reads as empty.
+     * <p>
+     * A var that only unselected requests would have captured fails the request that reads it, naming a
+     * request that was not selected.
      * <p>
      * {@code RunStarted} is delivered before any other event and, once it has been, {@code RunFinished}
      * <strong>exactly once</strong> — on success, on cancellation and on a fatal error alike — so a
@@ -460,28 +478,29 @@ public final class Brat implements AutoCloseable {
      * cannot be resolved aborts the run <em>before</em> it is announced, so no listener is left holding
      * a request that never ends.
      *
-     * @param suite the suite to run; must not be {@code null}
-     * @param environment the launch namespaces and secrets configuration for this run; never
+     * @param plan what to run, from {@link RunPlanner#plan}; must not be {@code null}
+     * @param environment the launch namespaces and secrets configuration for this run; must not be
      *        {@code null}
      * @param listeners the listeners to deliver events to, in the order they are called; never
      *        {@code null}, possibly empty
      * @param runControl the channel a listener or the caller stops the run through; never
      *        {@code null}
      * @return the run's record, with {@code cancelled} set if the run was stopped or cancelled
-     * @throws BratException under the same conditions as {@link #run(TestSuite, Environment)}, or if
-     *         {@code listeners} or {@code runControl} is {@code null}
+     * @throws BratException under the same conditions as {@link #run(TestSuite, Environment)}, body files
+     *         being checked for the selected requests only, or if {@code plan}, {@code listeners} or
+     *         {@code runControl} is {@code null}
      */
-    public RunResult run(TestSuite suite, Environment environment, List<RunListener> listeners, RunControl runControl) {
-        nonNull(suite, "The suite to run must not be null");
+    public RunResult run(RunPlan plan, Environment environment, List<RunListener> listeners, RunControl runControl) {
+        nonNull(plan, "The plan to run must not be null");
         nonNull(environment, "The environment to run against must not be null");
         nonNull(listeners, "The listeners must not be null");
         nonNull(runControl, "The run control must not be null");
         requireOpen();
         // Before the first event: a body file that is not there is a launch failure, not a run that
         // started and then went wrong.
-        BodyFileChecks.check(suite, environment.suiteLocation());
+        BodyFileChecks.check(plan, environment.suiteLocation());
 
-        return new Run(collaborators, listeners, runControl).execute(suite, environment);
+        return new Run(collaborators, listeners, runControl).execute(plan, environment);
     }
 
     /**
@@ -510,7 +529,7 @@ public final class Brat implements AutoCloseable {
      * Reads {@code launch} and runs it, reporting to {@code listeners} and stopping when asked.
      * <p>
      * Reads the launch as {@link #run(Launch)} does, before any event, then runs exactly as
-     * {@link #run(TestSuite, Environment, List, RunControl)} runs — exactly {@code listeners} are
+     * {@link #run(RunPlan, Environment, List, RunControl)} runs — exactly {@code listeners} are
      * called.
      *
      * @param launch the launch to read and run; must not be {@code null}
@@ -518,13 +537,13 @@ public final class Brat implements AutoCloseable {
      * @param runControl the channel the run is stopped through; must not be {@code null}
      * @return the run's record
      * @throws BratException if any argument is {@code null}, for anything reading the launch rejects,
-     *         or under the same conditions as {@link #run(TestSuite, Environment, List, RunControl)}
+     *         or under the same conditions as {@link #run(RunPlan, Environment, List, RunControl)}
      */
     public RunResult run(Launch launch, List<RunListener> listeners, RunControl runControl) {
         nonNull(listeners, "The listeners must not be null");
         nonNull(runControl, "The run control must not be null");
         var prepared = read(launch);
-        return run(prepared.suite(), prepared.environment(), listeners, runControl);
+        return run(RunPlanner.plan(Selector.ALL, prepared.suite()), prepared.environment(), listeners, runControl);
     }
 
     /**

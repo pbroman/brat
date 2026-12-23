@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 
 import dev.pbroman.brat.core.api.listener.RunControl;
 import dev.pbroman.brat.core.api.reporting.ReportDetail;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.launch.Launch;
 import dev.pbroman.brat.core.launch.LaunchReader;
@@ -25,6 +26,7 @@ import dev.pbroman.brat.core.launch.PreparedRun;
 import dev.pbroman.brat.core.rendering.ReportMarkers;
 import dev.pbroman.brat.core.reporting.ConsoleRunReporter;
 import dev.pbroman.brat.core.runner.Brat;
+import dev.pbroman.brat.core.runner.RunPlanner;
 import org.apache.commons.lang3.StringUtils;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
@@ -214,7 +216,8 @@ final class RunCommand implements Callable<Integer> {
             var control = controls.get();
             var stopper = InterruptStopper.install(control, spec.commandLine().getErr());
             try {
-                var result = brat.run(prepared.suite(), prepared.environment(), listeners, control);
+                var result = brat.run(
+                        RunPlanner.plan(Selector.ALL, prepared.suite()), prepared.environment(), listeners, control);
                 return result.failed() ? FAILED : PASSED;
             } finally {
                 stopper.close();

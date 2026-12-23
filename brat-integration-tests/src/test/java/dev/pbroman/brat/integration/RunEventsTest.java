@@ -13,6 +13,8 @@ import java.util.Map;
 
 import dev.pbroman.brat.core.api.listener.RunControl;
 import dev.pbroman.brat.core.api.listener.RunEvent;
+import dev.pbroman.brat.core.data.plan.Selector;
+import dev.pbroman.brat.core.runner.RunPlanner;
 import dev.pbroman.brat.integration.support.EndToEndTestBase;
 import org.junit.jupiter.api.Test;
 
@@ -33,7 +35,7 @@ class RunEventsTest extends EndToEndTestBase {
 
         // when
         BRAT.run(
-                suite("suites/two-creates.brat.yaml"),
+                RunPlanner.plan(Selector.ALL, suite("suites/two-creates.brat.yaml")),
                 environment(Map.of()),
                 List.of(events::add),
                 RunControl.create());
@@ -59,7 +61,7 @@ class RunEventsTest extends EndToEndTestBase {
 
         // when
         var returned = BRAT.run(
-                suite("suites/two-creates.brat.yaml"),
+                RunPlanner.plan(Selector.ALL, suite("suites/two-creates.brat.yaml")),
                 environment(Map.of()),
                 List.of(events::add),
                 RunControl.create());
@@ -77,7 +79,7 @@ class RunEventsTest extends EndToEndTestBase {
 
         // when
         var result = BRAT.run(
-                suite("suites/two-creates.brat.yaml"),
+                RunPlanner.plan(Selector.ALL, suite("suites/two-creates.brat.yaml")),
                 environment(Map.of()),
                 List.of(events::add, event -> {
                     if (event instanceof RunEvent.RequestFinished) {
@@ -105,7 +107,7 @@ class RunEventsTest extends EndToEndTestBase {
 
         // when
         var result = BRAT.run(
-                suite("suites/graceful-stop.brat.yaml"),
+                RunPlanner.plan(Selector.ALL, suite("suites/graceful-stop.brat.yaml")),
                 environment(Map.of()),
                 List.of(event -> {
                     if (event instanceof RunEvent.RequestFinished) {
@@ -131,7 +133,7 @@ class RunEventsTest extends EndToEndTestBase {
 
         // when
         var result = BRAT.run(
-                suite("suites/graceful-stop.brat.yaml"),
+                RunPlanner.plan(Selector.ALL, suite("suites/graceful-stop.brat.yaml")),
                 environment(Map.of()),
                 List.of(event -> {
                     if (event instanceof RunEvent.RequestFinished) {

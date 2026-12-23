@@ -33,6 +33,7 @@ import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.RequestOptions;
 import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.HttpResponse;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.launch.Environment;
@@ -573,7 +574,7 @@ class BratReporterTest {
         var mine = new RecordingListener();
 
         // when
-        brat.run(suite, environment, List.of(mine), RunControl.create());
+        brat.run(RunPlanner.plan(Selector.ALL, suite), environment, List.of(mine), RunControl.create());
 
         // then
         assertThat(recording.listeners).hasSize(createdAtBuild);
@@ -592,7 +593,9 @@ class BratReporterTest {
         var mine = new RecordingListener();
 
         // when
-        assertThatThrownBy(() -> builder().build().run(failing, environment, List.of(mine), RunControl.create()))
+        assertThatThrownBy(() -> builder()
+                        .build()
+                        .run(RunPlanner.plan(Selector.ALL, failing), environment, List.of(mine), RunControl.create()))
                 .isInstanceOf(BratException.class);
 
         // then - so a listener acquiring on RunStarted never holds anything

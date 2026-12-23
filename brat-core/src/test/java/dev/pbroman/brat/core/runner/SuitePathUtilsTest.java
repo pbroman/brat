@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.runner;
 
 import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.loader.SuiteLoader;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,5 +60,69 @@ class SuitePathUtilsTest {
         // when / then
         assertThatThrownBy(() -> SuitePathUtils.segments("a/b").add("c"))
                 .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void requestsByPath_holdsEveryRequestAtAnyDepthAndOfAnyPhase() {
+        // given
+        var suite = SuiteLoader.httpOnly().load("""
+                name: s
+                subSuites:
+                  - name: a
+                    requests:
+                      - name: r
+                        requestDefinition: {url: http://a}
+                    subSuites:
+                      - name: deep
+                        requests:
+                          - name: r
+                            requestDefinition: {url: http://deep}
+                  - name: b
+                    requests:
+                      - name: r
+                        requestDefinition: {url: http://b}
+                requests:
+                  - name: logout
+                    phase: teardown
+                    requestDefinition: {url: http://x}
+                  - name: login
+                    phase: setup
+                    requestDefinition: {url: http://x}
+                """);
+
+        // when
+        var requests = SuitePathUtils.requestsByPath(suite);
+
+        // then - a suite's own in declaration order, then its sub-suites'
+        assertThat(requests.keySet()).containsExactly("s/logout", "s/login", "s/a/r", "s/a/deep/r", "s/b/r");
+        assertThat(requests.get("s/a/deep/r"))
+                .isSameAs(suite.subSuites()
+                        .getFirst()
+                        .subSuites()
+                        .getFirst()
+                        .requests()
+                        .getFirst());
+    }
+
+    @Test
+    void requestsByPath_isEmptyForASuiteWithNoRequests() {
+        // given
+        var suite = SuiteLoader.httpOnly().load("""
+                name: s
+                subSuites:
+                  - name: empty
+                """);
+
+        // when / then
+        assertThat(SuitePathUtils.requestsByPath(suite)).isEmpty();
+    }
+
+    @Test
+    void requestsByPath_isUnmodifiable() {
+        // given
+        var requests = SuitePathUtils.requestsByPath(SuiteLoader.httpOnly().load("name: s"));
+
+        // when / then
+        assertThatThrownBy(() -> requests.put("s/r", null)).isInstanceOf(UnsupportedOperationException.class);
     }
 }

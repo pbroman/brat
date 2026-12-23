@@ -10,10 +10,15 @@ package dev.pbroman.brat.integration;
 import java.util.List;
 import java.util.Map;
 
+import dev.pbroman.brat.core.api.listener.RunControl;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.plan.Selector;
+import dev.pbroman.brat.core.data.result.RequestStatus;
+import dev.pbroman.brat.core.data.result.RunResult;
 import dev.pbroman.brat.core.launch.Launch;
 import dev.pbroman.brat.core.launch.LaunchReader;
+import dev.pbroman.brat.core.runner.RunPlanner;
 import dev.pbroman.brat.integration.support.EndToEndTestBase;
 import org.junit.jupiter.api.Test;
 
@@ -51,5 +56,83 @@ class SelectionTest extends EndToEndTestBase {
                         tuple("create refuses a username [empty]", List.of("negative")),
                         tuple("create refuses a username [blank]", List.of("negative", "slow")),
                         tuple("delete the user", List.of()));
+    }
+
+    @Test
+    void run_byPathSendsTheRequestWithItsSuitesSetupAndTeardown() {
+        // when
+        var result = run(Selector.ALL.selecting("users by tag/read the user"));
+
+        // then
+        assertThat(result.failed()).isFalse();
+        assertThat(namesRun(result)).containsExactly("create the user", "read the user", "delete the user");
+    }
+
+    @Test
+    void run_byPathRunsEveryCaseWrittenUnderThatName() {
+        // when
+        var result = run(Selector.ALL.selecting("users by tag/create refuses a username"));
+
+        // then
+        assertThat(result.failed()).isFalse();
+        assertThat(namesRun(result))
+                .containsExactly(
+                        "create the user",
+                        "create refuses a username [empty]",
+                        "create refuses a username [blank]",
+                        "delete the user");
+    }
+
+    @Test
+    void run_byTagLeavesOutWhatIsExcluded() {
+        // when
+        var result = run(Selector.ALL.tagged("negative").excludingTags("slow"));
+
+        // then
+        assertThat(result.failed()).isFalse();
+        assertThat(namesRun(result))
+                .containsExactly(
+                        "create the user",
+                        "read a user that does not exist",
+                        "create refuses a username [empty]",
+                        "delete the user");
+    }
+
+    @Test
+    void run_ofASetupRequestByItsPathSendsNothingElse() {
+        // when
+        var result = run(Selector.ALL.selecting("users by tag/create the user"));
+
+        // then - its teardown did not run either, so the user is still there
+        assertThat(result.failed()).isFalse();
+        assertThat(namesRun(result)).containsExactly("create the user");
+        assertThat(crud.get("/all").toString()).contains("dora");
+    }
+
+    @Test
+    void run_ofATeardownRequestAloneFailsNamingTheSetupThatWasNotSelected() {
+        // when - it reads the id its setup would have captured
+        var result = run(Selector.ALL.selecting("users by tag/delete the user"));
+
+        // then
+        assertThat(result.requestResults())
+                .singleElement()
+                .satisfies(deleted -> assertThat(deleted.status())
+                        .isInstanceOfSatisfying(
+                                RequestStatus.Errored.class,
+                                errored -> assertThat(errored.message())
+                                        .contains("'doraId'")
+                                        .contains("users by tag/create the user")
+                                        .contains("That request is not selected")));
+    }
+
+    private static RunResult run(Selector selector) {
+        return BRAT.run(RunPlanner.plan(selector, loaded()), environment(Map.of()), List.of(), RunControl.create());
+    }
+
+    private static List<String> namesRun(RunResult result) {
+        return result.requestResults().stream()
+                .map(requestResult -> requestResult.coordinates().name())
+                .toList();
     }
 }

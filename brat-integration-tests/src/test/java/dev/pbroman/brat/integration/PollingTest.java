@@ -14,7 +14,9 @@ import java.util.Map;
 import dev.pbroman.brat.core.api.listener.AttemptFinished;
 import dev.pbroman.brat.core.api.listener.RunControl;
 import dev.pbroman.brat.core.api.listener.RunEvent;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestStatus;
+import dev.pbroman.brat.core.runner.RunPlanner;
 import dev.pbroman.brat.integration.support.EndToEndTestBase;
 import org.junit.jupiter.api.Test;
 
@@ -39,7 +41,7 @@ class PollingTest extends EndToEndTestBase {
         // when
         var suite = suite("suites/poll-job.brat.yaml");
         var result = BRAT.run(
-                suite,
+                RunPlanner.plan(Selector.ALL, suite),
                 environment(Map.of("jobId", job.get("id").asString(), "maxAttempts", "5")),
                 List.of(events::add),
                 RunControl.create());
@@ -89,7 +91,7 @@ class PollingTest extends EndToEndTestBase {
 
         // when
         BRAT.run(
-                suite("suites/status-code.brat.yaml"),
+                RunPlanner.plan(Selector.ALL, suite("suites/status-code.brat.yaml")),
                 environment(Map.of("code", "200")),
                 List.of(events::add),
                 RunControl.create());

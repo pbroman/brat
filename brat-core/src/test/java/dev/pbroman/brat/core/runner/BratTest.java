@@ -46,6 +46,7 @@ import dev.pbroman.brat.core.data.RepeatUntil;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.RequestOptions;
 import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.HttpResponse;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
@@ -806,7 +807,8 @@ class BratTest {
         var events = new ArrayList<RunEvent>();
 
         // when
-        var result = brat().run(outer, environment, List.of(events::add), RunControl.create());
+        var result = brat().run(
+                        RunPlanner.plan(Selector.ALL, outer), environment, List.of(events::add), RunControl.create());
 
         // then
         assertThat(result.requestResults())
@@ -937,11 +939,13 @@ class BratTest {
         // when / then
         assertThatThrownBy(() -> brat().run(null, environment, List.of(), RunControl.create()))
                 .isInstanceOf(BratException.class);
-        assertThatThrownBy(() -> brat().run(suite(), null, List.of(), RunControl.create()))
+        assertThatThrownBy(
+                        () -> brat().run(RunPlanner.plan(Selector.ALL, suite()), null, List.of(), RunControl.create()))
                 .isInstanceOf(BratException.class);
-        assertThatThrownBy(() -> brat().run(suite(), environment, null, RunControl.create()))
+        assertThatThrownBy(() ->
+                        brat().run(RunPlanner.plan(Selector.ALL, suite()), environment, null, RunControl.create()))
                 .isInstanceOf(BratException.class);
-        assertThatThrownBy(() -> brat().run(suite(), environment, List.of(), null))
+        assertThatThrownBy(() -> brat().run(RunPlanner.plan(Selector.ALL, suite()), environment, List.of(), null))
                 .isInstanceOf(BratException.class);
     }
 
@@ -995,7 +999,7 @@ class BratTest {
 
         // when
         brat.run(
-                suite(request("r", "${env.baseUrl}/${secrets.token}")),
+                RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/${secrets.token}"))),
                 withFixedSecrets(),
                 List.of(listener),
                 RunControl.create());
@@ -1039,7 +1043,7 @@ class BratTest {
                 .requestHandler(login)
                 .build()
                 .run(
-                        suite(request("login", "${env.baseUrl}/login")),
+                        RunPlanner.plan(Selector.ALL, suite(request("login", "${env.baseUrl}/login"))),
                         environment,
                         List.of(listener),
                         RunControl.create());
@@ -1056,7 +1060,11 @@ class BratTest {
         var events = new ArrayList<RunEvent>();
 
         // when
-        brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), RunControl.create());
+        brat().run(
+                        RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                        environment,
+                        List.of(events::add),
+                        RunControl.create());
 
         // then — the guarantee a file-writing listener depends on
         assertThat(events.getFirst()).isInstanceOf(RunEvent.RunStarted.class);
@@ -1070,7 +1078,11 @@ class BratTest {
         var events = new ArrayList<RunEvent>();
 
         // when
-        brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), RunControl.create());
+        brat().run(
+                        RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                        environment,
+                        List.of(events::add),
+                        RunControl.create());
 
         // then
         assertThat(events).filteredOn(RunEvent.RequestStarted.class::isInstance).hasSize(1);
@@ -1102,7 +1114,11 @@ class BratTest {
                                 new Condition("isEqualTo", "${response.statusCode}", "500"), "2", null, null, null)));
 
         // when
-        brat().run(suite(polling), environment, List.of(events::add), RunControl.create());
+        brat().run(
+                        RunPlanner.plan(Selector.ALL, suite(polling)),
+                        environment,
+                        List.of(events::add),
+                        RunControl.create());
 
         // then — reported as they happen, which is the whole reason a poll emits anything
         assertThat(events).filteredOn(AttemptFinished.class::isInstance).hasSize(2);
@@ -1116,7 +1132,11 @@ class BratTest {
         control.cancel();
 
         // when
-        var result = brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), control);
+        var result = brat().run(
+                        RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                        environment,
+                        List.of(events::add),
+                        control);
 
         // then
         assertThat(result.cancelled()).isTrue();
@@ -1137,7 +1157,9 @@ class BratTest {
 
         // when
         var result = brat().run(
-                        suite(request("first", "${env.baseUrl}/a"), request("second", "${env.baseUrl}/b")),
+                        RunPlanner.plan(
+                                Selector.ALL,
+                                suite(request("first", "${env.baseUrl}/a"), request("second", "${env.baseUrl}/b"))),
                         environment,
                         List.of(canceller),
                         control);
@@ -1174,7 +1196,12 @@ class BratTest {
 
         // when
         var result = brat().run(
-                        suite(request("first", "${env.baseUrl}/a"), request("second", "${env.baseUrl}/b"), teardown),
+                        RunPlanner.plan(
+                                Selector.ALL,
+                                suite(
+                                        request("first", "${env.baseUrl}/a"),
+                                        request("second", "${env.baseUrl}/b"),
+                                        teardown)),
                         environment,
                         List.of(stopper),
                         control);
@@ -1196,7 +1223,7 @@ class BratTest {
 
         // when
         var result = brat().run(
-                        suite(request("r", "${env.baseUrl}/a")),
+                        RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
                         environment,
                         List.of(throwing, events::add),
                         RunControl.create());
@@ -1217,8 +1244,11 @@ class BratTest {
                 new SecretsProviderConfig(Map.of(), List.of(new SecretsSource("nosuch", Map.of()))));
 
         // when / then — the exception reaches the caller
-        var thrown = catchThrowable(() ->
-                brat().run(suite(request("r", "${env.baseUrl}/a")), broken, List.of(events::add), RunControl.create()));
+        var thrown = catchThrowable(() -> brat().run(
+                        RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                        broken,
+                        List.of(events::add),
+                        RunControl.create()));
         assertThat(thrown).isInstanceOf(BratException.class);
 
         // and the terminal event still arrived, which is what a file-writing listener depends on
@@ -1257,8 +1287,11 @@ class BratTest {
         };
 
         // when
-        assertThatThrownBy(() ->
-                        brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), broken))
+        assertThatThrownBy(() -> brat().run(
+                                RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                                environment,
+                                List.of(events::add),
+                                broken))
                 .isInstanceOf(IllegalStateException.class);
 
         // then
@@ -1292,8 +1325,11 @@ class BratTest {
         };
 
         // when
-        assertThatThrownBy(() ->
-                        brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), broken))
+        assertThatThrownBy(() -> brat().run(
+                                RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                                environment,
+                                List.of(events::add),
+                                broken))
                 .isInstanceOf(IllegalStateException.class);
 
         // then — the guarantee a file-writing listener depends on survives the control's failure
@@ -1329,8 +1365,11 @@ class BratTest {
         };
 
         // when
-        assertThatThrownBy(() ->
-                        brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), broken))
+        assertThatThrownBy(() -> brat().run(
+                                RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                                environment,
+                                List.of(events::add),
+                                broken))
                 .isInstanceOf(AssertionError.class);
 
         // then — a listener must not read it as a run that passed

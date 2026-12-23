@@ -33,6 +33,7 @@ import dev.pbroman.brat.core.api.reporting.ReporterContext;
 import dev.pbroman.brat.core.api.reporting.RunReporter;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
 import dev.pbroman.brat.core.data.Phase;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
 import dev.pbroman.brat.core.data.result.RunResult;
@@ -42,6 +43,7 @@ import dev.pbroman.brat.core.rendering.ReportMarkers;
 import dev.pbroman.brat.core.rendering.ReportText;
 import dev.pbroman.brat.core.rendering.RequestRenderer;
 import dev.pbroman.brat.core.runner.Brat;
+import dev.pbroman.brat.core.runner.RunPlanner;
 import org.junit.jupiter.api.DynamicContainer;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.DynamicTest;
@@ -241,7 +243,11 @@ final class RunBridge {
 
         private void run() {
             try {
-                brat.run(prepared.suite(), prepared.environment(), List.of(events), control);
+                brat.run(
+                        RunPlanner.plan(Selector.ALL, prepared.suite()),
+                        prepared.environment(),
+                        List.of(events),
+                        control);
             } catch (RuntimeException | Error e) {
                 if (!events.finished()) {
                     // failed before the walk could report its end: report it as the end
