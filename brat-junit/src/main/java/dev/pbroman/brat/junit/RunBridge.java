@@ -32,7 +32,6 @@ import dev.pbroman.brat.core.api.rendering.OutcomeRenderer;
 import dev.pbroman.brat.core.api.reporting.ReporterContext;
 import dev.pbroman.brat.core.api.reporting.RunReporter;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
-import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestResult;
@@ -40,6 +39,7 @@ import dev.pbroman.brat.core.data.result.RequestStatus;
 import dev.pbroman.brat.core.data.result.RunResult;
 import dev.pbroman.brat.core.data.result.SuiteStatus;
 import dev.pbroman.brat.core.launch.PreparedRun;
+import dev.pbroman.brat.core.rendering.ReportLayout;
 import dev.pbroman.brat.core.rendering.ReportMarkers;
 import dev.pbroman.brat.core.rendering.ReportText;
 import dev.pbroman.brat.core.rendering.RequestRenderer;
@@ -379,7 +379,7 @@ final class RunBridge {
                 var coordinates = started.coordinates();
                 var requestNo = coordinates.requestNo();
                 return DynamicTest.dynamicTest(
-                        coordinates.name() + tag(coordinates.phase()), () -> execute(run, requestNo));
+                        ReportLayout.named(coordinates.name(), coordinates.phase()), () -> execute(run, requestNo));
             }
             if (event instanceof RunEvent.SuiteExited exited) {
                 // a sub-suite ends here; the suite itself still reads on, to the run's end and its error
@@ -463,14 +463,6 @@ final class RunBridge {
             lines.add(ReportMarkers.INDENT + line);
         }
         throw new AssertionFailedError(String.join(System.lineSeparator(), lines));
-    }
-
-    private static String tag(Phase phase) {
-        return switch (phase) {
-            case SETUP -> " [setup]";
-            case TEARDOWN -> " [teardown]";
-            case MAIN -> "";
-        };
     }
 
     /** Creates, per run, the listener putting the run's events on a queue the bridge reads. */

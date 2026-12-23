@@ -65,8 +65,9 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  * <ul>
  *   <li>{@code RunStarted} — nothing.</li>
  *   <li>{@code SuiteEntered} — the suite's name.</li>
- *   <li>{@code AttemptFinished} — one line per attempt of a polling request: the attempt number out of
- *       the maximum, whether the condition was met or the attempt's error, and its round-trip time.</li>
+ *   <li>{@code AttemptFinished} — one line per attempt of a polling request: the request's name,
+ *       {@code [setup]} or {@code [teardown]} for a request outside the main phase, the attempt number out
+ *       of the maximum, whether the condition was met or the attempt's error, and its round-trip time.</li>
  *   <li>{@code RequestFinished} — one line: a verdict, the request's name, {@code [setup]} or
  *       {@code [teardown]} for a request outside the main phase, the time unless it was skipped, and
  *       the reason or message of a skipped, errored or given-up request. The verdict is {@code ERROR}

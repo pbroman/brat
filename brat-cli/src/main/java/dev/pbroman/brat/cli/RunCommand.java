@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 
 import dev.pbroman.brat.core.api.listener.RunControl;
 import dev.pbroman.brat.core.api.reporting.ReportDetail;
+import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.launch.Launch;
@@ -40,6 +41,7 @@ import picocli.CommandLine.Spec;
  *
  * <pre>
  * brat run &lt;suite-or-directory&gt; [-e &lt;name&gt; | --env-dir &lt;path&gt;] [-p key=value]...
+ *          [--select &lt;path&gt;]... [--tag &lt;tag&gt;]... [--exclude-tag &lt;tag&gt;]... [--dry-run[=paths]]
  *          [--templates &lt;dir&gt;]... [--show-response &lt;scope&gt;] [--show-request &lt;scope&gt;]
  *          [--show-assertions &lt;scope&gt;] [--show-secrets] [--verbose]
  * </pre>
@@ -56,6 +58,21 @@ import picocli.CommandLine.Spec;
  * after {@code templates/} beside the suite and before the classpath, so they add templates and never
  * replace one beside the suite.
  * <p>
+ * <strong>Which requests run.</strong> {@code --select}, {@code --tag} and {@code --exclude-tag} each repeat,
+ * and are what a {@link Selector} is given: the paths, the tags, and the excluded tags. With none of them
+ * the whole suite runs. A selection that {@link RunPlanner#plan} rejects — a path or a tag that matches
+ * nothing, or nothing left to run — exits {@code 2} before anything is printed on stdout. An
+ * {@code --exclude-tag} no request carries does not: the run goes on, and stderr has one line for it,
+ * {@code brat: warning: no request carries the excluded tag 'flakey'}.
+ * <p>
+ * <strong>{@code --dry-run}</strong> prints what would run, and runs nothing: the suite is loaded and the
+ * selection applied, as for the run, warnings included, and the exit code is {@code 0}. No environment is
+ * read and nothing is interpolated, so {@code -e}, {@code --env-dir}, {@code -p} and the {@code --show-*}
+ * options are accepted and not looked at. Stdout has a first line ending in {@code dry run} where a run's
+ * names the environment, then the listing of {@link DryRunRenderer#tree}. {@code --dry-run=paths} prints the
+ * lines of {@link DryRunRenderer#paths} alone. The value must be attached with {@code =}: in
+ * {@code --dry-run orders.brat.yaml} the file is the suite.
+ * <p>
  * <strong>What the report shows.</strong> {@code --show-response}, {@code --show-request} and
  * {@code --show-assertions} each take {@code failures}, {@code all} or {@code none} ({@code assertions}
  * not {@code none}), and {@code --show-secrets} takes no value. They map onto the console reporter's
@@ -70,23 +87,26 @@ import picocli.CommandLine.Spec;
  * — where the suite is the argument as given, followed by the suite file's name when the argument named
  * a directory, and the environment is the name given to {@code -e}, the path given to {@code --env-dir},
  * or {@code no environment}; then the console report of the run. The line is printed once the launch
- * has been read, so a launch that cannot be read prints nothing on stdout.
+ * has been read and the selection applied, so a launch that cannot be read, and a selection that is
+ * rejected, print nothing on stdout.
  * <p>
  * <strong>Stderr</strong> carries everything else: the command's own errors, each one line beginning
- * {@code brat: } with no stack trace; the lines a Ctrl-C prints; and the log. Without {@code --verbose},
+ * {@code brat: } with no stack trace; its warnings, each one line beginning {@code brat: warning: }; the
+ * lines a Ctrl-C prints; and the log. Without {@code --verbose},
  * nothing written to either stream holds a secret: core's messages never quote one, and the report masks
  * them. With it, a stack trace's causes may quote the suite file — the YAML parser's own message among
  * them — and the DEBUG log carries what the libraries beneath BRAT log.
  * <p>
  * <strong>The exit code:</strong>
  * <ul>
- *   <li>{@code 0} — the run passed;</li>
+ *   <li>{@code 0} — the run passed, or {@code --dry-run} listed what would run;</li>
  *   <li>{@code 1} — the run failed: a request or assertion failed, a suite was aborted, or the run was
  *       stopped or cancelled;</li>
  *   <li>{@code 2} — it could not run: arguments picocli rejects (an unknown option, {@code -e} with
  *       {@code --env-dir}, a {@code -p} without {@code =}), a {@code --show-*} value the reporter
  *       rejects, a launch that cannot be read (no suite, an
- *       environment that is not there, a suite that does not load), or a structural error that ended
+ *       environment that is not there, a suite that does not load), a selection that matches nothing or
+ *       leaves nothing to run, or a structural error that ended
  *       the run. Its message is printed to stderr, the stack trace too with {@code --verbose}. Any
  *       other failure — any exception, or an {@link Error} — exits {@code 2} the same way, its message
  *       naming its type.</li>
@@ -109,9 +129,10 @@ import picocli.CommandLine.Spec;
         description = "Runs a suite and reports it.",
         exitCodeListHeading = "%nExit codes:%n",
         exitCodeList = {
-            "0:the run passed",
+            "0:the run passed, or --dry-run listed what would run",
             "1:the run failed: a request or assertion failed, a suite was aborted, or the run was stopped",
-            "2:it could not run: bad arguments, no suite, a missing environment, a suite that does not load"
+            "2:it could not run: bad arguments, no suite, a missing environment, a suite that does not load,"
+                    + " a selection that matches nothing"
         },
         footer = {"", "Ctrl-C stops gracefully: open suites still run their teardown. A second Ctrl-C stops at once."})
 final class RunCommand implements Callable<Integer> {
@@ -141,6 +162,35 @@ final class RunCommand implements Callable<Integer> {
             paramLabel = "key=value",
             description = "A launch parameter, read as $${params.key}, or a namespace override such as env.baseUrl=….")
     private Map<String, String> params = new LinkedHashMap<>();
+
+    @Option(
+            names = "--select",
+            paramLabel = "<path>",
+            description = "Run only this request, or this suite's requests: its path as the report shows it, the"
+                    + " root suite's name first, such as \"orders/refusals\". Repeatable. The setup and teardown"
+                    + " of the suites around it run too. --dry-run=paths prints the paths.")
+    private List<String> selected = new ArrayList<>();
+
+    @Option(
+            names = "--tag",
+            paramLabel = "<tag>",
+            description = "Run only requests carrying this tag, or one of them when repeated.")
+    private List<String> tags = new ArrayList<>();
+
+    @Option(
+            names = "--exclude-tag",
+            paramLabel = "<tag>",
+            description = "Do not run requests carrying this tag, whatever else selects them. Repeatable.")
+    private List<String> excludedTags = new ArrayList<>();
+
+    @Option(
+            names = "--dry-run",
+            arity = "0..1",
+            paramLabel = "paths",
+            preprocessor = DryRun.AttachedValueOnly.class,
+            description = "Print what would run, and run nothing. Reads no environment. With =paths, print the"
+                    + " selected requests' paths alone, one per line.")
+    private DryRun dryRun;
 
     @Option(
             names = "--templates",
@@ -207,17 +257,21 @@ final class RunCommand implements Callable<Integer> {
         CliLogging.configure(verbose);
         try (var brat = Brat.builder().build()) {
             // Before anything is printed: a --show-* value the reporter rejects is a bad argument.
+            var reader = new LaunchReader(brat.loader(), brat.environmentReader());
+            if (dryRun != null) {
+                return dryRun(reader);
+            }
             var listeners = List.of(brat.reporter(ConsoleRunReporter.NAME, reporterArgs()));
-            var prepared = new LaunchReader(brat.loader(), brat.environmentReader()).read(launch());
+            var prepared = reader.read(launch());
+            var plan = plan(prepared);
             // The stream core's console reporter writes to, so this line and the report stay in order.
             PrintStream report = System.out;
-            report.println(firstLine(prepared));
+            report.println(firstLine(prepared, shownEnvironment()));
             report.flush();
             var control = controls.get();
             var stopper = InterruptStopper.install(control, spec.commandLine().getErr());
             try {
-                var result = brat.run(
-                        RunPlanner.plan(Selector.ALL, prepared.suite()), prepared.environment(), listeners, control);
+                var result = brat.run(plan, prepared.environment(), listeners, control);
                 return result.failed() ? FAILED : PASSED;
             } finally {
                 stopper.close();
@@ -228,6 +282,48 @@ final class RunCommand implements Callable<Integer> {
             // An Error ends the run as surely as an exception, and is no more evidence about the API.
             return notRun(e.getClass().getSimpleName() + ": " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Prints what would run.
+     *
+     * @param reader reads the suite
+     * @return {@code 0}
+     */
+    private int dryRun(LaunchReader reader) {
+        // A launch naming no environment and no params, so neither is read.
+        var prepared = reader.read(Launch.of(suite).withTemplates(templates));
+        var plan = plan(prepared);
+        // Rendered before the first line is printed, so a failure leaves stdout empty.
+        var lines = dryRun == DryRun.paths ? DryRunRenderer.paths(plan) : DryRunRenderer.tree(plan);
+        if (dryRun == DryRun.tree) {
+            System.out.println(firstLine(prepared, "dry run"));
+        }
+        for (var line : lines) {
+            System.out.println(line);
+        }
+        System.out.flush();
+        return PASSED;
+    }
+
+    /**
+     * What the selection options select, warning on stderr about each excluded tag no request carries.
+     *
+     * @param prepared the launch, read
+     * @return the plan
+     */
+    private RunPlan plan(PreparedRun prepared) {
+        var selector = Selector.ALL
+                .selecting(selected.toArray(String[]::new))
+                .tagged(tags.toArray(String[]::new))
+                .excludingTags(excludedTags.toArray(String[]::new));
+        var plan = RunPlanner.plan(selector, prepared.suite());
+        var err = spec.commandLine().getErr();
+        for (var tag : plan.unmatchedExcludedTags()) {
+            err.println(BratCli.STDERR_PREFIX + "warning: no request carries the excluded tag '" + tag + "'");
+        }
+        err.flush();
+        return plan;
     }
 
     /**
@@ -269,12 +365,13 @@ final class RunCommand implements Callable<Integer> {
 
     /**
      * The line naming what runs: the suite as given, plus the file found when it named a directory,
-     * and the environment as given.
+     * and then {@code against}.
      *
      * @param prepared the launch, read
+     * @param against what it runs against, or that it does not run
      * @return the line
      */
-    private String firstLine(PreparedRun prepared) {
+    private String firstLine(PreparedRun prepared, String against) {
         // By string rather than Path: an argument core accepts, such as a file:-prefixed one, need not
         // be a valid path on every platform.
         var fileName = lastSegment(prepared.environment().suiteLocation());
@@ -285,13 +382,19 @@ final class RunCommand implements Callable<Integer> {
         } else {
             shown = given + File.separator + fileName;
         }
-        String shownEnvironment;
+        return "brat run " + shown + ReportMarkers.PART_SEPARATOR + against;
+    }
+
+    /**
+     * The environment as given.
+     *
+     * @return what the first line says about it
+     */
+    private String shownEnvironment() {
         if (environment == null) {
-            shownEnvironment = "no environment";
-        } else {
-            shownEnvironment = "environment " + (environment.name != null ? environment.name : environment.directory);
+            return "no environment";
         }
-        return "brat run " + shown + ReportMarkers.PART_SEPARATOR + shownEnvironment;
+        return "environment " + (environment.name != null ? environment.name : environment.directory);
     }
 
     /**
@@ -313,7 +416,7 @@ final class RunCommand implements Callable<Integer> {
      */
     private int notRun(String message, Throwable cause) {
         var err = spec.commandLine().getErr();
-        err.println("brat: " + message);
+        err.println(BratCli.STDERR_PREFIX + message);
         if (verbose) {
             cause.printStackTrace(err);
         }

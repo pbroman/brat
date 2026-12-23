@@ -30,6 +30,8 @@ class RunCommandTest {
     private static final String ORDERS = FIXTURES + "/orders";
     private static final String ORDERS_FILE = ORDERS + "/orders.brat.yaml";
 
+    private static final String SHOP = FIXTURES + "/selection/shop.brat.yaml";
+
     private static final String LEVEL = "org.slf4j.simpleLogger.defaultLogLevel";
     private static final String LOG_FILE = "org.slf4j.simpleLogger.logFile";
     private static final String THREAD_NAME = "org.slf4j.simpleLogger.showThreadName";
@@ -444,6 +446,183 @@ class RunCommandTest {
         // then
         assertThat(System.getProperty(LEVEL)).isEqualTo("error");
         assertThat(System.getProperty(LOG_FILE)).isEqualTo("System.err");
+    }
+
+    // ---------- selection ----------
+
+    @Test
+    void run_byTagRunsTheSelectedRequestsAndSaysSo() {
+        // when
+        var result = brat("run", SHOP, "--tag", "smoke");
+
+        // then
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.err()).isEmpty();
+        assertThat(result.out())
+                .contains("log in [setup]", "create an order", "selected       2 of 3 requests   tag smoke")
+                .doesNotContain("refund an order");
+    }
+
+    @Test
+    void run_repeatsEverySelectionOption() {
+        // when - paths and tags must both hold, each kind matching any of its values
+        var result = brat(
+                "run",
+                SHOP,
+                "--select",
+                "shop/log in",
+                "--select",
+                "shop/orders",
+                "--tag",
+                "smoke",
+                "--tag",
+                "wip",
+                "--exclude-tag",
+                "wip",
+                "--exclude-tag",
+                "owner:nobody");
+
+        // then
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.out())
+                .contains("select shop/log in, shop/orders · tag smoke, wip · not tag wip, owner:nobody")
+                .doesNotContain("refund an order");
+    }
+
+    @Test
+    void run_exitsWith2ForASelectionThatMatchesNothingBeforePrintingAnything() {
+        // when
+        var path = brat("run", SHOP, "--select", "shop/ordres");
+        var tag = brat("run", SHOP, "--tag", "smok");
+        var nothingLeft = brat("run", SHOP, "--tag", "smoke", "--exclude-tag", "smoke");
+
+        // then
+        assertThat(List.of(path, tag, nothingLeft)).allSatisfy(result -> {
+            assertThat(result.exitCode()).isEqualTo(2);
+            assertThat(result.out()).isEmpty();
+            assertThat(result.err()).startsWith("brat: ");
+        });
+        assertThat(path.err()).contains("'ordres'", "It holds: log in, orders");
+        assertThat(tag.err()).contains("'smok'");
+    }
+
+    @Test
+    void run_warnsAboutAnExcludedTagNoRequestCarriesAndGoesOn() {
+        // when
+        var result = brat("run", SHOP, "--exclude-tag", "flakey", "--exclude-tag", "wip");
+
+        // then
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.err().lines()).containsExactly("brat: warning: no request carries the excluded tag 'flakey'");
+        assertThat(result.out()).contains("selected       2 of 3 requests");
+    }
+
+    // ---------- --dry-run ----------
+
+    @Test
+    void dryRun_listsWhatWouldRunAndRunsNothing() {
+        // given - a control that would fail the test if a run asked for one
+        Supplier<RunControl> none = () -> {
+            throw new AssertionError("a dry run starts no run");
+        };
+
+        // when
+        var result = brat(none, "run", SHOP, "--tag", "smoke", "--dry-run");
+
+        // then
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.err()).isEmpty();
+        assertThat(result.out().lines())
+                .containsExactly(
+                        "brat run " + SHOP + " · dry run",
+                        "shop",
+                        "  RUN    log in [setup]   (skip if 1 isEqualTo 1)",
+                        "  orders",
+                        "    RUN    create an order    owner:shop, smoke   (skip if 1 isEqualTo 1)",
+                        "-----",
+                        "selected       2 of 3 requests   tag smoke",
+                        "DRY RUN");
+    }
+
+    @Test
+    void dryRun_withPathsPrintsThePathsAlone() {
+        // when
+        var result = brat("run", SHOP, "--dry-run=paths");
+
+        // then
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.out().lines())
+                .containsExactly("shop/log in", "shop/orders/create an order", "shop/orders/refund an order");
+    }
+
+    @Test
+    void dryRun_beforeTheSuiteDoesNotTakeItAsItsValue() {
+        // when
+        var tree = brat("run", "--dry-run", SHOP);
+        var paths = brat("run", "--dry-run=paths", SHOP);
+
+        // then
+        assertThat(tree.exitCode()).isZero();
+        assertThat(tree.out()).endsWith("DRY RUN" + System.lineSeparator());
+        assertThat(paths.exitCode()).isZero();
+        assertThat(paths.out()).startsWith("shop/log in");
+    }
+
+    @Test
+    void dryRun_exitsWith2ForAValueItDoesNotTake() {
+        // when
+        var result = brat("run", SHOP, "--dry-run=path");
+
+        // then
+        assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.err()).contains("--dry-run", "paths");
+        assertThat(result.out()).isEmpty();
+    }
+
+    @Test
+    void dryRun_readsNoEnvironmentAndLooksAtNoOptionOfTheRunItself() {
+        // when - an environment that is not there, and a scope the reporter would reject
+        var named = brat("run", ORDERS, "-e", "nosuch", "--show-response", "some", "-p", "x=${y}", "--dry-run");
+        var directory = brat("run", ORDERS, "--env-dir", "nosuch", "--dry-run");
+
+        // then
+        assertThat(named.exitCode()).isZero();
+        assertThat(named.out()).startsWith("brat run " + Path.of(ORDERS_FILE) + " · dry run");
+        assertThat(directory.exitCode()).isZero();
+    }
+
+    @Test
+    void dryRun_exitsWith2ForASuiteThatDoesNotLoadAndASelectionThatMatchesNothing() {
+        // when
+        var broken = brat("run", FIXTURES + "/broken.brat.yaml", "--dry-run");
+        var unmatched = brat("run", SHOP, "--tag", "smok", "--dry-run=paths");
+
+        // then
+        assertThat(List.of(broken, unmatched)).allSatisfy(result -> {
+            assertThat(result.exitCode()).isEqualTo(2);
+            assertThat(result.out()).isEmpty();
+            assertThat(result.err()).startsWith("brat: ");
+        });
+    }
+
+    @Test
+    void dryRun_warnsAboutAnExcludedTagNoRequestCarriesOnStderrOnly() {
+        // when
+        var result = brat("run", SHOP, "--exclude-tag", "flakey", "--dry-run=paths");
+
+        // then
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.err()).contains("brat: warning: ", "'flakey'");
+        assertThat(result.out().lines()).hasSize(3);
+    }
+
+    @Test
+    void help_listsTheSelectionOptions() {
+        // when
+        var result = brat("run", "--help");
+
+        // then
+        assertThat(result.out()).contains("--select", "--tag", "--exclude-tag", "--dry-run[=paths]");
     }
 
     // ---------- helpers ----------

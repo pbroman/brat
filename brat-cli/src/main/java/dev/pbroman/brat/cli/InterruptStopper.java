@@ -93,7 +93,7 @@ final class InterruptStopper implements AutoCloseable {
      * @param message what the press did
      */
     private void report(String message) {
-        err.println("brat: " + message);
+        err.println(BratCli.STDERR_PREFIX + message);
         err.flush();
     }
 

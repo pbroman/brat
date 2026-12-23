@@ -36,12 +36,22 @@ public record RunPlan(Suite suite, Selector selector, List<PlannedRequest> reque
     }
 
     /**
+     * The requests the plan runs, setup and teardown included.
+     *
+     * @return the selected requests, in the order of {@link #requests}; never {@code null}, empty when
+     *         nothing is selected, unmodifiable
+     */
+    public List<PlannedRequest> selectedRequests() {
+        return requests.stream().filter(PlannedRequest::selected).toList();
+    }
+
+    /**
      * The number of requests the plan runs, setup and teardown included — what "3 of 41" counts first.
      *
      * @return the number of selected requests
      */
     public int selectedCount() {
-        return (int) requests.stream().filter(PlannedRequest::selected).count();
+        return selectedRequests().size();
     }
 
     /**

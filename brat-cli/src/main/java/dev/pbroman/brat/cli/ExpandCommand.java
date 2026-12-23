@@ -103,7 +103,7 @@ final class ExpandCommand implements Callable<Integer> {
      */
     private int notExpanded(String message) {
         var err = spec.commandLine().getErr();
-        err.println("brat: " + message);
+        err.println(BratCli.STDERR_PREFIX + message);
         err.flush();
         return NOT_EXPANDED;
     }

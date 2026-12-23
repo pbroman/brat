@@ -49,6 +49,15 @@ public final class ReportMarkers {
     /** A redirect that was not followed. */
     public static final String REDIRECT = "REDIRECT";
 
+    /** A request that would run, in a listing of what would run. */
+    public static final String RUN = "RUN";
+
+    /** The verdict of a listing of what would run: nothing did. */
+    public static final String DRY_RUN = "DRY RUN";
+
+    /** The line between what a report lists and its summary. */
+    public static final String SUMMARY_RULE = "-----";
+
     /** Separates the parts of one line: {@code 2.9 s · FAILED}, {@code tag smoke · not tag flaky}. */
     public static final String PART_SEPARATOR = " · ";
 

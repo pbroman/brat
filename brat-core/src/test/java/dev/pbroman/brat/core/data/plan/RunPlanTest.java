@@ -35,6 +35,25 @@ class RunPlanTest {
     }
 
     @Test
+    void selectedRequests_areThoseOfEveryPhaseInThePlansOrder() {
+        // when
+        var selected = new RunPlan(SUITE, Selector.ALL, REQUESTS).selectedRequests();
+
+        // then
+        assertThat(selected).extracting(PlannedRequest::name).containsExactly("log in", "a", "c", "log out");
+        assertThatThrownBy(selected::clear).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void selectedRequests_isEmptyWhenNothingIsSelected() {
+        // given
+        var plan = new RunPlan(SUITE, Selector.ALL, List.of(request("b", Phase.MAIN, false)));
+
+        // when / then
+        assertThat(plan.selectedRequests()).isEmpty();
+    }
+
+    @Test
     void selectedCount_countsTheSelectedRequestsOfEveryPhase() {
         // when / then
         assertThat(new RunPlan(SUITE, Selector.ALL, REQUESTS).selectedCount()).isEqualTo(4);
@@ -83,6 +102,26 @@ class RunPlanTest {
     void requests_areEmptyForNull() {
         // when / then
         assertThat(new RunPlan(SUITE, Selector.ALL, null).requests()).isEmpty();
+    }
+
+    @Test
+    void suitePaths_areThoseOfEverySuiteAroundTheRequestTheRootFirst() {
+        // given
+        var planned = new PlannedRequest("s/sub/deeper/x", null, "x", Phase.MAIN, null, null, true);
+
+        // when
+        var suitePaths = planned.suitePaths();
+
+        // then
+        assertThat(suitePaths).containsExactly("s", "s/sub", "s/sub/deeper");
+        assertThatThrownBy(suitePaths::clear).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void suitePaths_isEmptyForAPathNamingNoSuite() {
+        // when / then
+        assertThat(new PlannedRequest("x", null, "x", Phase.MAIN, null, null, true).suitePaths())
+                .isEmpty();
     }
 
     @Test

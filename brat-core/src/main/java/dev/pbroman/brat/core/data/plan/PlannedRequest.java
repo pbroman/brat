@@ -7,13 +7,17 @@
  */
 package dev.pbroman.brat.core.data.plan;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.result.RequestCoordinates;
+
+import static dev.pbroman.brat.core.util.Constants.PATH_DELIMITER;
 
 /**
  * One request of a suite as a {@link RunPlan} sees it: where it is, what it is tagged with, and whether
@@ -39,5 +43,18 @@ public record PlannedRequest(
      */
     public PlannedRequest {
         tags = tags == null ? Set.of() : Collections.unmodifiableSet(new LinkedHashSet<>(tags));
+    }
+
+    /**
+     * The paths of the suites this request is in: of every suite from the root down to the one holding it.
+     *
+     * @return the paths, the root's first; never {@code null}, empty for a path naming no suite, unmodifiable
+     */
+    public List<String> suitePaths() {
+        var suitePaths = new ArrayList<String>();
+        for (var end = path.indexOf(PATH_DELIMITER); end >= 0; end = path.indexOf(PATH_DELIMITER, end + 1)) {
+            suitePaths.add(path.substring(0, end));
+        }
+        return Collections.unmodifiableList(suitePaths);
     }
 }

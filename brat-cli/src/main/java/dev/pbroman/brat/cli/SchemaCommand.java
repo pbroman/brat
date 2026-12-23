@@ -65,7 +65,7 @@ final class SchemaCommand implements Callable<Integer> {
             json = template ? SuiteSchema.templateJson() : SuiteSchema.json();
         } catch (BratException e) {
             var err = spec.commandLine().getErr();
-            err.println("brat: " + e.getMessage());
+            err.println(BratCli.STDERR_PREFIX + e.getMessage());
             err.flush();
             return CommandLine.ExitCode.USAGE;
         }

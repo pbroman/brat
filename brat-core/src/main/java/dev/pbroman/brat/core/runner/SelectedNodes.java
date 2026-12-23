@@ -16,7 +16,6 @@ import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.plan.Selector;
 
 import static dev.pbroman.brat.core.runner.SuitePathUtils.requestsByPath;
-import static dev.pbroman.brat.core.util.Constants.PATH_DELIMITER;
 
 /**
  * What a {@link RunPlan} runs, looked up by path: which requests, which suites hold one, and which vars
@@ -35,22 +34,12 @@ final class SelectedNodes {
 
     private SelectedNodes(RunPlan plan) {
         this.plan = plan;
-        this.selectedRequestPaths = plan.requests().stream()
-                .filter(PlannedRequest::selected)
-                .map(PlannedRequest::path)
+        this.selectedRequestPaths =
+                plan.selectedRequests().stream().map(PlannedRequest::path).collect(Collectors.toSet());
+        this.selectedSuitePaths = plan.selectedRequests().stream()
+                .flatMap(request -> request.suitePaths().stream())
                 .collect(Collectors.toSet());
-        this.selectedSuitePaths = initSuitePaths(selectedRequestPaths);
         this.capturedVars = initCapturedVars(plan, selectedRequestPaths);
-    }
-
-    private static Set<String> initSuitePaths(Set<String> selectedRequestPaths) {
-        var paths = new HashSet<String>();
-        for (var path : selectedRequestPaths) {
-            for (var end = path.lastIndexOf(PATH_DELIMITER); end > 0; end = path.lastIndexOf(PATH_DELIMITER, end - 1)) {
-                paths.add(path.substring(0, end));
-            }
-        }
-        return Set.copyOf(paths);
     }
 
     private static Set<String> initCapturedVars(RunPlan plan, Set<String> selectedRequestPaths) {

@@ -757,6 +757,18 @@ class ConsoleRunReporterTest {
     }
 
     @Test
+    void on_printsThePhaseOnTheAttemptOfASetupOrTeardownRequest() {
+        // when
+        feed(
+                listener(),
+                new AttemptFinished(coordinates("jobs/wait", Phase.SETUP), 1, 10, 9, true, null),
+                new AttemptFinished(coordinates("jobs/drain", Phase.TEARDOWN), 1, 10, 9, true, null));
+
+        // then - as on the request's own line
+        assertThat(collapsed()).contains("wait [setup] — attempt 1/10").contains("drain [teardown] — attempt 1/10");
+    }
+
+    @Test
     void on_printsAnAssertionWithoutAMessageAsItsFuncAlone() {
         // given
         var outcomes = Map.of("a", new InterpolationOutcome("1", "1"));

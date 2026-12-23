@@ -17,12 +17,12 @@ import dev.pbroman.brat.core.api.rendering.OutcomeRenderer;
 import dev.pbroman.brat.core.api.reporting.ReportDetail;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
 import dev.pbroman.brat.core.data.AssertionSeverity;
-import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.result.AssertionResult;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
 import dev.pbroman.brat.core.data.result.RunResult;
 import dev.pbroman.brat.core.data.result.SuiteStatus;
+import dev.pbroman.brat.core.rendering.ReportLayout;
 import dev.pbroman.brat.core.rendering.ReportMarkers;
 import dev.pbroman.brat.core.rendering.ReportText;
 import dev.pbroman.brat.core.rendering.RequestRenderer;
@@ -78,7 +78,7 @@ final class ConsoleRunListener implements RunListener {
         switch (event) {
             // the first suite header is the start, so nothing prints
             case RunEvent.RunStarted started -> mask = started.mask();
-            case RunEvent.SuiteEntered entered -> out.println(indent(depth(entered.path())) + entered.name());
+            case RunEvent.SuiteEntered entered -> out.println(ReportLayout.indent(entered.path()) + entered.name());
             case RunEvent.RequestStarted started -> {
                 // a request prints once, when it has finished
             }
@@ -98,18 +98,20 @@ final class ConsoleRunListener implements RunListener {
         } else {
             outcome = attempt.conditionMet() ? "condition met" : "condition not met";
         }
-        out.println(
-                indent(depth(coordinates.path())) + column("...") + coordinates.name() + ReportMarkers.DASH + "attempt "
-                        + attempt.attempt() + "/" + attempt.maxAttempts() + ", " + outcome + " ("
-                        + duration(attempt.roundTripTimeMs()) + ")");
+        out.println(ReportLayout.indent(coordinates.path())
+                + ReportLayout.requestLine("...", coordinates.name(), coordinates.phase()) + ReportMarkers.DASH
+                + "attempt "
+                + attempt.attempt() + "/" + attempt.maxAttempts() + ", " + outcome + " ("
+                + duration(attempt.roundTripTimeMs()) + ")");
     }
 
     private void requestFinished(RequestResult result) {
         var coordinates = result.coordinates();
         count(result.status(), result.failed());
 
-        out.println(indent(depth(coordinates.path())) + RequestRenderer.headline(result, mask, detail.showSecrets()));
-        var detailIndent = indent(depth(coordinates.path())) + RequestRenderer.DETAIL_INDENT;
+        out.println(
+                ReportLayout.indent(coordinates.path()) + RequestRenderer.headline(result, mask, detail.showSecrets()));
+        var detailIndent = ReportLayout.indent(coordinates.path()) + RequestRenderer.DETAIL_INDENT;
         for (var detailLine : RequestRenderer.lines(result, detail, mask, renderer)) {
             out.println(detailIndent + detailLine);
         }
@@ -155,7 +157,7 @@ final class ConsoleRunListener implements RunListener {
     private void suiteExited(RunEvent.SuiteExited exited) {
         suites++;
         var name = exited.path().substring(exited.path().lastIndexOf('/') + 1);
-        var indent = indent(depth(exited.path()) + 1);
+        var indent = ReportLayout.indent(exited.path()) + ReportMarkers.INDENT;
         switch (exited.status()) {
             case SuiteStatus.Completed completed -> {
                 // a completed suite needs no line of its own
@@ -176,15 +178,15 @@ final class ConsoleRunListener implements RunListener {
     }
 
     private void summary(RunResult result) {
-        out.println("-----");
+        out.println(ReportMarkers.SUMMARY_RULE);
         if (!result.plan().selector().selectsAll()) {
-            out.println(selected(result.plan()));
+            out.println(ReportLayout.selected(result.plan()));
         }
-        out.println(row("requests", requests)
+        out.println(ReportLayout.row("requests", requests)
                 + part(COUNT_PASSED, requestsPassed)
                 + part(COUNT_FAILED, requestsFailed)
                 + part(COUNT_SKIPPED, requestsSkipped));
-        out.println(row("assertions", assertions)
+        out.println(ReportLayout.row("assertions", assertions)
                 + part(COUNT_PASSED, assertionsPassed)
                 + part(COUNT_FAILED, assertionsFailed)
                 + part("warned", assertionsWarned));
@@ -193,7 +195,7 @@ final class ConsoleRunListener implements RunListener {
         }
         if (suitesAborted + suitesSkipped + suitesCancelled > 0) {
             var parts = new ArrayList<String>();
-            parts.add(row("suites", suites));
+            parts.add(ReportLayout.row("suites", suites));
             if (suitesAborted > 0) {
                 parts.add(part("aborted", suitesAborted));
             }
@@ -216,37 +218,8 @@ final class ConsoleRunListener implements RunListener {
         out.println(duration(result.elapsedMs()) + ReportMarkers.PART_SEPARATOR + verdict);
     }
 
-    /** The row saying a run was partial: how many of the suite's requests were selected, and by what. */
-    private static String selected(RunPlan plan) {
-        return row("selected", plan.selectedCount()) + " of " + plan.requestCount() + " requests   "
-                + plan.selector().describe();
-    }
-
-    private static String row(String label, int total) {
-        return String.format("%-11s %4d", label, total);
-    }
-
     private static String part(String label, int count) {
         return String.format("   %s %d", label, count);
-    }
-
-    /** Pads a request line's marker so that the names after it line up. */
-    private static String column(String marker) {
-        return String.format("%-7s", marker);
-    }
-
-    private static int depth(String path) {
-        var depth = 0;
-        for (var i = 0; i < path.length(); i++) {
-            if (path.charAt(i) == '/') {
-                depth++;
-            }
-        }
-        return depth;
-    }
-
-    private static String indent(int depth) {
-        return ReportMarkers.INDENT.repeat(depth);
     }
 
     private static String duration(long ms) {
