@@ -109,9 +109,30 @@ public final class Constants {
     /**
      * Separates the segments of a node's path, which is built from the suite and request names from
      * the root down. {@code /} is illegal inside a name for this reason, so a path stays readable in
-     * a report and typeable as {@code --select "happy path/create an order"}.
+     * a report and typeable as {@code --select "order api/happy path/create an order"}.
      */
     public static final String PATH_DELIMITER = "/";
+
+    /**
+     * Opens the case's part of the name a case gives its request or sub-suite: {@code create [empty]} is
+     * the case {@code empty} of {@code create}. A path segment naming no node selects the nodes named after
+     * it this way.
+     */
+    public static final String CASE_NAME_OPEN = " [";
+
+    /** Closes the case's part of the name a case gives its request or sub-suite; see {@link #CASE_NAME_OPEN}. */
+    public static final String CASE_NAME_CLOSE = "]";
+
+    /**
+     * What a tag must match, whole: lower-case letters, digits, {@code -}, {@code _}, {@code .} and
+     * {@code :}, starting with a letter or a digit. Restricted so that a list of tags needs no escaping
+     * wherever it is written as one string, and lower case so that a tag has one spelling.
+     */
+    public static final String TAG_PATTERN = "[a-z0-9][a-z0-9._:-]*";
+
+    /** What {@link #TAG_PATTERN} allows, in words, for a message refusing a tag. */
+    public static final String TAG_RULE =
+            "lower-case letters, digits, '-', '_', '.' and ':', starting with a letter or a digit";
 
     // Condition constants
     // Func names are the canonical spelling a suite author is offered; matching normalises them.

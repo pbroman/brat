@@ -32,7 +32,8 @@ import dev.pbroman.brat.core.data.HttpBody;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.RequestOptions;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.HttpResponse;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.launch.Environment;
@@ -61,8 +62,9 @@ class BratReporterTest {
 
     private final Environment environment = Environment.of(Map.of("baseUrl", "http://localhost:8080"), Map.of());
 
-    private final TestSuite suite = new TestSuite(
+    private final Suite suite = new Suite(
             "suite",
+            null,
             null,
             null,
             null,
@@ -73,6 +75,7 @@ class BratReporterTest {
             null,
             List.of(new Request(
                     "r",
+                    null,
                     null,
                     null,
                     null,
@@ -571,7 +574,7 @@ class BratReporterTest {
         var mine = new RecordingListener();
 
         // when
-        brat.run(suite, environment, List.of(mine), RunControl.create());
+        brat.run(RunPlanner.plan(Selector.ALL, suite), environment, List.of(mine), RunControl.create());
 
         // then
         assertThat(recording.listeners).hasSize(createdAtBuild);
@@ -583,12 +586,15 @@ class BratReporterTest {
         // given - a missing body file fails before RunStarted
         var definition =
                 new HttpRequestDefinition("http://url", "POST", HttpBody.file("file:/no/such/body.json"), null);
-        var request = new Request("create", null, null, null, null, null, null, null, null, definition, null, null);
-        var failing = new TestSuite("suite", null, null, null, null, null, null, null, null, List.of(request), null);
+        var request =
+                new Request("create", null, null, null, null, null, null, null, null, null, definition, null, null);
+        var failing = new Suite("suite", null, null, null, null, null, null, null, null, null, List.of(request), null);
         var mine = new RecordingListener();
 
         // when
-        assertThatThrownBy(() -> builder().build().run(failing, environment, List.of(mine), RunControl.create()))
+        assertThatThrownBy(() -> builder()
+                        .build()
+                        .run(RunPlanner.plan(Selector.ALL, failing), environment, List.of(mine), RunControl.create()))
                 .isInstanceOf(BratException.class);
 
         // then - so a listener acquiring on RunStarted never holds anything

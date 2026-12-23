@@ -19,7 +19,6 @@ import dev.pbroman.brat.core.api.reporting.ReportDetail;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
 import dev.pbroman.brat.core.data.AssertionSeverity;
 import dev.pbroman.brat.core.data.ConfigData;
-import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.result.AssertionResult;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
@@ -41,10 +40,6 @@ public final class RequestRenderer {
      * spaces, so the detail starts beneath the request's name rather than its verdict.
      */
     public static final String DETAIL_INDENT = " ".repeat(9);
-
-    private static final String INDENT = "  ";
-
-    private static final String DASH = " — ";
 
     /** The outcome key of an assertion's message, which its header line already shows. */
     private static final String MESSAGE = "message";
@@ -82,25 +77,15 @@ public final class RequestRenderer {
             verdict = result.failed() ? ReportMarkers.FAIL : ReportMarkers.PASS;
         }
         var coordinates = result.coordinates();
-        var line = new StringBuilder(String.format("%-7s", verdict))
-                .append(coordinates.name())
-                .append(tag(coordinates.phase()));
+        var line = new StringBuilder(ReportLayout.requestLine(verdict, coordinates.name(), coordinates.phase()));
         if (!(status instanceof RequestStatus.Skipped)) {
             line.append(" (").append(ReportText.duration(result.elapsedMs())).append(')');
         }
         var reason = reason(status);
         if (reason != null) {
-            line.append(DASH).append(ReportText.shown(reason, mask, showSecrets));
+            line.append(ReportMarkers.DASH).append(ReportText.shown(reason, mask, showSecrets));
         }
         return line.toString();
-    }
-
-    private static String tag(Phase phase) {
-        return switch (phase) {
-            case SETUP -> " [setup]";
-            case TEARDOWN -> " [teardown]";
-            case MAIN -> "";
-        };
     }
 
     private static String reason(RequestStatus status) {
@@ -157,7 +142,7 @@ public final class RequestRenderer {
             }
         }
         for (var capture : result.responseActionsResult().captureFailures()) {
-            lines.add(ReportMarkers.CAPTURE + " " + capture.name() + DASH
+            lines.add(ReportMarkers.CAPTURE + " " + capture.name() + ReportMarkers.DASH
                     + ReportText.shown(capture.message(), mask, detail.showSecrets()));
         }
         if (detail.showsRequest(result) && result.requestDefinition() instanceof ConfigData sent) {
@@ -187,7 +172,9 @@ public final class RequestRenderer {
         lines.add(
                 assertion.message() == null
                         ? header
-                        : header + DASH + ReportText.shown(assertion.message(), mask, detail.showSecrets()));
+                        : header
+                                + ReportMarkers.DASH
+                                + ReportText.shown(assertion.message(), mask, detail.showSecrets()));
         if (condition.isInterpolated()) {
             var outcomes = new LinkedHashMap<>(condition.getOutcomes());
             outcomes.remove(MESSAGE);
@@ -214,7 +201,7 @@ public final class RequestRenderer {
         }
         return renderer.render(RenderKinds.CONSOLE, new RenderTarget(target.label(), outcomes))
                 .lines()
-                .map(line -> INDENT + line)
+                .map(line -> ReportMarkers.INDENT + line)
                 .toList();
     }
 }

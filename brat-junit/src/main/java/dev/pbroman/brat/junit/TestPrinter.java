@@ -71,7 +71,7 @@ final class TestPrinter {
         if (output.quiet()) {
             return;
         }
-        out.println(verdict + " " + name + " — "
+        out.println(verdict + " " + name + ReportMarkers.DASH
                 + ReportText.shown(reason, mask, output.detail().showSecrets()));
         out.flush();
     }

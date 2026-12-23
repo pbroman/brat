@@ -32,7 +32,10 @@ import dev.pbroman.brat.core.auth.AuthHandlerRegistry;
 import dev.pbroman.brat.core.auth.BasicAuthHandler;
 import dev.pbroman.brat.core.auth.BearerAuthHandler;
 import dev.pbroman.brat.core.auth.NoneAuthHandler;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
+import dev.pbroman.brat.core.data.plan.PlannedRequest;
+import dev.pbroman.brat.core.data.plan.RunPlan;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RunResult;
 import dev.pbroman.brat.core.data.result.SuiteError;
@@ -91,7 +94,7 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  * <strong>Wiring is separate from running</strong> because they take different inputs. What a runner
  * is made of — rules, functions, secrets provider factories, the request handler — is fixed for the
  * process; what a run needs is a suite and an environment. So {@code Brat.builder()} is called once
- * and {@link #run(TestSuite, Environment)} as often as wanted.
+ * and {@link #run(Suite, Environment)} as often as wanted.
  *
  * <pre>{@code
  * try (var brat = Brat.builder().build()) {
@@ -107,7 +110,7 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  * <p>
  * <strong>Secrets are per run, not per runner.</strong> A secrets provider's own parameters are
  * interpolated against the run's namespaces, so the provider chain — and the interpolation the rest
- * of the run resolves through — is built inside {@link #run(TestSuite, Environment)}. A runner is
+ * of the run resolves through — is built inside {@link #run(Suite, Environment)}. A runner is
  * therefore safe to keep and reuse, and two runs never share a provider.
  * <p>
  * <strong>This is the batteries-included path, not the only one.</strong> The builder accepts
@@ -205,7 +208,7 @@ public final class Brat implements AutoCloseable {
 
     /**
      * Rejects a default reporter this runner cannot create a listener for, so that the mistake fails
-     * the build rather than every {@link #run(TestSuite, Environment)}.
+     * the build rather than every {@link #run(Suite, Environment)}.
      * <p>
      * Each default is looked up and created once with empty arguments — the arguments a default
      * reporter always gets — and the listener is discarded. That is safe because creating a listener
@@ -373,7 +376,7 @@ public final class Brat implements AutoCloseable {
      * chain is built from the environment's configuration against those namespaces; the interpolation
      * layer is composed around it; then the tree is walked, each request running through a
      * {@code RequestProcessor}. The order of the walk — setup, main and teardown at every level — is
-     * {@code TestSuiteRunner}'s, and is what the suite-author documentation describes.
+     * {@code SuiteRunner}'s, and is what the suite-author documentation describes.
      * <p>
      * Nothing about a request escapes as an exception: a definition that cannot be interpolated, a
      * failed assertion and a failed capture all become data on that request's result. What throws is
@@ -394,20 +397,20 @@ public final class Brat implements AutoCloseable {
      *         not exist, or if the run cannot be assembled — a secrets source naming an unregistered
      *         provider type, say
      */
-    public RunResult run(TestSuite suite, Environment environment) {
+    public RunResult run(Suite suite, Environment environment) {
         nonNull(suite, "The suite to run must not be null");
         nonNull(environment, "The environment to run against must not be null");
         var listeners =
                 defaultReporters.stream().map(name -> reporter(name, Map.of())).toList();
-        return run(suite, environment, listeners, RunControl.create());
+        return run(RunPlanner.plan(Selector.ALL, suite), environment, listeners, RunControl.create());
     }
 
     /**
      * Creates the listener the named reporter reports one run with, for passing to
-     * {@link #run(TestSuite, Environment, List, RunControl)}.
+     * {@link #run(RunPlan, Environment, List, RunControl)}.
      *
      * <pre>{@code
-     * brat.run(suite, environment, List.of(brat.reporter("console", Map.of("response", "all"))), control);
+     * brat.run(plan, environment, List.of(brat.reporter("console", Map.of("response", "all"))), control);
      * }</pre>
      *
      * Every call creates a fresh listener. It belongs to one run: handing the same listener to a
@@ -432,7 +435,23 @@ public final class Brat implements AutoCloseable {
     }
 
     /**
-     * Runs {@code suite}, reporting events as they happen and stopping when asked.
+     * Runs the requests {@code plan} selects, reporting events as they happen and stopping when asked.
+     *
+     * <pre>{@code
+     * var plan = RunPlanner.plan(Selector.ALL.tagged("smoke"), suite);
+     * var result = brat.run(plan, environment, listeners, control);
+     * }</pre>
+     *
+     * Each {@linkplain PlannedRequest#selected() selected} request runs as in a full run, in the same order.
+     * A request that is not selected is not sent and appears in no event and no result, and neither does a
+     * suite with no selected request in it or beneath it. Such a suite's {@code setVars} are still computed,
+     * so a selected request can read them; a failure computing them fails only a request that reads the var,
+     * not the run. As in a full run, nothing beneath a suite that is skipped or aborted on entry is
+     * computed. A var declared beneath a skipped one stays unset, and reads as empty; one beneath a suite
+     * outside the selection that is aborted fails the request that reads it, naming that suite and why.
+     * <p>
+     * A var that only unselected requests would have captured fails the request that reads it, naming a
+     * request that was not selected.
      * <p>
      * {@code RunStarted} is delivered before any other event and, once it has been, {@code RunFinished}
      * <strong>exactly once</strong> — on success, on cancellation and on a fatal error alike — so a
@@ -443,6 +462,9 @@ public final class Brat implements AutoCloseable {
      * mask; a reporting bug must not turn a green suite red.
      * <p>
      * Exactly {@code listeners} are called: the default reporters are not added.
+     * <p>
+     * {@code RunStarted} and the result both carry {@code plan} itself, so a listener knows from the start,
+     * and a reader of the result afterwards, whether this was the whole suite.
      * <p>
      * <strong>{@code RunStarted} carries the run's {@link ValueMask mask}</strong>, filled as the run
      * goes: every value a secrets provider returns is added as a secret when it is returned, and before
@@ -460,28 +482,29 @@ public final class Brat implements AutoCloseable {
      * cannot be resolved aborts the run <em>before</em> it is announced, so no listener is left holding
      * a request that never ends.
      *
-     * @param suite the suite to run; must not be {@code null}
-     * @param environment the launch namespaces and secrets configuration for this run; never
+     * @param plan what to run, from {@link RunPlanner#plan}; must not be {@code null}
+     * @param environment the launch namespaces and secrets configuration for this run; must not be
      *        {@code null}
      * @param listeners the listeners to deliver events to, in the order they are called; never
      *        {@code null}, possibly empty
      * @param runControl the channel a listener or the caller stops the run through; never
      *        {@code null}
      * @return the run's record, with {@code cancelled} set if the run was stopped or cancelled
-     * @throws BratException under the same conditions as {@link #run(TestSuite, Environment)}, or if
-     *         {@code listeners} or {@code runControl} is {@code null}
+     * @throws BratException under the same conditions as {@link #run(Suite, Environment)}, body files
+     *         being checked for the selected requests only, or if {@code plan}, {@code listeners} or
+     *         {@code runControl} is {@code null}
      */
-    public RunResult run(TestSuite suite, Environment environment, List<RunListener> listeners, RunControl runControl) {
-        nonNull(suite, "The suite to run must not be null");
+    public RunResult run(RunPlan plan, Environment environment, List<RunListener> listeners, RunControl runControl) {
+        nonNull(plan, "The plan to run must not be null");
         nonNull(environment, "The environment to run against must not be null");
         nonNull(listeners, "The listeners must not be null");
         nonNull(runControl, "The run control must not be null");
         requireOpen();
         // Before the first event: a body file that is not there is a launch failure, not a run that
         // started and then went wrong.
-        BodyFileChecks.check(suite, environment.suiteLocation());
+        BodyFileChecks.check(plan, environment.suiteLocation());
 
-        return new Run(collaborators, listeners, runControl).execute(suite, environment);
+        return new Run(collaborators, listeners, runControl).execute(plan, environment);
     }
 
     /**
@@ -490,7 +513,7 @@ public final class Brat implements AutoCloseable {
      * The launch is read with this runner's own {@link #loader()} and {@link #environmentReader()} —
      * the suite file, then the environment directory if it names one — and the suite's location is
      * handed to the environment, so a bare path in the suite resolves next to the suite file. Then it
-     * runs exactly as {@link #run(TestSuite, Environment)} runs.
+     * runs exactly as {@link #run(Suite, Environment)} runs.
      * <p>
      * <strong>Reading happens before the run starts.</strong> A launch that cannot be read throws
      * before any event is delivered, as a body file that is not there does.
@@ -499,7 +522,7 @@ public final class Brat implements AutoCloseable {
      * @return the run's record
      * @throws BratException if {@code launch} is {@code null}, for anything reading it rejects — see
      *         {@link LaunchReader#read(Launch)} — or under the same conditions as
-     *         {@link #run(TestSuite, Environment)}
+     *         {@link #run(Suite, Environment)}
      */
     public RunResult run(Launch launch) {
         var prepared = read(launch);
@@ -510,7 +533,7 @@ public final class Brat implements AutoCloseable {
      * Reads {@code launch} and runs it, reporting to {@code listeners} and stopping when asked.
      * <p>
      * Reads the launch as {@link #run(Launch)} does, before any event, then runs exactly as
-     * {@link #run(TestSuite, Environment, List, RunControl)} runs — exactly {@code listeners} are
+     * {@link #run(RunPlan, Environment, List, RunControl)} runs — exactly {@code listeners} are
      * called.
      *
      * @param launch the launch to read and run; must not be {@code null}
@@ -518,13 +541,13 @@ public final class Brat implements AutoCloseable {
      * @param runControl the channel the run is stopped through; must not be {@code null}
      * @return the run's record
      * @throws BratException if any argument is {@code null}, for anything reading the launch rejects,
-     *         or under the same conditions as {@link #run(TestSuite, Environment, List, RunControl)}
+     *         or under the same conditions as {@link #run(RunPlan, Environment, List, RunControl)}
      */
     public RunResult run(Launch launch, List<RunListener> listeners, RunControl runControl) {
         nonNull(listeners, "The listeners must not be null");
         nonNull(runControl, "The run control must not be null");
         var prepared = read(launch);
-        return run(prepared.suite(), prepared.environment(), listeners, runControl);
+        return run(RunPlanner.plan(Selector.ALL, prepared.suite()), prepared.environment(), listeners, runControl);
     }
 
     /**
@@ -783,7 +806,7 @@ public final class Brat implements AutoCloseable {
         }
 
         /**
-         * Sets which reporters report a run started with {@link Brat#run(TestSuite, Environment)},
+         * Sets which reporters report a run started with {@link Brat#run(Suite, Environment)},
          * replacing the previous setting. Unless this is called, the default is the console reporter
          * alone, {@code ["console"]}. An empty list makes such a run silent.
          * <p>

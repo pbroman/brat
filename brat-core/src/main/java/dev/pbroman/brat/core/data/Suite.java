@@ -31,6 +31,10 @@ import static dev.pbroman.brat.core.util.Constants.CONSTANTS;
  *        requires it, requires it to be unique among its siblings, and rejects a {@code /} in it —
  *        this type enforces none of that, so a directly-constructed instance may hold anything
  * @param description optional prose, shown in reports and read by nothing
+ * @param tags this suite's own tags, as written, in declaration order; never {@code null}. Every request beneath it
+ *        carries them too. The loader
+ *        holds them to {@link Constants#TAG_PATTERN} and rejects a tag listed twice — this type enforces
+ *        neither
  * @param constants fixed values read as {@code ${constants.x}}; never {@code null}. Flat: a value
  *        written nested is held under its dotted key, so {@code db: {host: x}} is read as
  *        {@code ${constants.db.host}}. Literal: no value holds a {@code ${...}} token
@@ -52,9 +56,10 @@ import static dev.pbroman.brat.core.util.Constants.CONSTANTS;
  * @param requests this suite's own requests, in declaration order; never {@code null}
  * @param subSuites nested suites, in declaration order; never {@code null}
  */
-public record TestSuite(
+public record Suite(
         String name,
         String description,
+        List<String> tags,
         Map<String, Object> constants,
         Map<String, String> setVars,
         Auth auth,
@@ -63,7 +68,7 @@ public record TestSuite(
         Condition skipCondition,
         Map<String, String> requestHandlers,
         List<Request> requests,
-        List<TestSuite> subSuites) {
+        List<Suite> subSuites) {
 
     /**
      * Defaults every collection to empty, copies the mutable arguments, and flattens {@code constants}
@@ -78,7 +83,8 @@ public record TestSuite(
      *         hold one key twice, or if any of its values holds a {@code ${...}} token — each naming the
      *         key as {@code constants.<key>} and never the value
      */
-    public TestSuite {
+    public Suite {
+        tags = tags == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(tags));
         constants = constants == null ? Map.of() : NamespaceUtils.flattenLiteral(constants, CONSTANTS);
         setVars = setVars == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(setVars));
         requestHandlers =

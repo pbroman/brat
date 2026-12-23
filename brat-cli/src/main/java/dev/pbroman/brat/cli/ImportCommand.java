@@ -169,7 +169,7 @@ final class ImportCommand implements Callable<Integer> {
      */
     private int notImported(String message, Throwable cause) {
         var err = spec.commandLine().getErr();
-        err.println("brat: " + message);
+        err.println(BratCli.STDERR_PREFIX + message);
         if (verbose) {
             cause.printStackTrace(err);
         }

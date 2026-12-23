@@ -32,12 +32,13 @@ import dev.pbroman.brat.core.api.rendering.OutcomeRenderer;
 import dev.pbroman.brat.core.api.reporting.ReporterContext;
 import dev.pbroman.brat.core.api.reporting.RunReporter;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
-import dev.pbroman.brat.core.data.Phase;
+import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
 import dev.pbroman.brat.core.data.result.RunResult;
 import dev.pbroman.brat.core.data.result.SuiteStatus;
 import dev.pbroman.brat.core.launch.PreparedRun;
+import dev.pbroman.brat.core.rendering.ReportLayout;
 import dev.pbroman.brat.core.rendering.ReportMarkers;
 import dev.pbroman.brat.core.rendering.ReportText;
 import dev.pbroman.brat.core.rendering.RequestRenderer;
@@ -56,9 +57,6 @@ final class RunBridge {
 
     /** The name the bridge's reporter is registered under on the runner it builds. */
     static final String REPORTER = "brat-junit";
-
-    private static final String DASH = " — ";
-    private static final String INDENT = "  ";
 
     private RunBridge() {
         // static entry point only
@@ -87,12 +85,33 @@ final class RunBridge {
      *
      * @param brat a runner from {@link #newBrat()}, owned from here on; never {@code null}
      * @param prepared the suite and its environment, read by {@code brat}; never {@code null}
+     * @param plan which of the suite's requests run; never {@code null}
      * @param output what the tests print, and the detail a failure carries; never {@code null}
      * @return the tests
      */
-    static Stream<DynamicNode> nodes(Brat brat, PreparedRun prepared, Output output) {
-        var run = new Run(brat, prepared, output);
+    static Stream<DynamicNode> nodes(Brat brat, PreparedRun prepared, RunPlan plan, Output output) {
+        var run = new Run(brat, prepared, plan, output);
         return stream(new Level(run, prepared.suite().name(), Run.TOP, true)).onClose(run::close);
+    }
+
+    /**
+     * Returns the tests of a suite that is not run at all: the one a skipped suite holds.
+     *
+     * @param name the suite's name; never {@code null}
+     * @param reason why it is not run; never {@code null}
+     * @param output what the test prints; never {@code null}
+     * @return the one test
+     */
+    static Stream<DynamicNode> skipped(String name, String reason, Output output) {
+        return Stream.of(skippedTest(name, reason, output, new ValueMask()));
+    }
+
+    /** The test standing for a suite that was skipped. */
+    private static DynamicTest skippedTest(String name, String reason, Output output, ValueMask mask) {
+        return DynamicTest.dynamicTest(name + ": skipped", () -> {
+            TestPrinter.end(System.out, ReportMarkers.SKIPPED, name, reason, output, mask);
+            throw new TestAbortedException(ReportText.shown(reason, mask, false));
+        });
     }
 
     private static Stream<DynamicNode> stream(Iterator<DynamicNode> nodes) {
@@ -111,6 +130,7 @@ final class RunBridge {
 
         private final Brat brat;
         private final PreparedRun prepared;
+        private final RunPlan plan;
         private final Events events;
         private final RunControl control = RunControl.create();
         private final Output output;
@@ -129,9 +149,10 @@ final class RunBridge {
 
         private volatile ValueMask mask = new ValueMask();
 
-        Run(Brat brat, PreparedRun prepared, Output output) {
+        Run(Brat brat, PreparedRun prepared, RunPlan plan, Output output) {
             this.brat = brat;
             this.prepared = prepared;
+            this.plan = plan;
             this.output = output;
             this.events = (Events) brat.reporter(REPORTER, Map.of());
         }
@@ -244,12 +265,17 @@ final class RunBridge {
 
         private void run() {
             try {
-                brat.run(prepared.suite(), prepared.environment(), List.of(events), control);
+                brat.run(plan, prepared.environment(), List.of(events), control);
             } catch (RuntimeException | Error e) {
                 if (!events.finished()) {
                     // failed before the walk could report its end: report it as the end
                     events.on(new RunEvent.RunFinished(new RunResult(
-                            List.of(), List.of(), 0, false, e.getClass().getSimpleName() + ": " + e.getMessage())));
+                            plan,
+                            List.of(),
+                            List.of(),
+                            0,
+                            false,
+                            e.getClass().getSimpleName() + ": " + e.getMessage())));
                 }
             } finally {
                 brat.close();
@@ -372,7 +398,7 @@ final class RunBridge {
                 var coordinates = started.coordinates();
                 var requestNo = coordinates.requestNo();
                 return DynamicTest.dynamicTest(
-                        coordinates.name() + tag(coordinates.phase()), () -> execute(run, requestNo));
+                        ReportLayout.named(coordinates.name(), coordinates.phase()), () -> execute(run, requestNo));
             }
             if (event instanceof RunEvent.SuiteExited exited) {
                 // a sub-suite ends here; the suite itself still reads on, to the run's end and its error
@@ -392,11 +418,7 @@ final class RunBridge {
                 });
             }
             if (status instanceof SuiteStatus.Skipped skipped) {
-                var reason = run.shown(skipped.reason());
-                return DynamicTest.dynamicTest(name + ": skipped", () -> {
-                    TestPrinter.end(System.out, ReportMarkers.SKIPPED, name, skipped.reason(), run.output, run.mask);
-                    throw new TestAbortedException(reason);
-                });
+                return skippedTest(name, skipped.reason(), run.output, run.mask);
             }
             return null;
         }
@@ -450,20 +472,12 @@ final class RunBridge {
         }
         var lines = new ArrayList<String>();
         var header = result.coordinates().name();
-        lines.add(reason == null ? header : header + DASH + run.shown(reason));
+        lines.add(reason == null ? header : header + ReportMarkers.DASH + run.shown(reason));
         var detail = RequestRenderer.lines(result, run.output.detail(), run.mask, run.events.renderer());
         for (var line : detail) {
-            lines.add(INDENT + line);
+            lines.add(ReportMarkers.INDENT + line);
         }
         throw new AssertionFailedError(String.join(System.lineSeparator(), lines));
-    }
-
-    private static String tag(Phase phase) {
-        return switch (phase) {
-            case SETUP -> " [setup]";
-            case TEARDOWN -> " [teardown]";
-            case MAIN -> "";
-        };
     }
 
     /** Creates, per run, the listener putting the run's events on a queue the bridge reads. */

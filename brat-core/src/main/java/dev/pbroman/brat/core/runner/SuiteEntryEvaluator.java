@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.Optional;
 
 import dev.pbroman.brat.core.api.interpolation.Interpolation;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.result.SuiteStatus;
 import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.exception.BratException;
@@ -72,7 +72,7 @@ class SuiteEntryEvaluator {
      *         A suite declaring neither yields empty.
      * @throws BratException if {@code suite} or {@code runtimeData} is {@code null}
      */
-    Optional<SuiteStatus> enter(TestSuite suite, RuntimeData runtimeData) {
+    Optional<SuiteStatus> enter(Suite suite, RuntimeData runtimeData) {
         Require.nonNull(suite, "The suite must not be null");
         Require.nonNull(runtimeData, "The runtimeData must not be null");
 

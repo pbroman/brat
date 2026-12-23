@@ -1,0 +1,34 @@
+# For selecting and listing. A run needs no server: nothing listens on port 1, and every request here is
+# skipped, or never selected.
+name: shop
+tags:
+  - owner:shop
+
+requests:
+  - name: log in
+    phase: setup
+    skipCondition:
+      a: "1"
+      func: isEqualTo
+      b: "1"
+    requestDefinition:
+      url: "http://localhost:1/login"
+
+subSuites:
+  - name: orders
+    requests:
+      - name: create an order
+        tags:
+          - smoke
+        skipCondition:
+          a: "1"
+          func: isEqualTo
+          b: "1"
+        requestDefinition:
+          url: "http://localhost:1/orders"
+
+      - name: refund an order
+        tags:
+          - wip
+        requestDefinition:
+          url: "http://localhost:1/refunds"

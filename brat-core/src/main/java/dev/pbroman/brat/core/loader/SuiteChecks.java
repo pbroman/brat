@@ -8,18 +8,25 @@
 package dev.pbroman.brat.core.loader;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import dev.pbroman.brat.core.data.Auth;
+import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Request;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.Constants;
 import org.apache.commons.lang3.StringUtils;
 
 import static dev.pbroman.brat.core.util.Constants.PATH_DELIMITER;
+import static dev.pbroman.brat.core.util.Constants.TAG_PATTERN;
+import static dev.pbroman.brat.core.util.Constants.TAG_RULE;
 import static dev.pbroman.brat.core.util.Constants.TOKEN_PREFIX;
 
 /**
@@ -39,6 +46,8 @@ import static dev.pbroman.brat.core.util.Constants.TOKEN_PREFIX;
  */
 final class SuiteChecks {
 
+    private static final Pattern TAG = Pattern.compile(TAG_PATTERN);
+
     private SuiteChecks() {
         // utility class
     }
@@ -53,14 +62,15 @@ final class SuiteChecks {
      * @throws BratException on the first rule a node breaks: a missing
      *         name, a {@code /} inside one, two siblings sharing one, two requests sharing an
      *         {@code id}, {@code constants} below the root, a {@code repeatUntil} with no
-     *         {@code condition}, or an {@code auth} breaking {@link #checkAuth}'s rules. Two siblings sharing
+     *         {@code condition}, an {@code auth} breaking {@link #checkAuth}'s rules, or {@code tags}
+     *         breaking {@link #checkTags}'s. Two siblings sharing
      *         a name and two requests sharing an id are reported at the second, the message naming where the
      *         first is, and — when both values were written at one place and copied by the loader — saying
      *         how to tell them apart: for a value copied into each case of a request, an {@code id} set on
      *         each case; for a value a template gives at each use, one built from an arg, or for a name, a
      *         {@code name:} beside {@code template:}
      */
-    static void check(TestSuite suite, YamlDocument document, String origin, Set<String> authTypes) {
+    static void check(Suite suite, YamlDocument document, String origin, Set<String> authTypes) {
         var ids = new HashMap<String, String>();
         checkSuite(suite, "", true, ids, document, origin, authTypes);
     }
@@ -77,7 +87,7 @@ final class SuiteChecks {
      * @param authTypes the auth types a token-free {@code type} may name
      */
     private static void checkSuite(
-            TestSuite suite,
+            Suite suite,
             String pointer,
             boolean isRoot,
             Map<String, String> ids,
@@ -86,6 +96,9 @@ final class SuiteChecks {
             Set<String> authTypes) {
         checkName(suite.name(), pointer, document, origin);
         checkAuth(suite.auth(), pointer + "/auth", authTypes, document, origin);
+        if (!suite.tags().isEmpty()) {
+            checkTags(suite.tags(), Phase.MAIN, pointer, document, origin);
+        }
         if (!isRoot && !suite.constants().isEmpty()) {
             throw LoaderErrors.at(
                     origin,
@@ -105,6 +118,9 @@ final class SuiteChecks {
             claimId(ids, request, requestPointer, document, origin);
             checkRequired(request, requestPointer, document, origin);
             checkAuth(request.auth(), requestPointer + "/auth", authTypes, document, origin);
+            if (!request.tags().isEmpty()) {
+                checkTags(request.tags(), request.phase(), requestPointer, document, origin);
+            }
         }
 
         var subSuites = suite.subSuites();
@@ -176,6 +192,76 @@ final class SuiteChecks {
                     String.format(
                             "The auth type '%s' is unknown. Known types: %s",
                             type, String.join(", ", authTypes.stream().sorted().toList())));
+        }
+    }
+
+    /**
+     * Requires a node's tags to be tags a selection can read.
+     * <p>
+     * The rules, checked in this order, each error placed at the offending value:
+     * <ol>
+     *   <li>a <strong>setup or teardown request</strong> takes no tags at all — it runs with its suite,
+     *       whose tags are the ones to set. Placed at the request's {@code tags}, and saying so;</li>
+     *   <li>then each tag in turn, in declaration order:
+     *     <ul>
+     *       <li>{@code null} is refused, saying a tag needs a value;</li>
+     *       <li>one in which <code>${</code> occurs is refused, saying a tag is not interpolated, since a
+     *           selection resolved per environment would make which requests run depend on the
+     *           environment. A {@code {{…}}} placeholder never reaches this check: templates are expanded
+     *           before it, so a tag built from a template's arg is checked as the value it became;</li>
+     *       <li>one that does not wholly match {@link Constants#TAG_PATTERN} is
+     *           refused, quoting the tag and stating the alphabet in words;</li>
+     *       <li>one equal to an earlier tag of the same list is refused at the later one, quoting it.
+     *           Only the node's own list is compared: a tag a suite gives and a request beneath it repeats
+     *           is not a duplicate.</li>
+     *     </ul></li>
+     * </ol>
+     *
+     * @param tags the node's own tags, after template expansion; not empty
+     * @param phase the request's phase, or {@link Phase#MAIN} for a suite
+     * @param pointer the node's JSON Pointer; the tags are at {@code pointer + "/tags"}, the i-th at
+     *        {@code pointer + "/tags/" + i}
+     * @param document the converted document
+     * @param origin what to call the document
+     * @throws BratException on the first rule above the tags break, made by {@code LoaderErrors.at} at
+     *         that rule's pointer, so its message names the line and column
+     */
+    private static void checkTags(
+            List<String> tags, Phase phase, String pointer, YamlDocument document, String origin) {
+        if (phase != Phase.MAIN) {
+            throw LoaderErrors.at(
+                    origin,
+                    document,
+                    pointer + "/tags",
+                    "A setup or teardown request takes no tags: it runs with its suite, so tag the suite instead");
+        }
+        var seen = new HashSet<String>();
+        for (var i = 0; i < tags.size(); i++) {
+            var tag = tags.get(i);
+            var tagPointer = pointer + "/tags/" + i;
+            if (tag == null) {
+                throw LoaderErrors.at(origin, document, tagPointer, "A tag needs a value");
+            }
+            if (tag.contains(TOKEN_PREFIX)) {
+                throw LoaderErrors.at(
+                        origin,
+                        document,
+                        tagPointer,
+                        String.format(
+                                "The tag '%s' holds a '%s', but tags are not interpolated: which requests a run"
+                                        + " selects may not depend on the environment",
+                                tag, TOKEN_PREFIX));
+            }
+            if (!TAG.matcher(tag).matches()) {
+                throw LoaderErrors.at(
+                        origin,
+                        document,
+                        tagPointer,
+                        String.format("The tag '%s' is not a tag: use %s", tag, TAG_RULE));
+            }
+            if (!seen.add(tag)) {
+                throw LoaderErrors.at(origin, document, tagPointer, String.format("The tag '%s' is listed twice", tag));
+            }
         }
     }
 

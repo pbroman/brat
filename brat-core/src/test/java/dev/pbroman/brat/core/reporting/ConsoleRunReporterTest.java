@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 import dev.pbroman.brat.core.api.data.RequestDefinition;
@@ -29,6 +30,10 @@ import dev.pbroman.brat.core.data.AssertionSeverity;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Phase;
+import dev.pbroman.brat.core.data.Suite;
+import dev.pbroman.brat.core.data.plan.PlannedRequest;
+import dev.pbroman.brat.core.data.plan.RunPlan;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.AssertionResult;
 import dev.pbroman.brat.core.data.result.CaptureFailure;
 import dev.pbroman.brat.core.data.result.RequestCoordinates;
@@ -54,6 +59,15 @@ class ConsoleRunReporterTest {
 
     private static final String SECRET = "s3cr3t";
 
+    /** A setup request that is selected, and two of three main requests. */
+    private static final List<PlannedRequest> PLANNED = List.of(
+            planned("log in", Phase.SETUP, true),
+            planned("a", Phase.MAIN, true),
+            planned("b", Phase.MAIN, false),
+            planned("c", Phase.MAIN, true));
+
+    private static final RunPlan FULL = plan(Selector.ALL);
+
     private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
     private final ConsoleRunReporter underTest =
             new ConsoleRunReporter(new PrintStream(buffer, true, StandardCharsets.UTF_8));
@@ -62,6 +76,15 @@ class ConsoleRunReporterTest {
     private int requestNo;
 
     // --- fixtures ---
+
+    private static PlannedRequest planned(String name, Phase phase, boolean selected) {
+        return new PlannedRequest("s/" + name, null, name, phase, Set.of(), null, selected);
+    }
+
+    private static RunPlan plan(Selector selector) {
+        var suite = new Suite("s", null, null, null, null, null, null, null, null, null, null, null);
+        return new RunPlan(suite, selector, PLANNED);
+    }
 
     private RunListener listener(Map<String, String> args) {
         return underTest.create(new ReporterContext(args, renderer));
@@ -119,7 +142,7 @@ class ConsoleRunReporterTest {
     /** A listener that has received {@code RunStarted} carrying {@code mask}. */
     private RunListener started(Map<String, String> args, ValueMask mask) {
         var listener = listener(args);
-        listener.on(new RunEvent.RunStarted(Instant.now(), mask));
+        listener.on(new RunEvent.RunStarted(Instant.now(), mask, FULL));
         return listener;
     }
 
@@ -160,7 +183,7 @@ class ConsoleRunReporterTest {
     }
 
     private static RunEvent runFinished(long elapsedMs, boolean cancelled) {
-        return new RunEvent.RunFinished(new RunResult(List.of(), List.of(), elapsedMs, cancelled, null));
+        return new RunEvent.RunFinished(new RunResult(FULL, List.of(), List.of(), elapsedMs, cancelled, null));
     }
 
     private static void feed(RunListener listener, RunEvent... events) {
@@ -242,7 +265,7 @@ class ConsoleRunReporterTest {
     @Test
     void on_printsNothingForRunStarted() {
         // when
-        listener().on(new RunEvent.RunStarted(Instant.now(), new ValueMask()));
+        listener().on(new RunEvent.RunStarted(Instant.now(), new ValueMask(), FULL));
 
         // then
         assertThat(printed()).isEmpty();
@@ -734,6 +757,18 @@ class ConsoleRunReporterTest {
     }
 
     @Test
+    void on_printsThePhaseOnTheAttemptOfASetupOrTeardownRequest() {
+        // when
+        feed(
+                listener(),
+                new AttemptFinished(coordinates("jobs/wait", Phase.SETUP), 1, 10, 9, true, null),
+                new AttemptFinished(coordinates("jobs/drain", Phase.TEARDOWN), 1, 10, 9, true, null));
+
+        // then - as on the request's own line
+        assertThat(collapsed()).contains("wait [setup] — attempt 1/10").contains("drain [teardown] — attempt 1/10");
+    }
+
+    @Test
     void on_printsAnAssertionWithoutAMessageAsItsFuncAlone() {
         // given
         var outcomes = Map.of("a", new InterpolationOutcome("1", "1"));
@@ -847,6 +882,32 @@ class ConsoleRunReporterTest {
     }
 
     @Test
+    void on_opensTheSummaryOfAPartialRunWithWhatWasSelected() {
+        // given
+        var partial = plan(Selector.ALL.tagged("smoke").excludingTags("flaky"));
+
+        // when
+        listener().on(new RunEvent.RunFinished(new RunResult(partial, List.of(), List.of(), 5, false, null)));
+
+        // then - setup counted too, above the counts, and a partial run that passes is still PASSED
+        assertThat(collapsed().lines())
+                .containsSubsequence(
+                        "-----",
+                        "selected 3 of 4 requests tag smoke · not tag flaky",
+                        "requests 0 passed 0 failed 0 skipped 0",
+                        "5 ms · PASSED");
+    }
+
+    @Test
+    void on_printsNoSelectedRowForAFullRun() {
+        // when
+        listener().on(runFinished(5, false));
+
+        // then
+        assertThat(printed()).doesNotContain("selected");
+    }
+
+    @Test
     void on_summarisesCaptureFailuresOnlyWhenThereAreAny() {
         // given
         var withCaptureFailure = new RequestResult(
@@ -933,7 +994,7 @@ class ConsoleRunReporterTest {
     @Test
     void on_reportsAbortedWithWhatEndedARunThatFailedStructurally() {
         // given - nothing failed before the failure, so the counts alone would say PASSED
-        var aborted = new RunResult(List.of(), List.of(), 54, false, "There is no handler named 'proxy'");
+        var aborted = new RunResult(FULL, List.of(), List.of(), 54, false, "There is no handler named 'proxy'");
 
         // when
         feed(listener(), finished(result("s/ok", completed(), 1, passing())), new RunEvent.RunFinished(aborted));
@@ -947,7 +1008,7 @@ class ConsoleRunReporterTest {
         // given
         var mask = new ValueMask();
         mask.addSecret("hunter2-pw");
-        var aborted = new RunResult(List.of(), List.of(), 54, false, "The source rejected hunter2-pw");
+        var aborted = new RunResult(FULL, List.of(), List.of(), 54, false, "The source rejected hunter2-pw");
 
         // when
         started(Map.of(), mask).on(new RunEvent.RunFinished(aborted));
@@ -963,7 +1024,7 @@ class ConsoleRunReporterTest {
         unseen.add(result("s/never", completed(), 1, failing()));
 
         // when
-        listener().on(new RunEvent.RunFinished(new RunResult(unseen, List.of(), 5, false, null)));
+        listener().on(new RunEvent.RunFinished(new RunResult(FULL, unseen, List.of(), 5, false, null)));
 
         // then
         assertThat(collapsed()).contains("requests 0").contains("5 ms · PASSED");

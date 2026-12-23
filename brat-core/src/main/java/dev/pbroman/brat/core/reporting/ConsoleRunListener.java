@@ -22,6 +22,7 @@ import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
 import dev.pbroman.brat.core.data.result.RunResult;
 import dev.pbroman.brat.core.data.result.SuiteStatus;
+import dev.pbroman.brat.core.rendering.ReportLayout;
 import dev.pbroman.brat.core.rendering.ReportMarkers;
 import dev.pbroman.brat.core.rendering.ReportText;
 import dev.pbroman.brat.core.rendering.RequestRenderer;
@@ -29,14 +30,10 @@ import dev.pbroman.brat.core.rendering.RequestRenderer;
 /**
  * Prints one run for {@link ConsoleRunReporter}, whose Javadoc describes the output.
  * <p>
- * Every count is kept as the events arrive; the result {@code RunFinished} carries is read only for
- * the run's duration and whether it was cancelled.
+ * Every count of what ran is kept as the events arrive; the result {@code RunFinished} carries is read
+ * only for the plan, the run's duration and how it ended.
  */
 final class ConsoleRunListener implements RunListener {
-
-    private static final String INDENT = "  ";
-
-    private static final String DASH = " — ";
 
     // The labels of the summary's counts, shared by its request, assertion and suite rows.
     private static final String COUNT_PASSED = "passed";
@@ -81,7 +78,7 @@ final class ConsoleRunListener implements RunListener {
         switch (event) {
             // the first suite header is the start, so nothing prints
             case RunEvent.RunStarted started -> mask = started.mask();
-            case RunEvent.SuiteEntered entered -> out.println(indent(depth(entered.path())) + entered.name());
+            case RunEvent.SuiteEntered entered -> out.println(ReportLayout.indent(entered.path()) + entered.name());
             case RunEvent.RequestStarted started -> {
                 // a request prints once, when it has finished
             }
@@ -101,7 +98,9 @@ final class ConsoleRunListener implements RunListener {
         } else {
             outcome = attempt.conditionMet() ? "condition met" : "condition not met";
         }
-        out.println(indent(depth(coordinates.path())) + column("...") + coordinates.name() + DASH + "attempt "
+        out.println(ReportLayout.indent(coordinates.path())
+                + ReportLayout.requestLine("...", coordinates.name(), coordinates.phase()) + ReportMarkers.DASH
+                + "attempt "
                 + attempt.attempt() + "/" + attempt.maxAttempts() + ", " + outcome + " ("
                 + duration(attempt.roundTripTimeMs()) + ")");
     }
@@ -110,8 +109,9 @@ final class ConsoleRunListener implements RunListener {
         var coordinates = result.coordinates();
         count(result.status(), result.failed());
 
-        out.println(indent(depth(coordinates.path())) + RequestRenderer.headline(result, mask, detail.showSecrets()));
-        var detailIndent = indent(depth(coordinates.path())) + RequestRenderer.DETAIL_INDENT;
+        out.println(
+                ReportLayout.indent(coordinates.path()) + RequestRenderer.headline(result, mask, detail.showSecrets()));
+        var detailIndent = ReportLayout.indent(coordinates.path()) + RequestRenderer.DETAIL_INDENT;
         for (var detailLine : RequestRenderer.lines(result, detail, mask, renderer)) {
             out.println(detailIndent + detailLine);
         }
@@ -157,18 +157,18 @@ final class ConsoleRunListener implements RunListener {
     private void suiteExited(RunEvent.SuiteExited exited) {
         suites++;
         var name = exited.path().substring(exited.path().lastIndexOf('/') + 1);
-        var indent = indent(depth(exited.path()) + 1);
+        var indent = ReportLayout.indent(exited.path()) + ReportMarkers.INDENT;
         switch (exited.status()) {
             case SuiteStatus.Completed completed -> {
                 // a completed suite needs no line of its own
             }
             case SuiteStatus.Skipped skipped -> {
                 suitesSkipped++;
-                out.println(indent + ReportMarkers.SKIPPED + " " + name + DASH + shown(skipped.reason()));
+                out.println(indent + ReportMarkers.SKIPPED + " " + name + ReportMarkers.DASH + shown(skipped.reason()));
             }
             case SuiteStatus.Aborted aborted -> {
                 suitesAborted++;
-                out.println(indent + ReportMarkers.ABORTED + " " + name + DASH + shown(aborted.reason()));
+                out.println(indent + ReportMarkers.ABORTED + " " + name + ReportMarkers.DASH + shown(aborted.reason()));
             }
             case SuiteStatus.Cancelled cancelled -> {
                 suitesCancelled++;
@@ -178,12 +178,15 @@ final class ConsoleRunListener implements RunListener {
     }
 
     private void summary(RunResult result) {
-        out.println("-----");
-        out.println(row("requests", requests)
+        out.println(ReportMarkers.SUMMARY_RULE);
+        if (!result.plan().selector().selectsAll()) {
+            out.println(ReportLayout.selected(result.plan()));
+        }
+        out.println(ReportLayout.row("requests", requests)
                 + part(COUNT_PASSED, requestsPassed)
                 + part(COUNT_FAILED, requestsFailed)
                 + part(COUNT_SKIPPED, requestsSkipped));
-        out.println(row("assertions", assertions)
+        out.println(ReportLayout.row("assertions", assertions)
                 + part(COUNT_PASSED, assertionsPassed)
                 + part(COUNT_FAILED, assertionsFailed)
                 + part("warned", assertionsWarned));
@@ -192,7 +195,7 @@ final class ConsoleRunListener implements RunListener {
         }
         if (suitesAborted + suitesSkipped + suitesCancelled > 0) {
             var parts = new ArrayList<String>();
-            parts.add(row("suites", suites));
+            parts.add(ReportLayout.row("suites", suites));
             if (suitesAborted > 0) {
                 parts.add(part("aborted", suitesAborted));
             }
@@ -206,40 +209,17 @@ final class ConsoleRunListener implements RunListener {
         }
         String verdict;
         if (result.error() != null) {
-            verdict = ReportMarkers.ABORTED + DASH + shown(result.error());
+            verdict = ReportMarkers.ABORTED + ReportMarkers.DASH + shown(result.error());
         } else if (result.cancelled()) {
             verdict = ReportMarkers.CANCELLED;
         } else {
             verdict = requestsFailed > 0 || suitesAborted > 0 ? ReportMarkers.FAILED : ReportMarkers.PASSED;
         }
-        out.println(duration(result.elapsedMs()) + " · " + verdict);
-    }
-
-    private static String row(String label, int total) {
-        return String.format("%-11s %4d", label, total);
+        out.println(duration(result.elapsedMs()) + ReportMarkers.PART_SEPARATOR + verdict);
     }
 
     private static String part(String label, int count) {
         return String.format("   %s %d", label, count);
-    }
-
-    /** Pads a request line's marker so that the names after it line up. */
-    private static String column(String marker) {
-        return String.format("%-7s", marker);
-    }
-
-    private static int depth(String path) {
-        var depth = 0;
-        for (var i = 0; i < path.length(); i++) {
-            if (path.charAt(i) == '/') {
-                depth++;
-            }
-        }
-        return depth;
-    }
-
-    private static String indent(int depth) {
-        return INDENT.repeat(depth);
     }
 
     private static String duration(long ms) {

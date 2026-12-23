@@ -11,16 +11,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.Require;
 import dev.pbroman.brat.core.util.ResourceReader;
 
-import static dev.pbroman.brat.core.util.Constants.PATH_DELIMITER;
 import static dev.pbroman.brat.core.util.Constants.TOKEN_PREFIX;
 
 /**
- * The body files a suite names, checked once before the run starts.
+ * The body files the requests of a plan name, checked once before the run starts.
  *
  * <p>A {@code body: {file: …}} path holding no {@code ${…}} is knowable before anything executes, so
  * a typo in one fails here rather than forty requests into a run. A path built from a token is not
@@ -38,48 +37,37 @@ final class BodyFileChecks {
     }
 
     /**
-     * Checks that every body file a suite names with a token-free path exists.
+     * Checks that every body file a request the plan runs names with a token-free path exists.
      *
-     * <p>The whole tree is walked, sub-suites included, and <strong>every</strong> missing file is
+     * <p>The whole tree is walked, sub-suites included, and a request the plan does not run is not checked:
+     * its file may not have been written yet. Of those checked, <strong>every</strong> missing file is
      * reported in one exception rather than only the first: the run is not going to start either way,
      * and reporting one typo at a time costs a launch per typo.
      *
      * <p>A path holding a {@code ${...}} token is skipped, not resolved — it may name a different file per
      * environment, and a check against its unresolved text would fail on a suite that is correct.
      *
-     * @param suite the suite about to run; must not be {@code null}
+     * @param plan the plan about to run; must not be {@code null}
      * @param suiteLocation the location the suite was loaded from, prefix and all, or {@code null}
      *        when it came from no location. A {@code null} does not by itself fail: it fails only if
      *        some request names a bare path, which is then unresolvable
-     * @throws BratException if {@code suite} is {@code null}, or if
+     * @throws BratException if {@code plan} is {@code null}, or if
      *         any token-free body file cannot be resolved or does not exist. The message names every
      *         offending file and the path of the request that names it, and quotes no file content
      */
-    public static void check(TestSuite suite, String suiteLocation) {
-        Require.nonNull(suite, "The suite to check must not be null");
+    public static void check(RunPlan plan, String suiteLocation) {
+        Require.nonNull(plan, "The plan to check must not be null");
         var unreadable = new ArrayList<String>();
-        collect(suite, suite.name(), suiteLocation, unreadable);
-        if (!unreadable.isEmpty()) {
-            throw new BratException("The suite names body files that cannot be read:" + String.join("", unreadable));
-        }
-    }
-
-    /**
-     * Walks one suite and its sub-suites, adding a line per body file that cannot be read.
-     *
-     * @param suite the suite to walk
-     * @param path the path of {@code suite}, for naming the request in a message
-     * @param suiteLocation where the suite document was loaded from, or {@code null}
-     * @param unreadable collects one line per offending file, mutated
-     */
-    private static void collect(TestSuite suite, String path, String suiteLocation, List<String> unreadable) {
-        for (var request : suite.requests()) {
-            if (request.requestDefinition() instanceof HttpRequestDefinition definition) {
-                checkBody(definition, path + PATH_DELIMITER + request.name(), suiteLocation, unreadable);
+        var nodes = SelectedNodes.of(plan);
+        for (var entry : SuitePathUtils.requestsByPath(plan.suite()).entrySet()) {
+            var requestPath = entry.getKey();
+            if (nodes.runs(requestPath)
+                    && entry.getValue().requestDefinition() instanceof HttpRequestDefinition definition) {
+                checkBody(definition, requestPath, suiteLocation, unreadable);
             }
         }
-        for (var subSuite : suite.subSuites()) {
-            collect(subSuite, path + PATH_DELIMITER + subSuite.name(), suiteLocation, unreadable);
+        if (!unreadable.isEmpty()) {
+            throw new BratException("The suite names body files that cannot be read:" + String.join("", unreadable));
         }
     }
 

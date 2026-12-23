@@ -341,7 +341,33 @@ class BratTestsTest {
         assertThatThrownBy(() -> BratTests.suite("x").param("tenant", null)).isInstanceOf(BratException.class);
     }
 
+    @Test
+    void tagAndExcludeTag_refuseNullOrANullOrBlankEntry() {
+        // given
+        var tests = BratTests.suite("x");
+
+        // when / then
+        assertThatThrownBy(() -> tests.tag((String[]) null)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> tests.tag("smoke", null)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> tests.tag(" ")).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> tests.excludeTag((String[]) null)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> tests.excludeTag("wip", null)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> tests.excludeTag(" ")).isInstanceOf(BratException.class);
+    }
+
     // --- tests(): what fails at once ---
+
+    @Test
+    void tests_failsAtOnceForATagNoRequestCarriesAndForAChoiceThatLeavesNothing() {
+        // given
+        var tagged = BratTests.suite(FIXTURES + "bridge/tagged.brat.yaml");
+
+        // when / then
+        assertThatThrownBy(() -> tagged.tag("smok").tests())
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'smok'");
+        assertThatThrownBy(() -> tagged.tag("wip").excludeTag("wip").tests()).isInstanceOf(BratException.class);
+    }
 
     @Test
     void tests_failsAtOnceForASuiteNotFoundNamingWhereItLooked() {

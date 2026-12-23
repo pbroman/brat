@@ -20,7 +20,7 @@ import dev.pbroman.brat.core.api.listener.RunEvent;
 import dev.pbroman.brat.core.api.listener.RunListener;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
 import dev.pbroman.brat.core.api.secrets.SecretsProvider;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RunResult;
 import dev.pbroman.brat.core.data.result.SuiteError;
@@ -39,10 +39,10 @@ import dev.pbroman.brat.core.secrets.RecordingSecretsProvider;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * One execution of a suite: composes the per-run collaborators, walks the tree, and delivers the
+ * One execution of a plan: composes the per-run collaborators, walks its suite, and delivers the
  * run's events to its listeners.
  * <p>
- * Created per call of {@link Brat#run(TestSuite, Environment, List, RunControl)} and used once. It
+ * Created per call of {@link Brat#run(RunPlan, Environment, List, RunControl)} and used once. It
  * owns the run's lifecycle guarantees, which {@code Brat.run} documents: {@code RunStarted} first,
  * {@code RunFinished} exactly once after it whatever ends the run, and a structural failure recorded
  * on the result as well as thrown.
@@ -73,18 +73,18 @@ final class Run {
     /**
      * Executes the run.
      *
-     * @param suite the suite to run
+     * @param plan the plan to run
      * @param environment the launch namespaces and secrets configuration
      * @return the run's record
      */
-    RunResult execute(TestSuite suite, Environment environment) {
+    RunResult execute(RunPlan plan, Environment environment) {
         var startedAt = System.currentTimeMillis();
-        emit(new RunEvent.RunStarted(Instant.now(), mask));
+        emit(new RunEvent.RunStarted(Instant.now(), mask, plan));
         RunResult result = null;
         String error = null;
         try {
-            open(suite, environment);
-            result = finish(startedAt, runControl.isStopping(), null);
+            open(plan, environment);
+            result = finish(plan, startedAt, runControl.isStopping(), null);
             return result;
         } catch (BratException e) {
             error = e.getMessage();
@@ -97,7 +97,7 @@ final class Run {
             // In a finally so the terminal event survives a fatal error: a listener holding a file
             // handle has no other point at which to flush and close. The instance the caller gets is
             // the one the listener sees, so the two can never disagree.
-            var reported = result == null ? finish(startedAt, cancelledAfterFailure(), error) : result;
+            var reported = result == null ? finish(plan, startedAt, cancelledAfterFailure(), error) : result;
             emit(new RunEvent.RunFinished(reported));
         }
     }
@@ -105,13 +105,14 @@ final class Run {
     /**
      * Builds the run's record from what has been collected so far.
      *
+     * @param plan the plan the run executes
      * @param startedAt when the run began, in milliseconds
      * @param cancelled whether the run was stopped or cancelled
      * @param error what ended the run early, or {@code null}
      * @return the record
      */
-    private RunResult finish(long startedAt, boolean cancelled, String error) {
-        return new RunResult(results, errors, System.currentTimeMillis() - startedAt, cancelled, error);
+    private RunResult finish(RunPlan plan, long startedAt, boolean cancelled, String error) {
+        return new RunResult(plan, results, errors, System.currentTimeMillis() - startedAt, cancelled, error);
     }
 
     /**
@@ -139,10 +140,10 @@ final class Run {
     /**
      * Builds the run's namespaces and secrets chain, and closes the chain when the run ends.
      *
-     * @param suite the suite to run
+     * @param plan the plan to run
      * @param environment the launch namespaces and secrets configuration
      */
-    private void open(TestSuite suite, Environment environment) {
+    private void open(RunPlan plan, Environment environment) {
         var overrides = environment.overrides();
         for (var key : overrides.unrecognised()) {
             log.warn(
@@ -151,7 +152,7 @@ final class Run {
                     key.substring(0, key.indexOf('.')));
         }
         var runtimeData = new RuntimeData(
-                overlaid(suite.constants(), overrides.constants()),
+                overlaid(plan.suite().constants(), overrides.constants()),
                 overlaid(environment.env(), overrides.env()),
                 new HashMap<>(overrides.vars()),
                 overrides.params(),
@@ -164,7 +165,7 @@ final class Run {
         // the run itself threw, instead of replacing the failure the caller needs to see.
         try (var secretsProvider =
                 collaborators.secretsBootstrap().build(environment.secretsConfig(), runtimeData, launchSecrets)) {
-            walk(suite, runtimeData, secretsProvider);
+            walk(plan, runtimeData, secretsProvider);
         }
     }
 
@@ -184,11 +185,11 @@ final class Run {
     /**
      * Composes the per-run collaborators around the run's secrets chain and walks the suite tree.
      *
-     * @param suite the suite to run
+     * @param plan the plan to run
      * @param runtimeData the run's namespaces
      * @param secretsProvider the chain {@code ${secrets.…}} resolves through
      */
-    private void walk(TestSuite suite, RuntimeData runtimeData, SecretsProvider secretsProvider) {
+    private void walk(RunPlan plan, RuntimeData runtimeData, SecretsProvider secretsProvider) {
         var rules = new ArrayList<>(collaborators.coreInterpolationRules());
         // Every value the chain returns is recorded, so a report masks it wherever it turns up again.
         rules.add(new SecretsInterpolationRule(new RecordingSecretsProvider(secretsProvider, mask)));
@@ -210,11 +211,11 @@ final class Run {
                 responseHandler,
                 collaborators.flowControlInterpolator(),
                 new RequestOptionsInterpolator(),
-                new RequestExecutor(conditionEvaluator, attemptListener, TestSuiteRunner.stopRequested(runControl)),
+                new RequestExecutor(conditionEvaluator, attemptListener, SuiteRunner.stopRequested(runControl)),
                 collaborators.authHandlerRegistry(),
                 mask);
 
-        new TestSuiteRunner(
+        new SuiteRunner(
                         processor,
                         collaborators.protocolRegistry(),
                         new SuiteEntryEvaluator(interpolation, conditionEvaluator),
@@ -222,7 +223,7 @@ final class Run {
                         results::add,
                         errors::add,
                         runControl)
-                .walk(suite, runtimeData);
+                .walk(plan, runtimeData);
     }
 
     /**

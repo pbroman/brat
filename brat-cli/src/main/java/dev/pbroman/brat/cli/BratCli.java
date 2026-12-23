@@ -42,6 +42,9 @@ import picocli.CommandLine.Spec;
         })
 public final class BratCli implements Callable<Integer> {
 
+    /** What every line a command itself prints on stderr begins with. */
+    static final String STDERR_PREFIX = "brat: ";
+
     private CommandSpec spec;
 
     /**

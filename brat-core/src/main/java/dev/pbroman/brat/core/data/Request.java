@@ -7,11 +7,14 @@
  */
 package dev.pbroman.brat.core.data;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import dev.pbroman.brat.core.api.data.RequestDefinition;
+import dev.pbroman.brat.core.util.Constants;
 
 /**
  * One request in a suite: what to send, what to check about the response, and how to pace it.
@@ -27,6 +30,10 @@ import dev.pbroman.brat.core.api.data.RequestDefinition;
  * @param id optional, author-supplied, never generated. Means only "this node survives a rename" —
  *        baselines and trend history key on it and fall back to the path without one. The loader
  *        rejects a duplicate id within one document
+ * @param tags this request's own tags, as written, in declaration order, without those of the suites around it, which
+ *        it carries too; never {@code null}. The loader
+ *        holds them to {@link Constants#TAG_PATTERN}, rejects a tag listed
+ *        twice, and rejects tags on a setup or teardown request — this type enforces none of that
  * @param auth credentials for this request, or {@code null} to inherit the nearest suite's. A
  *        declared block replaces the inherited one wholesale, so {@code type: none} cancels it
  * @param timeout how long to wait for this request, in milliseconds and in text form, possibly
@@ -50,6 +57,7 @@ public record Request(
         String name,
         String description,
         String id,
+        List<String> tags,
         Auth auth,
         String timeout,
         String followRedirects,
@@ -61,14 +69,15 @@ public record Request(
         FlowControl flowControl) {
 
     /**
-     * Normalises the two fields with defaults and copies the mutable one.
+     * Normalises the three fields with defaults and copies the mutable ones.
      * <p>
-     * {@code phase} and {@code requestHandlers} are never {@code null} on a constructed instance, so
-     * the walk needs no null checks for either. Nothing else is defaulted: an absent
+     * {@code tags}, {@code phase} and {@code requestHandlers} are never {@code null} on a constructed
+     * instance, so the walk needs no null checks for any of them. Nothing else is defaulted: an absent
      * {@code requestDefinition} is a load error rather than something to substitute for, and the
      * loader is where that is caught.
      */
     public Request {
+        tags = tags == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(tags));
         phase = phase == null ? Phase.MAIN : phase;
         requestHandlers =
                 requestHandlers == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(requestHandlers));

@@ -25,7 +25,7 @@ import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.RepeatUntil;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.ResponseActions;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.loader.SuiteKeys;
 import dev.pbroman.brat.core.resolver.condition.rules.AbstractConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.BooleanConditionResolverRule;
@@ -142,12 +142,12 @@ class SuiteSchemaTest {
     }
 
     @Test
-    void committedSchema_rootKeysAreTheKeysJacksonBindsOnATestSuite() throws IOException {
+    void committedSchema_rootKeysAreTheKeysJacksonBindsOnASuite() throws IOException {
         // when
         var schema = JSON.readTree(committed());
 
         // then - plus the one key the loader consumes before binding
-        var expected = new HashSet<>(boundKeys(TestSuite.class));
+        var expected = new HashSet<>(boundKeys(Suite.class));
         expected.add(SuiteKeys.DEFAULTS);
         assertThat(schemaKeys(schema)).isEqualTo(expected);
     }
@@ -199,9 +199,9 @@ class SuiteSchemaTest {
     }
 
     @Test
-    void committedSchema_subSuiteKeysAreTheKeysJacksonBindsOnATestSuitePlusDefaultsAndCases() throws IOException {
+    void committedSchema_subSuiteKeysAreTheKeysJacksonBindsOnASuitePlusDefaultsAndCases() throws IOException {
         // given - the loader consumes defaults and cases before binding
-        var expected = boundKeys(TestSuite.class);
+        var expected = boundKeys(Suite.class);
         expected.add(SuiteKeys.DEFAULTS);
         expected.add(SuiteKeys.CASES);
 
@@ -213,9 +213,9 @@ class SuiteSchemaTest {
     }
 
     @Test
-    void committedSchema_suiteCaseKeysAreTheKeysJacksonBindsOnATestSuitePlusDefaultsAndArgs() throws IOException {
+    void committedSchema_suiteCaseKeysAreTheKeysJacksonBindsOnASuitePlusDefaultsAndArgs() throws IOException {
         // given
-        var expected = boundKeys(TestSuite.class);
+        var expected = boundKeys(Suite.class);
         expected.add(SuiteKeys.DEFAULTS);
         expected.add(SuiteKeys.ARGS);
 
@@ -229,7 +229,7 @@ class SuiteSchemaTest {
     @Test
     void committedSchema_suiteCallKeysAreASubSuitesKeysPlusTemplateAndArgs() throws IOException {
         // given
-        var expected = boundKeys(TestSuite.class);
+        var expected = boundKeys(Suite.class);
         expected.add(SuiteKeys.DEFAULTS);
         expected.add(SuiteKeys.CASES);
         expected.add(SuiteKeys.TEMPLATE);

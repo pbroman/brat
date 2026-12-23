@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.loader;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -18,7 +19,7 @@ import dev.pbroman.brat.core.auth.BasicAuthHandler;
 import dev.pbroman.brat.core.auth.BearerAuthHandler;
 import dev.pbroman.brat.core.auth.NoneAuthHandler;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.JacksonUtils;
 import dev.pbroman.brat.core.util.Require;
@@ -34,7 +35,7 @@ import tools.jackson.databind.module.SimpleModule;
 import static dev.pbroman.brat.core.util.Constants.HTTP;
 
 /**
- * Turns a suite document into a {@link TestSuite}, or says why it cannot in words its author can act
+ * Turns a suite document into a {@link Suite}, or says why it cannot in words its author can act
  * on.
  * <p>
  * The line this draws, and the one the rest of the design draws with it: <strong>the loader
@@ -62,7 +63,7 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
  *       covers and removing it, the index placing each inherited value where it was written;</li>
  *   <li><strong>reject an unconsumed {@code !remove}</strong> — one no merge found a key for — and an
  *       unquoted placeholder left in the suite;</li>
- *   <li><strong>bind</strong> the tree to {@link TestSuite} with Jackson, rejecting a key it does not
+ *   <li><strong>bind</strong> the tree to {@link Suite} with Jackson, rejecting a key it does not
  *       know and a value of the wrong shape;</li>
  *   <li><strong>check addressability</strong> — names, uniqueness, and the rules a path depends on —
  *       and that every {@code auth} names a type this loader knows.</li>
@@ -147,7 +148,8 @@ public final class SuiteLoader {
      *         a key at the top of the document is named alone. A key made only of digits is a key, not a
      *         list position. A constructor that rejects a value with a {@code BratException} has its
      *         message shown as it stands; with any other exception it is reported as
-     *         {@code ... is not a <type>}, and its own message is not shown. A binding error whose value
+     *         {@code ... is not a <type>}, and its own message is not shown. A field holding several values is called
+     *         a {@code list} or a {@code mapping} there. A binding error whose value
      *         includes one inherited from {@code defaults:} says so after its position, naming where one
      *         such value was written. For {@code defaults:} itself: a value that is not a mapping, a
      *         key that is not a protocol this loader knows (the message lists those it does), or a value
@@ -163,7 +165,7 @@ public final class SuiteLoader {
      *         used. An unquoted placeholder ({@code b: {{status}}}) left in the suite, outside any template,
      *         saying the file is not a template. Also if {@code templates} is {@code null}
      */
-    public TestSuite load(String yaml, String origin, TemplateSource templates) {
+    public Suite load(String yaml, String origin, TemplateSource templates) {
         Require.nonNull(templates, "The template source must not be null");
         var document = SuiteExpander.expand(yaml, origin, templates, protocols);
         var suite = bind(document, origin);
@@ -205,9 +207,9 @@ public final class SuiteLoader {
      * @param origin what to call it in an error
      * @return the bound suite
      */
-    private TestSuite bind(YamlDocument document, String origin) {
+    private Suite bind(YamlDocument document, String origin) {
         try {
-            return mapper.convertValue(document.root(), TestSuite.class);
+            return mapper.convertValue(document.root(), Suite.class);
         } catch (UnrecognizedPropertyException e) {
             throw LoaderErrors.at(origin, document, pointerOf(e), "Unknown key '" + e.getPropertyName() + "'");
         } catch (JacksonException e) {
@@ -294,9 +296,20 @@ public final class SuiteLoader {
         }
         // Every failure binding a converted tree has reported a target type, a throwing constructor
         // and a class with no usable creator included; this covers a Jackson failure that does not.
-        return target == null
-                ? subject + " cannot be bound to its field"
-                : subject + " is not a " + target.getSimpleName();
+        return target == null ? subject + " cannot be bound to its field" : subject + " is not a " + shapeOf(target);
+    }
+
+    /**
+     * What to call the type a value should have had.
+     *
+     * @param target the type
+     * @return {@code list} or {@code mapping} for a collection, else the type's simple name
+     */
+    private static String shapeOf(Class<?> target) {
+        if (Collection.class.isAssignableFrom(target)) {
+            return "list";
+        }
+        return Map.class.isAssignableFrom(target) ? "mapping" : target.getSimpleName();
     }
 
     /**
@@ -341,7 +354,7 @@ public final class SuiteLoader {
      * @param origin what to call this document in an error, or {@code null}
      * @return the bound suite
      */
-    public TestSuite load(String yaml, String origin) {
+    public Suite load(String yaml, String origin) {
         return load(yaml, origin, TemplateSource.NONE);
     }
 
@@ -352,7 +365,7 @@ public final class SuiteLoader {
      * @param yaml the document content
      * @return the bound suite
      */
-    public TestSuite load(String yaml) {
+    public Suite load(String yaml) {
         return load(yaml, null);
     }
 }

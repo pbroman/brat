@@ -7,7 +7,7 @@
  */
 package dev.pbroman.brat.core.launch;
 
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.Require;
 
@@ -21,7 +21,7 @@ import dev.pbroman.brat.core.util.Require;
  * @param environment the environment, its {@code suiteLocation} set to where {@code suite} was read
  *        from; never {@code null}
  */
-public record PreparedRun(TestSuite suite, Environment environment) {
+public record PreparedRun(Suite suite, Environment environment) {
 
     /**
      * Validates the arguments.

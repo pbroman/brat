@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.loader;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -19,9 +20,11 @@ import dev.pbroman.brat.core.data.ConfigData;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Request;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static dev.pbroman.brat.core.util.Constants.HTTP;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -541,6 +544,17 @@ class SuiteLoaderTest {
     }
 
     @Test
+    void load_callsAFieldHoldingSeveralValuesAListOrAMapping() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load("name: s\ntags: smoke\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("'tags' is not a list");
+        assertThatThrownBy(() -> underTest.load("name: s\nsetVars: [a]\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("'setVars' is not a mapping");
+    }
+
+    @Test
     void load_namesAListEntryOfTheWrongShapeWithoutItsPosition() {
         // given - a request written as a plain string
         var yaml = "name: s\nrequests:\n  - plain\n";
@@ -630,7 +644,7 @@ class SuiteLoaderTest {
 
     // ---------- defaults ----------
 
-    private static HttpRequestDefinition definitionOf(TestSuite suite, int request) {
+    private static HttpRequestDefinition definitionOf(Suite suite, int request) {
         return (HttpRequestDefinition) suite.requests().get(request).requestDefinition();
     }
 
@@ -1365,6 +1379,438 @@ class SuiteLoaderTest {
         assertThatThrownBy(() -> underTest.load(yaml))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("name");
+    }
+
+    // --- tags ---
+
+    @Test
+    void load_bindsTagsOnASuiteAndARequestAsWritten() {
+        // given
+        var yaml = """
+                name: s
+                tags: [owner:orders-team]
+                requests:
+                  - name: r
+                    tags: [smoke, v1.2_x]
+                    requestDefinition:
+                      url: http://x
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(suite.tags()).containsExactly("owner:orders-team");
+        assertThat(suite.requests().getFirst().tags()).containsExactly("smoke", "v1.2_x");
+    }
+
+    @Test
+    void load_bindsNoTagsWhereNoneAreWritten() {
+        // given
+        var yaml = """
+                name: s
+                requests:
+                  - name: r
+                    requestDefinition:
+                      url: http://x
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(suite.tags()).isEmpty();
+        assertThat(suite.requests().getFirst().tags()).isEmpty();
+    }
+
+    @Test
+    void load_rejectsATagOutsideTheAlphabetQuotingItWhereItWasWritten() {
+        // given - upper case: a second spelling of one tag would let --exclude-tag miss it
+        var yaml = """
+                name: s
+                requests:
+                  - name: r
+                    requestDefinition:
+                      url: http://x
+                    tags:
+                      - smoke
+                      - Slow
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'Slow'", "lower-case", "line 8, column 9");
+    }
+
+    @Test
+    void load_rejectsATagNotStartingWithALetterOrADigit() {
+        // given
+        var yaml = """
+                name: s
+                tags: [.smoke]
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'.smoke'");
+    }
+
+    @Test
+    void load_rejectsATagHoldingATokenSayingTagsAreNotInterpolated() {
+        // given
+        var yaml = """
+                name: s
+                tags: ["${env.tier}"]
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("not interpolated");
+    }
+
+    @Test
+    void load_rejectsATagWithNoValue() {
+        // given
+        var yaml = """
+                name: s
+                tags: [smoke, null]
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("needs a value");
+    }
+
+    @Test
+    void load_rejectsATagListedTwiceAtTheSecond() {
+        // given
+        var yaml = """
+                name: s
+                requests:
+                  - name: r
+                    requestDefinition:
+                      url: http://x
+                    tags:
+                      - smoke
+                      - smoke
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'smoke'", "twice", "line 8, column 9");
+    }
+
+    @Test
+    void load_acceptsATagASuiteAndARequestBeneathItBothGive() {
+        // given - only one node's own list is compared
+        var yaml = """
+                name: s
+                tags: [smoke]
+                requests:
+                  - name: r
+                    tags: [smoke]
+                    requestDefinition:
+                      url: http://x
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(suite.requests().getFirst().tags()).containsExactly("smoke");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"setup", "teardown"})
+    void load_rejectsTagsOnASetupOrTeardownRequest(String phase) {
+        // given
+        var yaml = """
+                name: s
+                requests:
+                  - name: r
+                    phase: %s
+                    tags: [smoke]
+                    requestDefinition:
+                      url: http://x
+                """.formatted(phase);
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("setup or teardown", "line 5, column 5");
+    }
+
+    @Test
+    void load_reportsTagsOnASetupRequestBeforeWhatIsWrongWithTheTagsThemselves() {
+        // given
+        var yaml = """
+                name: s
+                requests:
+                  - name: r
+                    phase: setup
+                    tags: [Smoke]
+                    requestDefinition:
+                      url: http://x
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("setup or teardown")
+                .hasMessageNotContaining("'Smoke'");
+    }
+
+    @Test
+    void load_addsACasesTagsToTheRequestsRatherThanReplacingThem() {
+        // given
+        var yaml = """
+                name: s
+                requests:
+                  - name: r
+                    tags: [smoke, orders]
+                    requestDefinition:
+                      url: http://x
+                    cases:
+                      - name: a
+                        tags: [prod-only, smoke]
+                      - name: b
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(suite.requests())
+                .extracting(Request::tags)
+                .containsExactly(List.of("smoke", "orders", "prod-only"), List.of("smoke", "orders"));
+    }
+
+    @Test
+    void load_addsACallsTagsToTheTemplatesRatherThanReplacingThem() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    tags: [smoke]
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    tags: [destructive]
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(suite.requests().getFirst().tags()).containsExactly("destructive", "smoke");
+    }
+
+    @Test
+    void load_addsASubSuiteCasesTagsToTheSubSuitesRatherThanReplacingThem() {
+        // given
+        var yaml = """
+                name: s
+                subSuites:
+                  - name: orders
+                    tags: [orders]
+                    requests:
+                      - name: r
+                        requestDefinition:
+                          url: http://x
+                    cases:
+                      - name: eu
+                        tags: [eu]
+                      - name: us
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(suite.subSuites())
+                .extracting(Suite::tags)
+                .containsExactly(List.of("orders", "eu"), List.of("orders"));
+    }
+
+    @Test
+    void load_addsASubSuiteCallsTagsToTheTemplatesRatherThanReplacingThem() {
+        // given
+        var yaml = """
+                name: users
+                subSuites:
+                  - template: user-crud
+                    tags: [smoke]
+                """;
+        var template = """
+                subSuites:
+                  - name: user crud
+                    tags: [users]
+                    requests:
+                      - name: r
+                        requestDefinition:
+                          url: http://x
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("user-crud", template));
+
+        // then
+        assertThat(suite.subSuites().getFirst().tags()).containsExactly("users", "smoke");
+    }
+
+    @Test
+    void load_acceptsACallsQuotedTagTheTemplateGivesUnquoted() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    tags: ["2024"]
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    tags: [2024]
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(suite.requests().getFirst().tags()).containsExactly("2024");
+    }
+
+    @Test
+    void load_removesATemplatesTagsWithRemoveAtTheCall() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    tags: !remove
+                """;
+        var template = """
+                requests:
+                  - name: create user
+                    tags: [destructive]
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(suite.requests().getFirst().tags()).isEmpty();
+    }
+
+    @Test
+    void load_checksATagBuiltFromATemplateArgAsTheValueItBecame() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    args:
+                      tier: Gold
+                """;
+        var template = """
+                args:
+                  tier:
+                requests:
+                  - name: create user
+                    tags: ["{{tier}}"]
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'Gold'");
+    }
+
+    @Test
+    void load_acceptsATagBuiltFromATemplateArg() {
+        // given
+        var yaml = """
+                name: users
+                requests:
+                  - template: temp-user
+                    args:
+                      tier: gold
+                """;
+        var template = """
+                args:
+                  tier:
+                requests:
+                  - name: create user
+                    tags: ["{{tier}}"]
+                    requestDefinition:
+                      url: http://x/users
+                """;
+
+        // when
+        var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", only("temp-user", template));
+
+        // then
+        assertThat(suite.requests().getFirst().tags()).containsExactly("gold");
+    }
+
+    @Test
+    void load_reportsABadTagACaseAddsWhereTheCaseWroteIt() {
+        // given - the tag sits at index 1 of the merged list and was written at index 0 of the case's
+        var yaml = """
+                name: s
+                requests:
+                  - name: r
+                    requestDefinition:
+                      url: http://x
+                    tags:
+                      - smoke
+                    cases:
+                      - name: a
+                        tags:
+                          - Slow
+                """;
+
+        // when / then
+        assertThatThrownBy(() -> underTest.load(yaml))
+                .isInstanceOf(BratException.class)
+                .hasMessageContainingAll("'Slow'", "line 11, column 13");
+    }
+
+    @Test
+    void load_acceptsATagACaseRepeatsFromItsRequest() {
+        // given - the union holds it once; it is no duplicate the author wrote in one list
+        var yaml = """
+                name: s
+                requests:
+                  - name: r
+                    tags: [smoke]
+                    requestDefinition:
+                      url: http://x
+                    cases:
+                      - name: a
+                        tags: [smoke]
+                """;
+
+        // when
+        var suite = underTest.load(yaml);
+
+        // then
+        assertThat(suite.requests().getFirst().tags()).containsExactly("smoke");
     }
 
     @Test
@@ -2378,7 +2824,7 @@ class SuiteLoaderTest {
         var suite = underTest.load(yaml);
 
         // then
-        assertThat(suite.subSuites()).extracting(TestSuite::name).containsExactly("flow [retail]", "flow [anonymous]");
+        assertThat(suite.subSuites()).extracting(Suite::name).containsExactly("flow [retail]", "flow [anonymous]");
         var retail = (HttpRequestDefinition)
                 suite.subSuites().get(0).requests().getFirst().requestDefinition();
         var anonymous = (HttpRequestDefinition)

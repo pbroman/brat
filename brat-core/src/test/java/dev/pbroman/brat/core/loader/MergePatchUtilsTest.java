@@ -13,8 +13,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Stream;
 
+import dev.pbroman.brat.core.loader.MergePatchUtils.Origin;
 import dev.pbroman.brat.core.loader.MergePatchUtils.Side;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -51,7 +53,22 @@ class MergePatchUtilsTest {
     }
 
     private static Object merged(Object target, Object patch) {
-        return MergePatchUtils.merge(target, patch, Map.of()).value();
+        return MergePatchUtils.merge(target, patch, Map.of(), Set.of()).value();
+    }
+
+    /** The positions a merge over a request treats as unions. */
+    private static final Set<String> TAGS = Set.of("/tags");
+
+    private static Object unioned(Object target, Object patch) {
+        return MergePatchUtils.merge(target, patch, Map.of(), TAGS).value();
+    }
+
+    private static Origin patch(String pointer) {
+        return new Origin(Side.PATCH, pointer);
+    }
+
+    private static Origin target(String pointer) {
+        return new Origin(Side.TARGET, pointer);
     }
 
     // --- a map over a map ---
@@ -144,7 +161,7 @@ class MergePatchUtilsTest {
         var patch = map("auth", map("type", "bearer", "args", map("token", "t")));
 
         // when / then - no basic args leak into bearer
-        assertThat(MergePatchUtils.merge(target, patch, REQUEST).value())
+        assertThat(MergePatchUtils.merge(target, patch, REQUEST, Set.of()).value())
                 .isEqualTo(map("auth", map("type", "bearer", "args", map("token", "t"))));
     }
 
@@ -155,7 +172,7 @@ class MergePatchUtilsTest {
         var patch = map("auth", map("args", map("username", "bob")));
 
         // when / then
-        assertThat(MergePatchUtils.merge(target, patch, REQUEST).value())
+        assertThat(MergePatchUtils.merge(target, patch, REQUEST, Set.of()).value())
                 .isEqualTo(map("auth", map("type", "basic", "args", map("username", "bob", "password", "p"))));
     }
 
@@ -166,7 +183,7 @@ class MergePatchUtilsTest {
         var patch = map("auth", map("type", REMOVE));
 
         // when / then
-        assertThat(MergePatchUtils.merge(target, patch, REQUEST).value())
+        assertThat(MergePatchUtils.merge(target, patch, REQUEST, Set.of()).value())
                 .isEqualTo(map("auth", map("args", map("username", "u"))));
     }
 
@@ -177,7 +194,8 @@ class MergePatchUtilsTest {
         var patch = map("auth", map("type", "bearer"));
 
         // when / then
-        assertThat(MergePatchUtils.merge(target, patch, REQUEST).value()).isEqualTo(map("auth", map("type", "bearer")));
+        assertThat(MergePatchUtils.merge(target, patch, REQUEST, Set.of()).value())
+                .isEqualTo(map("auth", map("type", "bearer")));
     }
 
     @Test
@@ -186,10 +204,10 @@ class MergePatchUtilsTest {
         var target = map("a", "${response.statusCode}", "func", "isEqualTo", "b", 200, "args", map("ignore", "x"));
 
         // when / then
-        assertThat(MergePatchUtils.merge(target, map("func", "isNotNull"), Map.of("", "func"))
+        assertThat(MergePatchUtils.merge(target, map("func", "isNotNull"), Map.of("", "func"), Set.of())
                         .value())
                 .isEqualTo(map("func", "isNotNull"));
-        assertThat(MergePatchUtils.merge(target, map("severity", "WARN"), Map.of("", "func"))
+        assertThat(MergePatchUtils.merge(target, map("severity", "WARN"), Map.of("", "func"), Set.of())
                         .value())
                 .isEqualTo(map(
                         "a",
@@ -215,7 +233,7 @@ class MergePatchUtilsTest {
                 "requestDefinition", map("body", map("json", map("type", "premium"))));
 
         // when / then
-        assertThat(MergePatchUtils.merge(target, patch, REQUEST).value())
+        assertThat(MergePatchUtils.merge(target, patch, REQUEST, Set.of()).value())
                 .isEqualTo(map(
                         "setVars", map("type", "${response.json.$.kind}", "id", "${response.json.$.id}"),
                         "requestDefinition", map("body", map("json", map("type", "premium", "username", "alice")))));
@@ -230,18 +248,18 @@ class MergePatchUtilsTest {
         var patch = map("headers", map("X-Tenant", "other"), "url", "http://x", "tags", List.of("a"));
 
         // when
-        var origins = MergePatchUtils.merge(target, patch, Map.of()).origins();
+        var origins = MergePatchUtils.merge(target, patch, Map.of(), Set.of()).origins();
 
         // then - a map built from both is the patch's; a value taken whole keeps its own side
         assertThat(origins)
-                .containsEntry("", Side.PATCH)
-                .containsEntry("/headers", Side.PATCH)
-                .containsEntry("/headers/Accept", Side.TARGET)
-                .containsEntry("/headers/X-Tenant", Side.PATCH)
-                .containsEntry("/method", Side.TARGET)
-                .containsEntry("/url", Side.PATCH)
-                .containsEntry("/tags", Side.PATCH)
-                .containsEntry("/tags/0", Side.PATCH)
+                .containsEntry("", patch(""))
+                .containsEntry("/headers", patch("/headers"))
+                .containsEntry("/headers/Accept", target("/headers/Accept"))
+                .containsEntry("/headers/X-Tenant", patch("/headers/X-Tenant"))
+                .containsEntry("/method", target("/method"))
+                .containsEntry("/url", patch("/url"))
+                .containsEntry("/tags", patch("/tags"))
+                .containsEntry("/tags/0", patch("/tags/0"))
                 .hasSize(8);
     }
 
@@ -251,21 +269,123 @@ class MergePatchUtilsTest {
         var target = map("auth", map("type", "basic", "args", map("username", "u")));
 
         // when
-        var origins =
-                MergePatchUtils.merge(target, map("url", "http://x"), REQUEST).origins();
+        var origins = MergePatchUtils.merge(target, map("url", "http://x"), REQUEST, Set.of())
+                .origins();
 
         // then
-        assertThat(origins).containsEntry("/auth", Side.TARGET).containsEntry("/auth/args/username", Side.TARGET);
+        assertThat(origins)
+                .containsEntry("/auth", target("/auth"))
+                .containsEntry("/auth/args/username", target("/auth/args/username"));
     }
 
     @Test
     void merge_escapesKeysInThePointersItRecords() {
         // when
-        var origins =
-                MergePatchUtils.merge(map(), map("a/b", 1, "c~d", 2), Map.of()).origins();
+        var origins = MergePatchUtils.merge(map(), map("a/b", 1, "c~d", 2), Map.of(), Set.of())
+                .origins();
 
         // then
         assertThat(origins).containsKeys("/a~1b", "/c~0d");
+    }
+
+    // --- a union position ---
+
+    @Test
+    void merge_unionsAListAtAUnionPositionTheTargetsElementsThenThePatchsNewOnes() {
+        // given
+        var target = map("tags", List.of("smoke", "orders"));
+        var patch = map("tags", List.of("prod-only", "smoke", "slow"));
+
+        // when / then
+        assertThat(unioned(target, patch)).isEqualTo(map("tags", List.of("smoke", "orders", "prod-only", "slow")));
+    }
+
+    @Test
+    void merge_treatsTwoScalarsWithTheSameTextAsOneElementInAUnion() {
+        // given - an unquoted 1 and a quoted "1" bind to the same tag
+        var target = map("tags", List.of(1, true));
+        var patch = map("tags", List.of("1", "true", "2"));
+
+        // when / then
+        assertThat(unioned(target, patch)).isEqualTo(map("tags", List.of(1, true, "2")));
+    }
+
+    @Test
+    void merge_keepsBothOfTwoEqualElementsThePatchItselfHoldsInAUnion() {
+        // given - a duplicate the author wrote must survive for the load check to report
+        var target = map("tags", List.of("smoke"));
+        var patch = map("tags", List.of("slow", "slow"));
+
+        // when / then
+        assertThat(unioned(target, patch)).isEqualTo(map("tags", List.of("smoke", "slow", "slow")));
+    }
+
+    @Test
+    void merge_takesAPatchListAsItStandsAtAUnionPositionTheTargetHasNoValueFor() {
+        // when / then
+        assertThat(unioned(map("name", "x"), map("tags", List.of("smoke"))))
+                .isEqualTo(map("name", "x", "tags", List.of("smoke")));
+    }
+
+    @Test
+    void merge_replacesAListAtAUnionPositionWithAPatchValueThatIsNoList() {
+        // given - binding rejects the scalar later; the merge only says what it does with it
+        var target = map("tags", List.of("smoke"));
+
+        // when / then
+        assertThat(unioned(target, map("tags", "smoke"))).isEqualTo(map("tags", "smoke"));
+    }
+
+    @Test
+    void merge_deletesAListAtAUnionPositionForARemoveMarker() {
+        // given
+        var target = map("tags", List.of("smoke"), "name", "x");
+
+        // when / then
+        assertThat(unioned(target, map("tags", REMOVE))).isEqualTo(map("name", "x"));
+    }
+
+    @Test
+    void merge_replacesAListThatIsNotAtAUnionPosition() {
+        // given - only the named positions union; every other list still replaces
+        var target = map("tags", List.of("smoke"), "other", List.of("a"));
+        var patch = map("other", List.of("b"));
+
+        // when / then
+        assertThat(unioned(target, patch)).isEqualTo(map("tags", List.of("smoke"), "other", List.of("b")));
+    }
+
+    @Test
+    void merge_recordsWhereEachElementOfAUnionWasWritten() {
+        // given
+        var target = map("tags", List.of("smoke", "orders"));
+        var patch = map("tags", List.of("orders", "slow"));
+
+        // when
+        var origins = MergePatchUtils.merge(target, patch, Map.of(), TAGS).origins();
+
+        // then - the list is the patch's; "slow" sits at index 2 in the result and was written at index 1
+        assertThat(origins)
+                .containsEntry("/tags", patch("/tags"))
+                .containsEntry("/tags/0", target("/tags/0"))
+                .containsEntry("/tags/1", target("/tags/1"))
+                .containsEntry("/tags/2", patch("/tags/1"))
+                .doesNotContainKey("/tags/3");
+    }
+
+    @Test
+    void merge_sharesNoListWithEitherInputInAUnion() {
+        // given
+        var targetTags = new ArrayList<Object>(List.of("smoke"));
+        var patchTags = new ArrayList<Object>(List.of("slow"));
+
+        // when
+        var result = asMap(unioned(map("tags", targetTags), map("tags", patchTags)));
+        asList(result.get("tags")).add("added");
+
+        // then
+        assertThat(targetTags).containsExactly("smoke");
+        assertThat(patchTags).containsExactly("slow");
     }
 
     // --- inputs untouched ---
@@ -281,7 +401,7 @@ class MergePatchUtilsTest {
 
         // when
         var result = (Map<String, Object>)
-                MergePatchUtils.merge(target, patch, Map.of()).value();
+                MergePatchUtils.merge(target, patch, Map.of(), Set.of()).value();
         ((Map<String, Object>) result.get("keep")).put("x", 99);
         ((Map<String, Object>) result.get("added")).put("y", 99);
         ((List<Object>) result.get("list")).add(99);
@@ -443,7 +563,7 @@ class MergePatchUtilsTest {
         var patch = diff(base, wanted, REQUEST, "");
 
         // when
-        var result = MergePatchUtils.merge(base, patch, REQUEST).value();
+        var result = MergePatchUtils.merge(base, patch, REQUEST, Set.of()).value();
 
         // then
         assertThat(result).isEqualTo(wanted);

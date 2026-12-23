@@ -21,13 +21,16 @@ import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.RequestOptions;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.ResponseActions;
+import dev.pbroman.brat.core.data.Suite;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestCoordinates;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
 import dev.pbroman.brat.core.data.result.SuiteError;
 import dev.pbroman.brat.core.data.result.SuiteStatus;
 import dev.pbroman.brat.core.data.runtime.RuntimeData;
+import dev.pbroman.brat.core.data.runtime.VarTombstone;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,7 +46,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class TestSuiteRunnerTest {
+class SuiteRunnerTest {
 
     private final RuntimeData runtimeData = new RuntimeData(Map.of(), Map.of());
     private final List<RunEvent> events = new ArrayList<>();
@@ -76,7 +79,7 @@ class TestSuiteRunnerTest {
     /** Stops the run gracefully while the named suite's entry is being evaluated. */
     private Predicate<String> stopWhileEntering = name -> false;
 
-    private TestSuiteRunner underTest;
+    private SuiteRunner underTest;
 
     @SuppressWarnings("unchecked")
     @BeforeEach
@@ -87,7 +90,7 @@ class TestSuiteRunnerTest {
         handler = mock(RequestHandler.class);
         when(protocolRegistry.resolve(any(), any())).thenReturn(handler);
         when(entryEvaluator.enter(any(), any())).thenAnswer(call -> {
-            var name = ((TestSuite) call.getArgument(0)).name();
+            var name = ((Suite) call.getArgument(0)).name();
             if (stopWhileEntering.test(name)) {
                 runControl.stop();
             }
@@ -107,7 +110,7 @@ class TestSuiteRunnerTest {
                     pauses.getOrDefault(request.name(), 0L),
                     null);
         });
-        underTest = new TestSuiteRunner(
+        underTest = new SuiteRunner(
                 processor,
                 protocolRegistry,
                 entryEvaluator,
@@ -137,7 +140,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("r", Phase.MAIN)), List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(trace()).containsExactly("enter s", "start s/r", "finish s/r", "exit s Completed");
@@ -155,7 +158,7 @@ class TestSuiteRunnerTest {
                 List.of(suite("first", List.of(), List.of()), suite("second", List.of(), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(nodeOrder())
@@ -175,7 +178,7 @@ class TestSuiteRunnerTest {
                 List.of(suite("a", List.of(), List.of()), suite("b", List.of(), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(nodeOrder()).containsExactly("s", "s/m1", "s/m2", "s/a", "s/b", "s/t1", "s/t2");
@@ -191,7 +194,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("ping", Phase.MAIN)), List.of(inner));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(nodeOrder())
@@ -207,7 +210,7 @@ class TestSuiteRunnerTest {
                 List.of(suite("a", List.of(request("r", Phase.MAIN)), List.of()), suite("b", List.of(), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(trace())
@@ -225,7 +228,7 @@ class TestSuiteRunnerTest {
     @Test
     void walk_entersAndExitsASuiteWithNothingInIt() {
         // when
-        underTest.walk(suite("s", List.of(), List.of()), runtimeData);
+        walk(suite("s", List.of(), List.of()), runtimeData);
 
         // then
         assertThat(trace()).containsExactly("enter s", "exit s Completed");
@@ -239,7 +242,7 @@ class TestSuiteRunnerTest {
         var suite = suite("root", List.of(), List.of(suite("child", List.of(request("req", Phase.MAIN)), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(events)
@@ -265,7 +268,7 @@ class TestSuiteRunnerTest {
                 List.of(suite("sub", List.of(request("b", Phase.MAIN)), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - numbered in the order they ran, not the order they were declared
         assertThat(results).extracting(result -> result.coordinates().name()).containsExactly("z", "a", "c", "b");
@@ -278,11 +281,11 @@ class TestSuiteRunnerTest {
     void walk_numbersFromOneAgainOnEveryWalk() {
         // given
         var suite = suite("s", List.of(request("a", Phase.MAIN), request("b", Phase.MAIN)), List.of());
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
         results.clear();
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(results)
@@ -301,7 +304,7 @@ class TestSuiteRunnerTest {
                 List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - the phase is known before any result exists, so an IDE can mark a setup node as it starts
         assertThat(events)
@@ -320,7 +323,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("a", Phase.MAIN), request("b", Phase.MAIN)), List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - the RequestFinished event and the consumer see the same instance
         assertThat(results).extracting(result -> result.coordinates().name()).containsExactly("a", "b");
@@ -333,12 +336,12 @@ class TestSuiteRunnerTest {
     @Test
     void walk_processesARequestWithOptionsBuiltFromItsOwnTimeout() {
         // given
-        var request = new Request("r", null, null, null, "750", null, null, null, null, definition(), null, null);
+        var request = new Request("r", null, null, null, null, "750", null, null, null, null, definition(), null, null);
         var suite = suite("s", List.of(request), List.of());
         var options = ArgumentCaptor.forClass(RequestOptions.class);
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         verify(processor).process(eq(request), options.capture(), any(), eq(runtimeData), eq(handler));
@@ -350,9 +353,10 @@ class TestSuiteRunnerTest {
     void walk_selectsTheHandlerByTheRequestsNamesMergedOverItsSuites() {
         // given
         var request = new Request(
-                "r", null, null, null, null, null, null, null, Map.of("http", "mtls"), definition(), null, null);
-        var suite = new TestSuite(
+                "r", null, null, null, null, null, null, null, null, Map.of("http", "mtls"), definition(), null, null);
+        var suite = new Suite(
                 "s",
+                null,
                 null,
                 null,
                 null,
@@ -365,7 +369,7 @@ class TestSuiteRunnerTest {
                 null);
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - the request wins on http and keeps the suite's ftp
         verify(protocolRegistry).resolve(any(), eq(Map.of("http", "mtls", "ftp", "passive")));
@@ -376,8 +380,9 @@ class TestSuiteRunnerTest {
     @Test
     void walk_givesEveryRequestTheNearestDeclaredTimeout() {
         // given
-        var child = new TestSuite(
+        var child = new Suite(
                 "child",
+                null,
                 null,
                 null,
                 null,
@@ -388,8 +393,9 @@ class TestSuiteRunnerTest {
                 null,
                 List.of(request("inherits", Phase.MAIN), timedRequest("own", "3000")),
                 null);
-        var root = new TestSuite(
+        var root = new Suite(
                 "root",
+                null,
                 null,
                 null,
                 null,
@@ -402,7 +408,7 @@ class TestSuiteRunnerTest {
                 List.of(child));
 
         // when
-        underTest.walk(root, runtimeData);
+        walk(root, runtimeData);
 
         // then
         assertThat(timeoutsByRequest())
@@ -414,11 +420,11 @@ class TestSuiteRunnerTest {
         // given
         var grandchild = suite("grandchild", List.of(request("r", Phase.MAIN)), List.of());
         var child = suite("child", List.of(), List.of(grandchild));
-        var root = new TestSuite(
-                "root", null, null, null, null, null, null, null, Map.of("http", "plain"), null, List.of(child));
+        var root = new Suite(
+                "root", null, null, null, null, null, null, null, null, Map.of("http", "plain"), null, List.of(child));
 
         // when
-        underTest.walk(root, runtimeData);
+        walk(root, runtimeData);
 
         // then
         verify(protocolRegistry).resolve(any(), eq(Map.of("http", "plain")));
@@ -427,8 +433,9 @@ class TestSuiteRunnerTest {
     @Test
     void walk_letsANearerSuiteOverrideOneProtocolAndKeepTheRest() {
         // given
-        var child = new TestSuite(
+        var child = new Suite(
                 "child",
+                null,
                 null,
                 null,
                 null,
@@ -439,8 +446,9 @@ class TestSuiteRunnerTest {
                 Map.of("http", "mtls"),
                 List.of(request("r", Phase.MAIN)),
                 null);
-        var root = new TestSuite(
+        var root = new Suite(
                 "root",
+                null,
                 null,
                 null,
                 null,
@@ -453,7 +461,7 @@ class TestSuiteRunnerTest {
                 List.of(child));
 
         // when
-        underTest.walk(root, runtimeData);
+        walk(root, runtimeData);
 
         // then
         verify(protocolRegistry).resolve(any(), eq(Map.of("http", "mtls", "ftp", "passive")));
@@ -462,8 +470,9 @@ class TestSuiteRunnerTest {
     @Test
     void walk_keepsASubSuitesDeclarationsFromItsSiblingsAndItsParent() {
         // given - "declaring" sets both fields; its sibling and the parent's teardown run after it
-        var declaring = new TestSuite(
+        var declaring = new Suite(
                 "declaring",
+                null,
                 null,
                 null,
                 null,
@@ -475,8 +484,9 @@ class TestSuiteRunnerTest {
                 List.of(request("inside", Phase.MAIN)),
                 null);
         var sibling = suite("sibling", List.of(request("next", Phase.MAIN)), List.of());
-        var root = new TestSuite(
+        var root = new Suite(
                 "root",
+                null,
                 null,
                 null,
                 null,
@@ -490,7 +500,7 @@ class TestSuiteRunnerTest {
         var names = ArgumentCaptor.forClass(Map.class);
 
         // when
-        underTest.walk(root, runtimeData);
+        walk(root, runtimeData);
 
         // then
         assertThat(timeoutsByRequest())
@@ -514,7 +524,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("r", Phase.MAIN)), List.of(suite("child", List.of(), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - "child" is entered after request "r" set the path to itself
         assertThat(seen).containsExactly("s", "s/child");
@@ -532,7 +542,7 @@ class TestSuiteRunnerTest {
                 .enter(any(), any());
 
         // when
-        underTest.walk(suite("s", List.of(), List.of()), runtimeData);
+        walk(suite("s", List.of(), List.of()), runtimeData);
 
         // then - SuiteEntered had already gone out
         assertThat(eventsAtEntry).containsExactly(1);
@@ -549,7 +559,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(), List.of(skipped));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - both events for the skipped node, nothing beneath it, and it is not an error
         assertThat(trace()).containsExactly("enter s", "enter s/skipped", "exit s/skipped Skipped", "exit s Completed");
@@ -565,7 +575,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(), List.of(admin));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - nothing under it acted, so nothing is undone; the error comes before the exit
         assertThat(trace())
@@ -580,7 +590,7 @@ class TestSuiteRunnerTest {
         entryVerdicts.put("admin", new SuiteStatus.Aborted("setVars failed for 'token'"));
 
         // when
-        underTest.walk(suite("s", List.of(), List.of(suite("admin", List.of(), List.of()))), runtimeData);
+        walk(suite("s", List.of(), List.of(suite("admin", List.of(), List.of()))), runtimeData);
 
         // then
         assertThat(exits())
@@ -596,7 +606,7 @@ class TestSuiteRunnerTest {
         entryVerdicts.put("s", new SuiteStatus.Skipped("Skipped due to condition true isTrue"));
 
         // when
-        underTest.walk(suite("s", List.of(request("r", Phase.MAIN)), List.of()), runtimeData);
+        walk(suite("s", List.of(request("r", Phase.MAIN)), List.of()), runtimeData);
 
         // then
         assertThat(trace()).containsExactly("enter s", "exit s Skipped");
@@ -618,7 +628,7 @@ class TestSuiteRunnerTest {
                 List.of(suite("tests", List.of(request("inside", Phase.MAIN)), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - the rest of setup, the main requests and the subSuites are skipped; teardown unwinds
         assertThat(nodeOrder()).containsExactly("s", "s/login", "s/logout");
@@ -640,7 +650,7 @@ class TestSuiteRunnerTest {
                         suite("reader", List.of(request("read", Phase.MAIN)), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(nodeOrder())
@@ -655,7 +665,7 @@ class TestSuiteRunnerTest {
         failing = name -> name.equals("login");
 
         // when
-        underTest.walk(suite("s", List.of(request("login", Phase.SETUP)), List.of()), runtimeData);
+        walk(suite("s", List.of(request("login", Phase.SETUP)), List.of()), runtimeData);
 
         // then
         assertThat(errors).singleElement().satisfies(error -> {
@@ -678,7 +688,7 @@ class TestSuiteRunnerTest {
                         suite("sibling", List.of(request("next", Phase.MAIN)), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - siblings are independent, and the parent completes
         assertThat(nodeOrder()).contains("s/more", "s/sibling/next");
@@ -698,7 +708,7 @@ class TestSuiteRunnerTest {
                 List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(nodeOrder()).containsExactly("s", "s/login", "s/t1");
@@ -726,7 +736,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(), List.of(suite("child", List.of(request("r", Phase.MAIN)), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - both the suite and its parent cover the request beneath them
         assertThat(exits())
@@ -742,7 +752,7 @@ class TestSuiteRunnerTest {
         runControl.cancel();
 
         // when
-        underTest.walk(suite("s", List.of(request("r", Phase.MAIN)), List.of()), runtimeData);
+        walk(suite("s", List.of(request("r", Phase.MAIN)), List.of()), runtimeData);
 
         // then
         assertThat(events).isEmpty();
@@ -757,7 +767,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("a", Phase.MAIN), request("b", Phase.MAIN)), List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(trace()).containsExactly("enter s", "start s/a", "finish s/a", "exit s Cancelled");
@@ -774,7 +784,7 @@ class TestSuiteRunnerTest {
                 List.of(suite("tests", List.of(), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(trace()).containsExactly("enter s", "start s/login", "finish s/login", "exit s Cancelled");
@@ -787,7 +797,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("r", Phase.MAIN)), List.of(suite("next", List.of(), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - "next" is never entered
         assertThat(trace()).containsExactly("enter s", "start s/r", "finish s/r", "exit s Cancelled");
@@ -801,7 +811,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(), List.of(suite("mid", List.of(), List.of(inner))));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(exits())
@@ -822,7 +832,7 @@ class TestSuiteRunnerTest {
                 List.of(suite("later", List.of(), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(nodeOrder()).containsExactly("s", "s/work");
@@ -836,7 +846,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("t1", Phase.TEARDOWN), request("t2", Phase.TEARDOWN)), List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(trace()).containsExactly("enter s", "start s/t1", "finish s/t1", "exit s Cancelled");
@@ -855,7 +865,7 @@ class TestSuiteRunnerTest {
                         suite("sibling", List.of(), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(trace())
@@ -876,8 +886,7 @@ class TestSuiteRunnerTest {
         runControl.stop();
 
         // when
-        underTest.walk(
-                suite("s", List.of(request("r", Phase.MAIN), request("t", Phase.TEARDOWN)), List.of()), runtimeData);
+        walk(suite("s", List.of(request("r", Phase.MAIN), request("t", Phase.TEARDOWN)), List.of()), runtimeData);
 
         // then
         assertThat(events).isEmpty();
@@ -894,7 +903,7 @@ class TestSuiteRunnerTest {
                 List.of(suite("later", List.of(), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - "b" and "later" never start; the teardown does
         assertThat(trace())
@@ -916,7 +925,7 @@ class TestSuiteRunnerTest {
                 List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(nodeOrder()).containsExactly("s", "s/login", "s/logout");
@@ -933,7 +942,7 @@ class TestSuiteRunnerTest {
                 List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(nodeOrder()).containsExactly("s", "s/work", "s/t1", "s/t2");
@@ -958,7 +967,7 @@ class TestSuiteRunnerTest {
                 List.of(mid, suite("midSibling", List.of(), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - no sibling is entered, and each open suite unwinds before its parent
         assertThat(trace())
@@ -988,7 +997,7 @@ class TestSuiteRunnerTest {
                 suite("s", List.of(request("first", Phase.MAIN), request("outerT", Phase.TEARDOWN)), List.of(child));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - the child undoes nothing, since nothing in it acted; its parent did act, and unwinds
         assertThat(trace())
@@ -1015,7 +1024,7 @@ class TestSuiteRunnerTest {
                 List.of(child, suite("sibling", List.of(), List.of())));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - the parent's teardown may be what cleans up after its children
         assertThat(nodeOrder()).containsExactly("s", "s/child", "s/child/work", "s/outerT");
@@ -1030,7 +1039,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("t1", Phase.TEARDOWN), request("t2", Phase.TEARDOWN)), List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - every step ran, so the suite completed
         assertThat(trace())
@@ -1052,7 +1061,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("outerT", Phase.TEARDOWN)), List.of(inner));
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - the request under way finishes; nothing after it starts, the parent's teardown included
         assertThat(nodeOrder()).containsExactly("s", "s/inner", "s/inner/work", "s/inner/t1");
@@ -1075,7 +1084,7 @@ class TestSuiteRunnerTest {
                 List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then - no setup failure is blamed, and the teardown still unwinds the login
         assertThat(trace())
@@ -1096,7 +1105,7 @@ class TestSuiteRunnerTest {
                 List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat(nodeOrder()).containsExactly("s", "s/login", "s/t1", "s/t2");
@@ -1119,7 +1128,7 @@ class TestSuiteRunnerTest {
         stopper.start();
 
         // when
-        underTest.walk(
+        walk(
                 suite(
                         "s",
                         List.of(request("a", Phase.MAIN), request("b", Phase.MAIN), request("t", Phase.TEARDOWN)),
@@ -1147,7 +1156,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("t1", Phase.TEARDOWN), request("t2", Phase.TEARDOWN)), List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat((startedAt.get("t2") - startedAt.get("t1")) / 1_000_000).isGreaterThanOrEqualTo(300L);
@@ -1169,9 +1178,7 @@ class TestSuiteRunnerTest {
         canceller.start();
 
         // when
-        underTest.walk(
-                suite("s", List.of(request("t1", Phase.TEARDOWN), request("t2", Phase.TEARDOWN)), List.of()),
-                runtimeData);
+        walk(suite("s", List.of(request("t1", Phase.TEARDOWN), request("t2", Phase.TEARDOWN)), List.of()), runtimeData);
         canceller.join();
 
         // then
@@ -1184,7 +1191,7 @@ class TestSuiteRunnerTest {
     @Test
     void stopRequested_stopsSetupAndMainWorkOnAStop() {
         // given
-        var rule = TestSuiteRunner.stopRequested(runControl);
+        var rule = SuiteRunner.stopRequested(runControl);
 
         // when
         runControl.stop();
@@ -1198,7 +1205,7 @@ class TestSuiteRunnerTest {
     @Test
     void stopRequested_stopsEveryPhaseOnACancel() {
         // given
-        var rule = TestSuiteRunner.stopRequested(runControl);
+        var rule = SuiteRunner.stopRequested(runControl);
 
         // when
         runControl.cancel();
@@ -1212,7 +1219,7 @@ class TestSuiteRunnerTest {
     @Test
     void stopRequested_stopsNothingOnARunLeftAlone() {
         // when
-        var rule = TestSuiteRunner.stopRequested(runControl);
+        var rule = SuiteRunner.stopRequested(runControl);
 
         // then
         assertThat(rule.test(Phase.SETUP)).isFalse();
@@ -1236,7 +1243,7 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("a", Phase.MAIN), request("b", Phase.MAIN)), List.of());
 
         // when
-        underTest.walk(suite, runtimeData);
+        walk(suite, runtimeData);
 
         // then
         assertThat((startedAt.get("b") - startedAt.get("a")) / 1_000_000).isGreaterThanOrEqualTo(200L);
@@ -1248,7 +1255,7 @@ class TestSuiteRunnerTest {
         pauses.put("last", 200L);
 
         // when
-        underTest.walk(suite("s", List.of(request("last", Phase.MAIN)), List.of()), runtimeData);
+        walk(suite("s", List.of(request("last", Phase.MAIN)), List.of()), runtimeData);
 
         // then - the pause is part of the suite's elapsed time
         assertThat(exits())
@@ -1265,7 +1272,7 @@ class TestSuiteRunnerTest {
         var started = System.nanoTime();
 
         // when
-        underTest.walk(suite("s", List.of(request("a", Phase.MAIN), request("b", Phase.MAIN)), List.of()), runtimeData);
+        walk(suite("s", List.of(request("a", Phase.MAIN), request("b", Phase.MAIN)), List.of()), runtimeData);
 
         // then
         assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(2_000L);
@@ -1288,7 +1295,7 @@ class TestSuiteRunnerTest {
         canceller.start();
 
         // when
-        underTest.walk(suite("s", List.of(request("a", Phase.MAIN), request("b", Phase.MAIN)), List.of()), runtimeData);
+        walk(suite("s", List.of(request("a", Phase.MAIN), request("b", Phase.MAIN)), List.of()), runtimeData);
         canceller.join();
 
         // then - promptly, and nothing further started
@@ -1305,8 +1312,7 @@ class TestSuiteRunnerTest {
 
         // when / then
         try {
-            assertThatThrownBy(() ->
-                            underTest.walk(suite("s", List.of(request("a", Phase.MAIN)), List.of()), runtimeData))
+            assertThatThrownBy(() -> walk(suite("s", List.of(request("a", Phase.MAIN)), List.of()), runtimeData))
                     .isInstanceOf(BratException.class);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
@@ -1323,28 +1329,379 @@ class TestSuiteRunnerTest {
         var suite = suite("s", List.of(request("r", Phase.MAIN)), List.of());
 
         // when / then
-        assertThatThrownBy(() -> underTest.walk(suite, runtimeData))
+        assertThatThrownBy(() -> walk(suite, runtimeData))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("mtls");
         assertThat(trace()).containsExactly("enter s");
     }
 
+    // ---------- selection ----------
+
+    @Test
+    void walk_runsTheSelectedRequestsWithTheSetupAndTeardownOfEverySuiteAroundThem() {
+        // given
+        var suite = suite(
+                "s",
+                List.of(request("login", Phase.SETUP), request("ping", Phase.MAIN), request("logout", Phase.TEARDOWN)),
+                List.of(
+                        suite("a", List.of(request("open", Phase.SETUP), request("a1", Phase.MAIN)), List.of()),
+                        suite(
+                                "b",
+                                List.of(
+                                        request("prepare", Phase.SETUP),
+                                        request("b1", Phase.MAIN),
+                                        request("b2", Phase.MAIN),
+                                        request("clean", Phase.TEARDOWN)),
+                                List.of())));
+
+        // when
+        walkSelecting(suite, "s/b/b2");
+
+        // then - unselected requests and the inactive suite "a" appear nowhere
+        assertThat(trace())
+                .containsExactly(
+                        "enter s",
+                        "start s/login",
+                        "finish s/login",
+                        "enter s/b",
+                        "start s/b/prepare",
+                        "finish s/b/prepare",
+                        "start s/b/b2",
+                        "finish s/b/b2",
+                        "start s/b/clean",
+                        "finish s/b/clean",
+                        "exit s/b Completed",
+                        "start s/logout",
+                        "finish s/logout",
+                        "exit s Completed");
+        assertThat(results)
+                .extracting(result -> result.coordinates().requestNo())
+                .containsExactly(1, 2, 3, 4, 5);
+    }
+
+    @Test
+    void walk_runsAnExplicitlySelectedSetupRequestWithoutTheRestOfItsSuite() {
+        // given
+        var suite = suite(
+                "s",
+                List.of(
+                        request("login", Phase.SETUP),
+                        request("seed", Phase.SETUP),
+                        request("work", Phase.MAIN),
+                        request("logout", Phase.TEARDOWN)),
+                List.of());
+
+        // when
+        walkSelecting(suite, "s/seed");
+
+        // then
+        assertThat(nodeOrder()).containsExactly("s", "s/seed");
+        assertThat(exits())
+                .singleElement()
+                .extracting(RunEvent.SuiteExited::status)
+                .isEqualTo(new SuiteStatus.Completed());
+    }
+
+    @Test
+    void walk_resolvesNoHandlerForAnUnselectedRequest() {
+        // when
+        walkSelecting(suite("s", List.of(request("a", Phase.MAIN), request("b", Phase.MAIN)), List.of()), "s/b");
+
+        // then
+        verify(protocolRegistry, times(1)).resolve(any(), any());
+    }
+
+    @Test
+    void walk_evaluatesTheEntryOfInactiveSuitesInTheOrderOfAFullRun() {
+        // given
+        var seen = new ArrayList<String>();
+        recordEntryPaths(seen);
+
+        // when
+        walkSelecting(inactiveBeforeActive(), "s/active/r");
+
+        // then - each with the current path at itself, and none of it reported
+        assertThat(seen).containsExactly("s", "s/idle", "s/idle/nested", "s/active");
+        assertThat(nodeOrder()).containsExactly("s", "s/active", "s/active/r");
+    }
+
+    @Test
+    void walk_reportsNothingWhenTheEntryOfAnInactiveSuiteAborts() {
+        // given
+        entryVerdicts.put("idle", new SuiteStatus.Aborted("no secret 'gatewayKey'"));
+
+        // when
+        walkSelecting(inactiveBeforeActive(), "s/active/r");
+
+        // then
+        verify(entryEvaluator, times(3)).enter(any(), any());
+        assertThat(errors).isEmpty();
+        assertThat(trace())
+                .containsExactly(
+                        "enter s",
+                        "enter s/active",
+                        "start s/active/r",
+                        "finish s/active/r",
+                        "exit s/active Completed",
+                        "exit s Completed");
+    }
+
+    @Test
+    void walk_marksEveryVarBeneathAnInactiveSuiteWhoseEntryAborts() {
+        // given - "computed" is a var the nested suite itself declares
+        entryVerdicts.put("idle", new SuiteStatus.Aborted("no secret 'gatewayKey'"));
+        var nested = new Suite(
+                "nested",
+                null,
+                null,
+                null,
+                Map.of("computed", "x"),
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(capturing("capture", Phase.MAIN, "nestedVar")),
+                List.of());
+        var suite = suite(
+                "s",
+                List.of(),
+                List.of(
+                        suite("idle", List.of(capturing("capture", Phase.MAIN, "idleVar")), List.of(nested)),
+                        suite("active", List.of(request("r", Phase.MAIN)), List.of())));
+
+        // when
+        walkSelecting(suite, "s/active/r");
+
+        // then
+        var reason = "The suite 's/idle' could not be entered: no secret 'gatewayKey'";
+        assertThat(runtimeData.getTombstone("idleVar")).isEqualTo(new VarTombstone(reason, "s/idle/capture"));
+        assertThat(runtimeData.getTombstone("computed")).isEqualTo(new VarTombstone(reason, "s/idle/nested"));
+        assertThat(runtimeData.getTombstone("nestedVar")).isEqualTo(new VarTombstone(reason, "s/idle/nested/capture"));
+    }
+
+    @Test
+    void walk_visitsNothingBeneathAnInactiveSuiteWhoseEntrySkipsIt() {
+        // given
+        entryVerdicts.put("idle", new SuiteStatus.Skipped("not here"));
+
+        // when
+        walkSelecting(inactiveBeforeActive(), "s/active/r");
+
+        // then - "nested" is not entered, and what "idle" would have captured is as unset as in a full run
+        verify(entryEvaluator, times(3)).enter(any(), any());
+        assertThat(runtimeData.getTombstone("idleVar")).isNull();
+        assertThat(runtimeData.getTombstone("nestedVar")).isNull();
+    }
+
+    @Test
+    void walk_marksTheVarsAnUnselectedRequestWouldHaveCaptured() {
+        // given
+        var suite =
+                suite("s", List.of(capturing("create", Phase.MAIN, "orderId"), request("read", Phase.MAIN)), List.of());
+
+        // when
+        walkSelecting(suite, "s/read");
+
+        // then
+        assertThat(runtimeData.getTombstone("orderId"))
+                .isEqualTo(new VarTombstone("That request is not selected", "s/create"));
+    }
+
+    @Test
+    void walk_marksTheVarsOfRequestsInInactiveSuitesAtAnyDepth() {
+        // when
+        walkSelecting(inactiveBeforeActive(), "s/active/r");
+
+        // then
+        assertThat(runtimeData.getTombstone("idleVar").path()).isEqualTo("s/idle/capture");
+        assertThat(runtimeData.getTombstone("nestedVar").path()).isEqualTo("s/idle/nested/capture");
+    }
+
+    @Test
+    void walk_passesOverAnInactiveSuitesRequestsInTheOrderOfAFullRun() {
+        // given - each pair of neighbouring steps shares a var, all declared in the opposite order
+        var idle = suite(
+                "idle",
+                List.of(
+                        capturing("teardown", Phase.TEARDOWN, "subThenTeardown"),
+                        capturing("main", Phase.MAIN, "setupThenMain"),
+                        capturing("main2", Phase.MAIN, "mainThenSub"),
+                        capturing("setup", Phase.SETUP, "setupThenMain")),
+                List.of(suite(
+                        "sub",
+                        List.of(
+                                capturing("first", Phase.MAIN, "mainThenSub"),
+                                capturing("second", Phase.MAIN, "subThenTeardown")),
+                        List.of())));
+        var suite = suite("s", List.of(), List.of(idle, suite("active", List.of(request("r", Phase.MAIN)), List.of())));
+
+        // when
+        walkSelecting(suite, "s/active/r");
+
+        // then - the request reached first is the one named
+        assertThat(runtimeData.getTombstone("setupThenMain").path()).isEqualTo("s/idle/setup");
+        assertThat(runtimeData.getTombstone("mainThenSub").path()).isEqualTo("s/idle/main2");
+        assertThat(runtimeData.getTombstone("subThenTeardown").path()).isEqualTo("s/idle/sub/second");
+    }
+
+    @Test
+    void walk_marksTheVarsOfAnUnselectedSetupRequest() {
+        // given - the teardown is selected alone, so the setup it reads from does not run
+        var suite = suite(
+                "s", List.of(capturing("create", Phase.SETUP, "id"), request("delete", Phase.TEARDOWN)), List.of());
+
+        // when
+        walkSelecting(suite, "s/delete");
+
+        // then
+        assertThat(nodeOrder()).containsExactly("s", "s/delete");
+        assertThat(runtimeData.getTombstone("id").path()).isEqualTo("s/create");
+    }
+
+    @Test
+    void walk_keepsAValueAnUnselectedRequestWouldHaveReplaced() {
+        // given
+        runtimeData.setVar("token", "abc");
+        var suite =
+                suite("s", List.of(capturing("refresh", Phase.MAIN, "token"), request("read", Phase.MAIN)), List.of());
+
+        // when
+        walkSelecting(suite, "s/read");
+
+        // then
+        assertThat(runtimeData.getVars()).containsEntry("token", "abc");
+        assertThat(runtimeData.getTombstone("token")).isNull();
+    }
+
+    @Test
+    void walk_keepsTheCauseOfAVarThatAlreadyFailed() {
+        // given
+        runtimeData.setCurrentPath("s/earlier");
+        runtimeData.setVarFailed("token", "no secret 'key'");
+        var suite =
+                suite("s", List.of(capturing("refresh", Phase.MAIN, "token"), request("read", Phase.MAIN)), List.of());
+
+        // when
+        walkSelecting(suite, "s/read");
+
+        // then
+        assertThat(runtimeData.getTombstone("token")).isEqualTo(new VarTombstone("no secret 'key'", "s/earlier"));
+    }
+
+    @Test
+    void walk_leavesAVarASelectedRequestCapturesToo() {
+        // given - both suites log in unless a token is there already; reading a failed var would error instead
+        var suite = suite(
+                "s",
+                List.of(),
+                List.of(
+                        suite(
+                                "a",
+                                List.of(capturing("login", Phase.SETUP, "token"), request("r", Phase.MAIN)),
+                                List.of()),
+                        suite(
+                                "b",
+                                List.of(capturing("login", Phase.SETUP, "token"), request("r", Phase.MAIN)),
+                                List.of())));
+
+        // when
+        walkSelecting(suite, "s/b/r");
+
+        // then
+        assertThat(nodeOrder()).containsExactly("s", "s/b", "s/b/login", "s/b/r");
+        assertThat(runtimeData.getTombstone("token")).isNull();
+    }
+
+    @Test
+    void walk_marksNothingForARequestItNeverReaches() {
+        // given - the failed setup request aborts the suite before its main requests
+        failing = "login"::equals;
+        var suite = suite(
+                "s",
+                List.of(
+                        request("login", Phase.SETUP),
+                        capturing("create", Phase.MAIN, "orderId"),
+                        request("read", Phase.MAIN)),
+                List.of());
+
+        // when
+        walkSelecting(suite, "s/read");
+
+        // then
+        assertThat(runtimeData.getTombstone("orderId")).isNull();
+    }
+
+    @Test
+    void walk_exitsASuiteCompletedWhenOnlyUnselectedNodesWereLeftAtAStop() {
+        // given
+        stopOn = event -> event instanceof RunEvent.RequestFinished;
+        var suite = suite(
+                "s",
+                List.of(request("first", Phase.MAIN), request("second", Phase.MAIN)),
+                List.of(suite("idle", List.of(request("r", Phase.MAIN)), List.of())));
+
+        // when
+        walkSelecting(suite, "s/first");
+
+        // then - and the inactive suite is not entered on a stopping run
+        assertThat(trace()).containsExactly("enter s", "start s/first", "finish s/first", "exit s Completed");
+        verify(entryEvaluator, times(1)).enter(any(), any());
+    }
+
     // ---------- helpers ----------
+
+    /** Walks all of {@code suite}. */
+    private void walk(Suite suite, RuntimeData runtimeData) {
+        underTest.walk(RunPlanner.plan(Selector.ALL, suite), runtimeData);
+    }
+
+    /** Walks what {@code paths} select of {@code suite}. */
+    private void walkSelecting(Suite suite, String... paths) {
+        underTest.walk(RunPlanner.plan(Selector.ALL.selecting(paths), suite), runtimeData);
+    }
+
+    /** Records the current path at every suite entry. */
+    private void recordEntryPaths(List<String> seen) {
+        doAnswer(call -> {
+                    seen.add(((RuntimeData) call.getArgument(1)).getCurrentPath());
+                    return Optional.empty();
+                })
+                .when(entryEvaluator)
+                .enter(any(), any());
+    }
+
+    /** A suite "s" holding "idle", with "nested" beneath it, then "active"; the first two capture a var each. */
+    private static Suite inactiveBeforeActive() {
+        var nested = suite("nested", List.of(capturing("capture", Phase.MAIN, "nestedVar")), List.of());
+        return suite(
+                "s",
+                List.of(),
+                List.of(
+                        suite("idle", List.of(capturing("capture", Phase.MAIN, "idleVar")), List.of(nested)),
+                        suite("active", List.of(request("r", Phase.MAIN)), List.of())));
+    }
+
+    /** A request declaring a capture of {@code var}. */
+    private static Request capturing(String name, Phase phase, String var) {
+        var actions = new ResponseActions(null, Map.of(var, "${response.json.$.id}"));
+        return new Request(name, null, null, null, null, null, null, null, phase, null, definition(), actions, null);
+    }
 
     private static HttpRequestDefinition definition() {
         return new HttpRequestDefinition("http://localhost/x", "GET", null, null);
     }
 
     private static Request request(String name, Phase phase) {
-        return new Request(name, null, null, null, null, null, null, phase, null, definition(), null, null);
+        return new Request(name, null, null, null, null, null, null, null, phase, null, definition(), null, null);
     }
 
-    private static TestSuite suite(String name, List<Request> requests, List<TestSuite> subSuites) {
-        return new TestSuite(name, null, null, null, null, null, null, null, null, requests, subSuites);
+    private static Suite suite(String name, List<Request> requests, List<Suite> subSuites) {
+        return new Suite(name, null, null, null, null, null, null, null, null, null, requests, subSuites);
     }
 
     private static Request timedRequest(String name, String timeout) {
-        return new Request(name, null, null, null, timeout, null, null, null, null, definition(), null, null);
+        return new Request(name, null, null, null, null, timeout, null, null, null, null, definition(), null, null);
     }
 
     /** Each request's name mapped to the timeout it was processed with. */

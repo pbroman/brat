@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.Constants;
 
 /**
  * Finds a template by the name a suite calls it by: the one place a {@link SuiteLoader} reads anything beyond
@@ -24,7 +25,7 @@ import dev.pbroman.brat.core.exception.BratException;
  * only ever asks for a valid one: one or more segments separated by {@code /}, none of them empty,
  * {@code .} or {@code ..}, the name holding no {@code \} and no {@code :}, and not ending in
  * one of the template file endings,
- * {@link dev.pbroman.brat.core.util.Constants#TEMPLATE_EXTENSIONS}. A segment is otherwise unrestricted. Whether
+ * {@link Constants#TEMPLATE_EXTENSIONS}. A segment is otherwise unrestricted. Whether
  * {@code Temp-User} and {@code temp-user} name one template is the source's medium's answer, and left
  * undefined here.
  */

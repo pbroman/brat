@@ -10,11 +10,13 @@ package dev.pbroman.brat.junit;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterAll;
@@ -433,5 +435,77 @@ class BratTestsRunTest {
         assertThat(finished(events, "missing handler: run failed").getStatus())
                 .isEqualTo(TestExecutionResult.Status.FAILED);
         assertThat(message(events, "missing handler: run failed")).contains("no-such-handler");
+    }
+
+    // --- tags ---
+
+    @Test
+    void tests_runOnlyWhatTheTagsSelectWithNoContainerForASuiteHoldingNothing() {
+        // when
+        var printed = printedByEachTest(fixture("tagged").tag("smoke", "slow").excludeTag("slow"));
+        var elements = displayNames(fixture("tagged").tag("smoke"));
+
+        // then - the setup of the suite around them runs too
+        assertThat(printed).containsOnlyKeys("set up [setup]", "read");
+        assertThat(elements).containsExactly("set up [setup]", "read");
+    }
+
+    @Test
+    void tag_andExcludeTagAddToWhatWasGivenBeforeAndLeaveTheInstanceUnchanged() {
+        // given
+        var base = fixture("tagged");
+
+        // when
+        var both = displayNames(base.tag("smoke").tag("slow"));
+        var neither = displayNames(base.excludeTag("wip").excludeTag("slow"));
+
+        // then
+        assertThat(both).containsExactly("set up [setup]", "read", "read slowly");
+        assertThat(neither).containsExactly("set up [setup]", "read");
+        assertThat(displayNames(base)).containsExactly("set up [setup]", "read", "read slowly", "refunds");
+    }
+
+    @Test
+    void tests_leaveOutWhatTheExcludeTagsPropertyNames() {
+        // when
+        var elements = withExcludeTags("wip,slow", () -> displayNames(fixture("tagged")));
+
+        // then
+        assertThat(elements).containsExactly("set up [setup]", "read");
+    }
+
+    @Test
+    void tests_holdOneSkippedTestWhenTheExcludeTagsPropertyLeavesNothing() {
+        // when
+        var printed =
+                withExcludeTags("wip", () -> printedByEachTest(fixture("tagged").tag("wip")));
+
+        // then - nothing was sent
+        assertThat(printed).containsOnlyKeys("tagged: skipped");
+        assertThat(printed.get("tagged: skipped"))
+                .startsWith("SKIPPED tagged — ")
+                .contains("brat.excludeTags");
+        assertThat(server.received()).isEmpty();
+    }
+
+    /** The names of the stream's own elements, containers among them, the run read to its end. */
+    private static List<String> displayNames(BratTests tests) {
+        var names = new ArrayList<String>();
+        try (var stream = tests.tests()) {
+            var nodes = stream.iterator();
+            while (nodes.hasNext()) {
+                names.add(nodes.next().getDisplayName());
+            }
+        }
+        return names;
+    }
+
+    private static <T> T withExcludeTags(String tags, Supplier<T> action) {
+        System.setProperty("brat.excludeTags", tags);
+        try {
+            return action.get();
+        } finally {
+            System.clearProperty("brat.excludeTags");
+        }
     }
 }

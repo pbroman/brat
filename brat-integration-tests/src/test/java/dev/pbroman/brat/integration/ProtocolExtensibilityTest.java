@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import dev.pbroman.brat.core.data.Request;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.ResourceReader;
 import dev.pbroman.brat.integration.stub.StubRequestDefinition;
@@ -71,8 +71,9 @@ class ProtocolExtensibilityTest extends EndToEndTestBase {
     @Test
     void aSuiteNamingAnUnwiredHandlerAbortsTheRun() {
         // given - a suite naming a handler this wiring lacks is not portable to it, and says so
-        var suite = new TestSuite(
+        var suite = new Suite(
                 "names a handler nobody wired",
+                null,
                 null,
                 null,
                 null,
@@ -109,6 +110,7 @@ class ProtocolExtensibilityTest extends EndToEndTestBase {
     private static Request request() {
         return new Request(
                 "list the users",
+                null,
                 null,
                 null,
                 null,

@@ -234,7 +234,7 @@ class RequestRendererTest {
         assertThat(lines.getFirst()).isEqualTo("FAIL  isEqualTo — name must match");
         assertThat(lines.subList(1, lines.size()))
                 .isNotEmpty()
-                .allSatisfy(line -> assertThat(line).startsWith("  "))
+                .allSatisfy(line -> assertThat(line).matches(" {2}\\S.*"))
                 .anySatisfy(line -> assertThat(line).contains("${response.json.$.name} → bob"))
                 .noneSatisfy(line -> assertThat(line).contains("message"));
     }

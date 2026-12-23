@@ -8,8 +8,8 @@
 package dev.pbroman.brat.core.rendering;
 
 /**
- * The words a report's lines open with, so that every report — the console, a test's output — prints
- * the same ones.
+ * The fixed text a report prints — the words its lines open with, and the separator between the parts of
+ * one line — so that every report, the console and a test's output alike, prints the same.
  */
 public final class ReportMarkers {
 
@@ -48,6 +48,24 @@ public final class ReportMarkers {
 
     /** A redirect that was not followed. */
     public static final String REDIRECT = "REDIRECT";
+
+    /** A request that would run, in a listing of what would run. */
+    public static final String RUN = "RUN";
+
+    /** The verdict of a listing of what would run: nothing did. */
+    public static final String DRY_RUN = "DRY RUN";
+
+    /** The line between what a report lists and its summary. */
+    public static final String SUMMARY_RULE = "-----";
+
+    /** Separates the parts of one line: {@code 2.9 s · FAILED}, {@code tag smoke · not tag flaky}. */
+    public static final String PART_SEPARATOR = " · ";
+
+    /** Separates what a line is about from the reason or message that follows it: {@code FAIL login — timed out}. */
+    public static final String DASH = " — ";
+
+    /** One level of indentation: two spaces. */
+    public static final String INDENT = " ".repeat(2);
 
     private ReportMarkers() {
         // constants only

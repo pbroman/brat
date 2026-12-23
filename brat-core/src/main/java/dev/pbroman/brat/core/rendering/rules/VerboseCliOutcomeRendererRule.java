@@ -18,6 +18,7 @@ import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.api.rendering.OutcomeRendererRule;
 import dev.pbroman.brat.core.api.rendering.RenderKinds;
 import dev.pbroman.brat.core.api.rendering.RenderTarget;
+import dev.pbroman.brat.core.rendering.ReportMarkers;
 
 /**
  * The core {@code "verbose-cli"} ({@link RenderKinds#VERBOSE_CLI}) {@link OutcomeRendererRule} —
@@ -50,7 +51,7 @@ public final class VerboseCliOutcomeRendererRule implements OutcomeRendererRule 
         for (var groupEntry : grouped.entrySet()) {
             var group = groupEntry.getKey();
             var lines = groupEntry.getValue().stream()
-                    .map(entry -> "  " + fieldName(group, entry.getKey()) + ": "
+                    .map(entry -> ReportMarkers.INDENT + fieldName(group, entry.getKey()) + ": "
                             + entry.getValue().reportingString())
                     .collect(Collectors.joining(System.lineSeparator()));
             sections.add(group.isEmpty() ? lines : capitalize(group) + ":" + System.lineSeparator() + lines);

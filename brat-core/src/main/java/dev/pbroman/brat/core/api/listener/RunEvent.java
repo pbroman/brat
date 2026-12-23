@@ -10,6 +10,7 @@ package dev.pbroman.brat.core.api.listener;
 import java.time.Instant;
 
 import dev.pbroman.brat.core.api.reporting.ValueMask;
+import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.result.RequestCoordinates;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RunResult;
@@ -24,9 +25,10 @@ import dev.pbroman.brat.core.util.Require;
  * rather than a method per event. A listener switches on what it cares about and ignores the rest, so
  * adding an event does not break every implementation.
  * <p>
- * <strong>What is not here is deliberate.</strong> There is no counts-so-far, no progress percentage
- * and no suite totals — anything derivable from the stream is the consumer's to derive, and a second
- * source of truth for a count is a source of disagreement.
+ * <strong>What is not here is deliberate.</strong> There is no counts-so-far and no progress percentage —
+ * anything derivable from the stream is the consumer's to derive, and a second source of truth for a
+ * count is a source of disagreement. How many requests the run is to execute is not derivable from it, so
+ * {@link RunStarted} carries the {@linkplain RunStarted#plan() plan}.
  */
 public sealed interface RunEvent
         permits RunEvent.RunStarted,
@@ -43,18 +45,23 @@ public sealed interface RunEvent
      * @param at when the run started
      * @param mask the values this run must not print. Filled as the run goes, so a listener keeps it
      *        and masks with it whenever it renders; never {@code null}
+     * @param plan what the run executes: every request of the suite, each marked with whether it is
+     *        selected. The same plan the run's {@link RunResult#plan()} is; never {@code null} — a run of
+     *        the whole suite has one whose selector selects everything
      */
-    record RunStarted(Instant at, ValueMask mask) implements RunEvent {
+    record RunStarted(Instant at, ValueMask mask, RunPlan plan) implements RunEvent {
 
         /**
-         * Validates that {@code mask} is present.
+         * Validates that {@code mask} and {@code plan} are present.
          *
          * @param at when the run started
          * @param mask the values this run must not print
-         * @throws BratException if {@code mask} is {@code null}
+         * @param plan what the run executes
+         * @throws BratException if {@code mask} or {@code plan} is {@code null}
          */
         public RunStarted {
             Require.nonNull(mask, "The mask of a RunStarted must not be null");
+            Require.nonNull(plan, "The plan of a RunStarted must not be null");
         }
     }
 

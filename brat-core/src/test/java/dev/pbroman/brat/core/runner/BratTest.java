@@ -45,7 +45,8 @@ import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.RepeatUntil;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.RequestOptions;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.HttpResponse;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
@@ -93,13 +94,14 @@ class BratTest {
                 null,
                 null,
                 null,
+                null,
                 new HttpRequestDefinition(url, "GET", null, null),
                 null,
                 null);
     }
 
-    private static TestSuite suite(Request... requests) {
-        return new TestSuite("suite", null, null, null, null, null, null, null, null, List.of(requests), null);
+    private static Suite suite(Request... requests) {
+        return new Suite("suite", null, null, null, null, null, null, null, null, null, List.of(requests), null);
     }
 
     /** An environment whose chain is the one {@link FixedSecretsProviderFactory} builds. */
@@ -144,6 +146,7 @@ class BratTest {
     private static Request requestWithHandlers(Map<String, String> requestHandlers) {
         return new Request(
                 "r",
+                null,
                 null,
                 null,
                 null,
@@ -419,6 +422,7 @@ class BratTest {
                 null,
                 null,
                 null,
+                null,
                 "${env.timeout}",
                 null,
                 null,
@@ -448,7 +452,7 @@ class BratTest {
 
         // when
         brat.run(
-                new TestSuite("s", null, null, null, null, null, null, null, null, List.of(request), null),
+                new Suite("s", null, null, null, null, null, null, null, null, null, List.of(request), null),
                 environment);
 
         // then
@@ -464,8 +468,9 @@ class BratTest {
                 .requestHandler(named)
                 .defaultRequestHandler("http", "test")
                 .build();
-        var suite = new TestSuite(
+        var suite = new Suite(
                 "s",
+                null,
                 null,
                 null,
                 null,
@@ -495,8 +500,9 @@ class BratTest {
                 .requestHandler(requestNamed)
                 .defaultRequestHandler("http", "test")
                 .build();
-        var suite = new TestSuite(
+        var suite = new Suite(
                 "s",
+                null,
                 null,
                 null,
                 null,
@@ -524,7 +530,7 @@ class BratTest {
 
         // when / then - structural, so it is not an errored result
         assertThatThrownBy(() -> brat.run(
-                        new TestSuite("s", null, null, null, null, null, null, null, null, List.of(request), null),
+                        new Suite("s", null, null, null, null, null, null, null, null, null, List.of(request), null),
                         environment))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("mtls");
@@ -582,7 +588,7 @@ class BratTest {
 
         // when
         var result = brat.run(
-                new TestSuite("s", null, null, null, null, null, null, null, null, List.of(request), null),
+                new Suite("s", null, null, null, null, null, null, null, null, null, List.of(request), null),
                 environment);
 
         // then - a jar on the classpath is a registration, which is what path 3 exists for
@@ -738,6 +744,7 @@ class BratTest {
                 null,
                 null,
                 null,
+                null,
                 new Condition("isAlwaysTrue", "a", null),
                 null,
                 null,
@@ -769,9 +776,10 @@ class BratTest {
 
     @Test
     void run_walksASuiteDeclaringSubSuites() {
-        // given - the walk's order is TestSuiteRunner's to pin; this pins only that Brat hands it the tree
-        var inner = new TestSuite(
+        // given - the walk's order is SuiteRunner's to pin; this pins only that Brat hands it the tree
+        var inner = new Suite(
                 "inner",
+                null,
                 null,
                 null,
                 null,
@@ -782,8 +790,9 @@ class BratTest {
                 null,
                 List.of(request("nested", "${env.baseUrl}/b")),
                 null);
-        var outer = new TestSuite(
+        var outer = new Suite(
                 "outer",
+                null,
                 null,
                 null,
                 null,
@@ -797,7 +806,8 @@ class BratTest {
         var events = new ArrayList<RunEvent>();
 
         // when
-        var result = brat().run(outer, environment, List.of(events::add), RunControl.create());
+        var result = brat().run(
+                        RunPlanner.plan(Selector.ALL, outer), environment, List.of(events::add), RunControl.create());
 
         // then
         assertThat(result.requestResults())
@@ -812,8 +822,9 @@ class BratTest {
     @Test
     void run_failsWithNoRequestResultsWhenItsOnlySubtreeWasAborted() {
         // given - the subtree's setVars reads an env var the launch did not supply
-        var admin = new TestSuite(
+        var admin = new Suite(
                 "admin",
+                null,
                 null,
                 null,
                 Map.of("token", "${env.adminToken}"),
@@ -824,7 +835,7 @@ class BratTest {
                 null,
                 List.of(request("me", "${env.baseUrl}/me")),
                 null);
-        var root = new TestSuite("root", null, null, null, null, null, null, null, null, null, List.of(admin));
+        var root = new Suite("root", null, null, null, null, null, null, null, null, null, null, List.of(admin));
 
         // when
         var result = brat().run(root, environment);
@@ -841,10 +852,22 @@ class BratTest {
     @Test
     void run_aSiblingReadingAVarItsSiblingFailedToSetFailsNamingTheCause() {
         // given - "admin" cannot compute the token; "reader" reads it anyway
-        var admin = new TestSuite(
-                "admin", null, null, Map.of("token", "${env.adminToken}"), null, null, null, null, null, null, null);
-        var reader = new TestSuite(
+        var admin = new Suite(
+                "admin",
+                null,
+                null,
+                null,
+                Map.of("token", "${env.adminToken}"),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
+        var reader = new Suite(
                 "reader",
+                null,
                 null,
                 null,
                 null,
@@ -855,7 +878,8 @@ class BratTest {
                 null,
                 List.of(request("me", "${env.baseUrl}/me?t=${vars.token}")),
                 null);
-        var root = new TestSuite("root", null, null, null, null, null, null, null, null, null, List.of(admin, reader));
+        var root =
+                new Suite("root", null, null, null, null, null, null, null, null, null, null, List.of(admin, reader));
 
         // when
         var result = brat().run(root, environment);
@@ -876,6 +900,7 @@ class BratTest {
         // given
         var request = new Request(
                 "r",
+                null,
                 null,
                 null,
                 null,
@@ -913,11 +938,13 @@ class BratTest {
         // when / then
         assertThatThrownBy(() -> brat().run(null, environment, List.of(), RunControl.create()))
                 .isInstanceOf(BratException.class);
-        assertThatThrownBy(() -> brat().run(suite(), null, List.of(), RunControl.create()))
+        assertThatThrownBy(
+                        () -> brat().run(RunPlanner.plan(Selector.ALL, suite()), null, List.of(), RunControl.create()))
                 .isInstanceOf(BratException.class);
-        assertThatThrownBy(() -> brat().run(suite(), environment, null, RunControl.create()))
+        assertThatThrownBy(() ->
+                        brat().run(RunPlanner.plan(Selector.ALL, suite()), environment, null, RunControl.create()))
                 .isInstanceOf(BratException.class);
-        assertThatThrownBy(() -> brat().run(suite(), environment, List.of(), null))
+        assertThatThrownBy(() -> brat().run(RunPlanner.plan(Selector.ALL, suite()), environment, List.of(), null))
                 .isInstanceOf(BratException.class);
     }
 
@@ -971,7 +998,7 @@ class BratTest {
 
         // when
         brat.run(
-                suite(request("r", "${env.baseUrl}/${secrets.token}")),
+                RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/${secrets.token}"))),
                 withFixedSecrets(),
                 List.of(listener),
                 RunControl.create());
@@ -1015,7 +1042,7 @@ class BratTest {
                 .requestHandler(login)
                 .build()
                 .run(
-                        suite(request("login", "${env.baseUrl}/login")),
+                        RunPlanner.plan(Selector.ALL, suite(request("login", "${env.baseUrl}/login"))),
                         environment,
                         List.of(listener),
                         RunControl.create());
@@ -1032,7 +1059,11 @@ class BratTest {
         var events = new ArrayList<RunEvent>();
 
         // when
-        brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), RunControl.create());
+        brat().run(
+                        RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                        environment,
+                        List.of(events::add),
+                        RunControl.create());
 
         // then — the guarantee a file-writing listener depends on
         assertThat(events.getFirst()).isInstanceOf(RunEvent.RunStarted.class);
@@ -1041,12 +1072,61 @@ class BratTest {
     }
 
     @Test
+    void run_carriesThePlanItWasGivenOnRunStartedAndOnTheResult() {
+        // given
+        var events = new ArrayList<RunEvent>();
+        var plan = RunPlanner.plan(
+                Selector.ALL.selecting("suite/a"),
+                suite(request("a", "${env.baseUrl}/a"), request("b", "${env.baseUrl}/b")));
+
+        // when
+        var result = brat().run(plan, environment, List.of(events::add), RunControl.create());
+
+        // then
+        assertThat(result.plan()).isSameAs(plan);
+        assertThat(events.getFirst())
+                .isInstanceOfSatisfying(
+                        RunEvent.RunStarted.class,
+                        started -> assertThat(started.plan()).isSameAs(plan));
+    }
+
+    @Test
+    void run_carriesThePlanOnTheResultOfARunAStructuralFailureEnded() {
+        // given - a handler this wiring lacks; the run throws, so only a listener sees its result
+        var events = new ArrayList<RunEvent>();
+        var plan = RunPlanner.plan(Selector.ALL, suite(requestWithHandlers(Map.of("http", "mtls"))));
+
+        // when
+        assertThatThrownBy(() -> brat().run(plan, environment, List.of(events::add), RunControl.create()))
+                .isInstanceOf(BratException.class);
+
+        // then
+        assertThat(events.getLast())
+                .isInstanceOfSatisfying(
+                        RunEvent.RunFinished.class,
+                        finished -> assertThat(finished.result().plan()).isSameAs(plan));
+    }
+
+    @Test
+    void run_carriesAPlanSelectingEverythingWhenGivenASuite() {
+        // when
+        var result = brat().run(suite(request("r", "${env.baseUrl}/a")), environment);
+
+        // then
+        assertThat(result.plan().selector().selectsAll()).isTrue();
+    }
+
+    @Test
     void run_emitsRequestStartedAndRequestFinishedPerRequest() {
         // given
         var events = new ArrayList<RunEvent>();
 
         // when
-        brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), RunControl.create());
+        brat().run(
+                        RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                        environment,
+                        List.of(events::add),
+                        RunControl.create());
 
         // then
         assertThat(events).filteredOn(RunEvent.RequestStarted.class::isInstance).hasSize(1);
@@ -1069,6 +1149,7 @@ class BratTest {
                 null,
                 null,
                 null,
+                null,
                 new HttpRequestDefinition("${env.baseUrl}/a", "GET", null, null),
                 null,
                 new FlowControl(
@@ -1077,7 +1158,11 @@ class BratTest {
                                 new Condition("isEqualTo", "${response.statusCode}", "500"), "2", null, null, null)));
 
         // when
-        brat().run(suite(polling), environment, List.of(events::add), RunControl.create());
+        brat().run(
+                        RunPlanner.plan(Selector.ALL, suite(polling)),
+                        environment,
+                        List.of(events::add),
+                        RunControl.create());
 
         // then — reported as they happen, which is the whole reason a poll emits anything
         assertThat(events).filteredOn(AttemptFinished.class::isInstance).hasSize(2);
@@ -1091,7 +1176,11 @@ class BratTest {
         control.cancel();
 
         // when
-        var result = brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), control);
+        var result = brat().run(
+                        RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                        environment,
+                        List.of(events::add),
+                        control);
 
         // then
         assertThat(result.cancelled()).isTrue();
@@ -1112,7 +1201,9 @@ class BratTest {
 
         // when
         var result = brat().run(
-                        suite(request("first", "${env.baseUrl}/a"), request("second", "${env.baseUrl}/b")),
+                        RunPlanner.plan(
+                                Selector.ALL,
+                                suite(request("first", "${env.baseUrl}/a"), request("second", "${env.baseUrl}/b"))),
                         environment,
                         List.of(canceller),
                         control);
@@ -1140,6 +1231,7 @@ class BratTest {
                 null,
                 null,
                 null,
+                null,
                 Phase.TEARDOWN,
                 null,
                 new HttpRequestDefinition("${env.baseUrl}/c", "GET", null, null),
@@ -1148,7 +1240,12 @@ class BratTest {
 
         // when
         var result = brat().run(
-                        suite(request("first", "${env.baseUrl}/a"), request("second", "${env.baseUrl}/b"), teardown),
+                        RunPlanner.plan(
+                                Selector.ALL,
+                                suite(
+                                        request("first", "${env.baseUrl}/a"),
+                                        request("second", "${env.baseUrl}/b"),
+                                        teardown)),
                         environment,
                         List.of(stopper),
                         control);
@@ -1170,7 +1267,7 @@ class BratTest {
 
         // when
         var result = brat().run(
-                        suite(request("r", "${env.baseUrl}/a")),
+                        RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
                         environment,
                         List.of(throwing, events::add),
                         RunControl.create());
@@ -1191,8 +1288,11 @@ class BratTest {
                 new SecretsProviderConfig(Map.of(), List.of(new SecretsSource("nosuch", Map.of()))));
 
         // when / then — the exception reaches the caller
-        var thrown = catchThrowable(() ->
-                brat().run(suite(request("r", "${env.baseUrl}/a")), broken, List.of(events::add), RunControl.create()));
+        var thrown = catchThrowable(() -> brat().run(
+                        RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                        broken,
+                        List.of(events::add),
+                        RunControl.create()));
         assertThat(thrown).isInstanceOf(BratException.class);
 
         // and the terminal event still arrived, which is what a file-writing listener depends on
@@ -1231,8 +1331,11 @@ class BratTest {
         };
 
         // when
-        assertThatThrownBy(() ->
-                        brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), broken))
+        assertThatThrownBy(() -> brat().run(
+                                RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                                environment,
+                                List.of(events::add),
+                                broken))
                 .isInstanceOf(IllegalStateException.class);
 
         // then
@@ -1266,8 +1369,11 @@ class BratTest {
         };
 
         // when
-        assertThatThrownBy(() ->
-                        brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), broken))
+        assertThatThrownBy(() -> brat().run(
+                                RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                                environment,
+                                List.of(events::add),
+                                broken))
                 .isInstanceOf(IllegalStateException.class);
 
         // then — the guarantee a file-writing listener depends on survives the control's failure
@@ -1303,8 +1409,11 @@ class BratTest {
         };
 
         // when
-        assertThatThrownBy(() ->
-                        brat().run(suite(request("r", "${env.baseUrl}/a")), environment, List.of(events::add), broken))
+        assertThatThrownBy(() -> brat().run(
+                                RunPlanner.plan(Selector.ALL, suite(request("r", "${env.baseUrl}/a"))),
+                                environment,
+                                List.of(events::add),
+                                broken))
                 .isInstanceOf(AssertionError.class);
 
         // then — a listener must not read it as a run that passed
@@ -1364,7 +1473,8 @@ class BratTest {
         // given - a token-free path is knowable before anything runs
         var definition =
                 new HttpRequestDefinition("http://url", "POST", HttpBody.file("file:/no/such/body.json"), null);
-        var request = new Request("create", null, null, null, null, null, null, null, null, definition, null, null);
+        var request =
+                new Request("create", null, null, null, null, null, null, null, null, null, definition, null, null);
 
         // then - and it throws rather than reporting, because no run ever started
         assertThatThrownBy(() -> brat().run(suite(request), environment))

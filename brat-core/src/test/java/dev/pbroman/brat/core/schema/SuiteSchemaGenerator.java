@@ -36,9 +36,10 @@ import dev.pbroman.brat.core.data.ChainedCondition;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.data.HttpBody;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.loader.SuiteKeys;
 import dev.pbroman.brat.core.resolver.condition.rules.AbstractConditionResolverRule;
+import dev.pbroman.brat.core.util.Constants;
 import tools.jackson.core.util.DefaultIndenter;
 import tools.jackson.core.util.DefaultPrettyPrinter;
 import tools.jackson.databind.JsonNode;
@@ -94,7 +95,7 @@ final class SuiteSchemaGenerator {
     /**
      * Generates the schema of a suite document.
      * <p>
-     * The document is a JSON Schema draft 2020-12 whose root describes a {@code TestSuite}, with a
+     * The document is a JSON Schema draft 2020-12 whose root describes a {@code Suite}, with a
      * {@code title} and no {@code $id}. It describes:
      * <ul>
      *   <li><strong>Keys</strong>: every object type the loader binds has one entry in {@code $defs},
@@ -204,7 +205,9 @@ final class SuiteSchemaGenerator {
                 }
             }
         });
-        var schema = new SchemaGenerator(config.build()).generateSchema(TestSuite.class);
+        var schema = new SchemaGenerator(config.build()).generateSchema(Suite.class);
+        tagPattern(schema.withObject("properties"));
+        tagPattern(schema.withObject(DEFS).withObject("Request").withObject("properties"));
         var defaults = schema.withObject("properties").putObject(SuiteKeys.DEFAULTS);
         defaults.put("type", "object");
         defaults.putObject("properties").putObject(HTTP).put("$ref", "#/$defs/HttpRequestDefinition");
@@ -236,6 +239,15 @@ final class SuiteSchemaGenerator {
         acceptNull(schema);
         addTemplatedTwins(schema);
         return schema;
+    }
+
+    /**
+     * Holds each tag in {@code properties}' {@code tags} to {@link Constants#TAG_PATTERN}, whole.
+     *
+     * @param properties the properties of a suite or a request; changed in place
+     */
+    private static void tagPattern(ObjectNode properties) {
+        properties.withObject(SuiteKeys.TAGS).withObject("items").put("pattern", "^" + Constants.TAG_PATTERN + "$");
     }
 
     /**

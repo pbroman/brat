@@ -67,8 +67,7 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  */
 public final class ResponseRenderer {
 
-    private static final String INDENT = "  ";
-    private static final String BODY_INDENT = INDENT + INDENT;
+    private static final String BODY_INDENT = ReportMarkers.INDENT + ReportMarkers.INDENT;
     private static final String CONTENT_TYPE = "Content-Type";
     private static final String CONTENT_LENGTH = "Content-Length";
     private static final Set<String> TEXT_TYPES = Set.of(
@@ -130,7 +129,7 @@ public final class ResponseRenderer {
         var headers = headersOf(responseVars);
         for (var header : headers.entrySet()) {
             for (var value : header.getValue()) {
-                lines.add(INDENT + header.getKey() + ": " + ReportText.shown(value, mask, showSecrets));
+                lines.add(ReportMarkers.INDENT + header.getKey() + ": " + ReportText.shown(value, mask, showSecrets));
             }
         }
         var body = responseVars.get(BODY);
@@ -139,10 +138,11 @@ public final class ResponseRenderer {
         }
         var contentType = firstValue(headers, CONTENT_TYPE);
         if (contentType != null && !isText(HttpHeaderUtils.mediaType(contentType))) {
-            lines.add(INDENT + "body: ‹binary body, " + HttpHeaderUtils.mediaType(contentType) + size(headers) + "›");
+            lines.add(ReportMarkers.INDENT + "body: ‹binary body, " + HttpHeaderUtils.mediaType(contentType)
+                    + size(headers) + "›");
             return lines;
         }
-        lines.add(INDENT + "body:");
+        lines.add(ReportMarkers.INDENT + "body:");
         var text = responseVars.containsKey(JSON) ? pretty(body.toString()) : body.toString();
         for (var line : ReportText.shown(text, mask, showSecrets).lines().toList()) {
             lines.add(BODY_INDENT + line);
@@ -154,7 +154,7 @@ public final class ResponseRenderer {
         var lines = new ArrayList<String>();
         lines.add("response:");
         for (var entry : new TreeMap<>(responseVars).entrySet()) {
-            lines.add(INDENT + entry.getKey() + ": "
+            lines.add(ReportMarkers.INDENT + entry.getKey() + ": "
                     + ReportText.shown(String.valueOf(entry.getValue()), mask, showSecrets));
         }
         return lines;

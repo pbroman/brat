@@ -14,7 +14,7 @@ import java.util.Map;
 import dev.pbroman.brat.core.api.interpolation.Interpolation;
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.data.Condition;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.result.SuiteStatus;
 import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.exception.BratException;
@@ -254,7 +254,7 @@ class SuiteEntryEvaluatorTest {
         return map;
     }
 
-    private static TestSuite suite(Map<String, String> setVars, Condition skipCondition) {
-        return new TestSuite("admin", null, null, setVars, null, null, null, skipCondition, null, List.of(), null);
+    private static Suite suite(Map<String, String> setVars, Condition skipCondition) {
+        return new Suite("admin", null, null, null, setVars, null, null, null, skipCondition, null, List.of(), null);
     }
 }

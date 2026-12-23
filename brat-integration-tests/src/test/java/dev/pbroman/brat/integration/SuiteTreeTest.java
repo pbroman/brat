@@ -13,11 +13,13 @@ import java.util.Map;
 
 import dev.pbroman.brat.core.api.listener.RunControl;
 import dev.pbroman.brat.core.api.listener.RunEvent;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
 import dev.pbroman.brat.core.data.result.RunResult;
 import dev.pbroman.brat.core.data.result.SuiteError;
 import dev.pbroman.brat.core.data.result.SuiteStatus;
+import dev.pbroman.brat.core.runner.RunPlanner;
 import dev.pbroman.brat.integration.support.EndToEndTestBase;
 import org.junit.jupiter.api.Test;
 
@@ -36,7 +38,11 @@ class SuiteTreeTest extends EndToEndTestBase {
     private final List<RunEvent> events = new ArrayList<>();
 
     private RunResult runWithEvents(String resource, Map<String, Object> env) {
-        return BRAT.run(suite(resource), environment(env), List.of(events::add), RunControl.create());
+        return BRAT.run(
+                RunPlanner.plan(Selector.ALL, suite(resource)),
+                environment(env),
+                List.of(events::add),
+                RunControl.create());
     }
 
     private static List<String> pathsOf(RunResult result) {

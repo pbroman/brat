@@ -49,6 +49,9 @@ public final class SuiteKeys {
     /** The condition that skips a suite or request, discriminated by {@value #FUNC}. */
     public static final String SKIP_CONDITION = "skipCondition";
 
+    /** A suite's or a request's tags, which a template call or a case adds to rather than replaces. */
+    public static final String TAGS = "tags";
+
     /** A request's flow control, which holds its {@value #REPEAT_UNTIL}. */
     public static final String FLOW_CONTROL = "flowControl";
 

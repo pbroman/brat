@@ -15,6 +15,7 @@ import dev.pbroman.brat.core.api.reporting.ReportDetail;
 import dev.pbroman.brat.core.api.reporting.ReporterContext;
 import dev.pbroman.brat.core.api.reporting.RunReporter;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.rendering.ReportText;
@@ -64,8 +65,9 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  * <ul>
  *   <li>{@code RunStarted} — nothing.</li>
  *   <li>{@code SuiteEntered} — the suite's name.</li>
- *   <li>{@code AttemptFinished} — one line per attempt of a polling request: the attempt number out of
- *       the maximum, whether the condition was met or the attempt's error, and its round-trip time.</li>
+ *   <li>{@code AttemptFinished} — one line per attempt of a polling request: the request's name,
+ *       {@code [setup]} or {@code [teardown]} for a request outside the main phase, the attempt number out
+ *       of the maximum, whether the condition was met or the attempt's error, and its round-trip time.</li>
  *   <li>{@code RequestFinished} — one line: a verdict, the request's name, {@code [setup]} or
  *       {@code [teardown]} for a request outside the main phase, the time unless it was skipped, and
  *       the reason or message of a skipped, errored or given-up request. The verdict is {@code ERROR}
@@ -94,8 +96,13 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  * interpolated. A capture failure prints as {@code CAPTURE}, the variable and the message. Outcomes are
  * rendered with the {@code console} render kind.
  * <p>
- * <strong>The summary</strong> counts what was evaluated, as the events arrived:
+ * <strong>The summary</strong> counts what was evaluated, as the events arrived, below a row saying what
+ * was selected:
  * <ul>
+ *   <li>{@code selected} — only when the run's plan does not select everything: how many of the suite's
+ *       requests were selected, out of how many, setup and teardown included, and the selector's
+ *       {@linkplain Selector#describe() description}, as in
+ *       {@code selected 3 of 41 requests tag smoke}. The verdict is the same as for a full run;</li>
  *   <li>{@code requests} — the total, then passed, failed and skipped, where failed includes errored
  *       and given-up requests;</li>
  *   <li>{@code assertions} — one per assertion result, so each link of a chain counts: the total, then

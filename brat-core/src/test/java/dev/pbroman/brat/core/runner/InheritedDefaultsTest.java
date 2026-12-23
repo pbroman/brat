@@ -14,7 +14,7 @@ import java.util.Map;
 import dev.pbroman.brat.core.data.Auth;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Request;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -301,13 +301,14 @@ class InheritedDefaultsTest {
 
     private static final Auth BASIC = new Auth("basic", Map.of("username", "admin", "password", "${secrets.pw}"));
 
-    private static TestSuite suite(Auth auth) {
-        return new TestSuite("s", null, null, null, auth, null, null, null, null, List.of(), null);
+    private static Suite suite(Auth auth) {
+        return new Suite("s", null, null, null, null, auth, null, null, null, null, List.of(), null);
     }
 
     private static Request request(Auth auth) {
         return new Request(
                 "r",
+                null,
                 null,
                 null,
                 auth,
@@ -321,13 +322,14 @@ class InheritedDefaultsTest {
                 null);
     }
 
-    private static TestSuite suite(String timeout, Map<String, String> requestHandlers) {
-        return new TestSuite("s", null, null, null, null, timeout, null, null, requestHandlers, List.of(), null);
+    private static Suite suite(String timeout, Map<String, String> requestHandlers) {
+        return new Suite("s", null, null, null, null, null, timeout, null, null, requestHandlers, List.of(), null);
     }
 
     private static Request request(String timeout, Map<String, String> requestHandlers) {
         return new Request(
                 "r",
+                null,
                 null,
                 null,
                 null,
@@ -343,12 +345,12 @@ class InheritedDefaultsTest {
 
     // ---------- followRedirects ----------
 
-    private static TestSuite suiteFollowing(String followRedirects) {
-        return new TestSuite("s", null, null, null, null, null, followRedirects, null, null, List.of(), null);
+    private static Suite suiteFollowing(String followRedirects) {
+        return new Suite("s", null, null, null, null, null, null, followRedirects, null, null, List.of(), null);
     }
 
     private static Request requestFollowing(String followRedirects) {
-        return new Request("r", null, null, null, null, followRedirects, null, null, null, null, null, null);
+        return new Request("r", null, null, null, null, null, followRedirects, null, null, null, null, null, null);
     }
 
     @Test

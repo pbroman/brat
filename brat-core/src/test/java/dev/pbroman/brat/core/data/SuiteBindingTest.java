@@ -77,7 +77,7 @@ class SuiteBindingTest {
                 """;
 
         // when
-        var suite = mapper.readValue(yaml, TestSuite.class);
+        var suite = mapper.readValue(yaml, Suite.class);
 
         // then
         assertThat(suite.name()).isEqualTo("order api");
@@ -124,7 +124,7 @@ class SuiteBindingTest {
     @Test
     void bind_defaultsEveryCollectionToEmpty() {
         // when
-        var suite = mapper.readValue("name: smoke\n", TestSuite.class);
+        var suite = mapper.readValue("name: smoke\n", Suite.class);
 
         // then — the walk iterates without guarding
         assertThat(suite.constants()).isEmpty();
@@ -137,8 +137,8 @@ class SuiteBindingTest {
     @Test
     void bind_acceptsARequestPhaseInAnyCase() {
         // given — the docs write `phase: setup`, the severity docs write `severity: WARN`
-        var lower = mapper.readValue("name: s\nrequests:\n  - name: r\n    phase: teardown\n", TestSuite.class);
-        var upper = mapper.readValue("name: s\nrequests:\n  - name: r\n    phase: TEARDOWN\n", TestSuite.class);
+        var lower = mapper.readValue("name: s\nrequests:\n  - name: r\n    phase: teardown\n", Suite.class);
+        var upper = mapper.readValue("name: s\nrequests:\n  - name: r\n    phase: TEARDOWN\n", Suite.class);
 
         // then
         assertThat(lower.requests().getFirst().phase()).isEqualTo(Phase.TEARDOWN);
@@ -156,7 +156,7 @@ class SuiteBindingTest {
                 """;
 
         // then
-        assertThatThrownBy(() -> mapper.readValue(yaml, TestSuite.class)).hasMessageContaining("phase");
+        assertThatThrownBy(() -> mapper.readValue(yaml, Suite.class)).hasMessageContaining("phase");
     }
 
     @Test
@@ -172,7 +172,7 @@ class SuiteBindingTest {
                 """;
 
         // when
-        var suite = mapper.readValue(yaml, TestSuite.class);
+        var suite = mapper.readValue(yaml, Suite.class);
 
         // then
         assertThat(suite.skipCondition().getFunc()).isEqualTo("isNull");
@@ -185,7 +185,7 @@ class SuiteBindingTest {
         var yaml = "name: order api\nrequets: []\n";
 
         // then
-        assertThatThrownBy(() -> mapper.readValue(yaml, TestSuite.class)).hasMessageContaining("requets");
+        assertThatThrownBy(() -> mapper.readValue(yaml, Suite.class)).hasMessageContaining("requets");
     }
 
     @Test
@@ -200,7 +200,7 @@ class SuiteBindingTest {
                 """;
 
         // when
-        var suite = mapper.readValue(yaml, TestSuite.class);
+        var suite = mapper.readValue(yaml, Suite.class);
 
         // then
         assertThat(suite.subSuites().getFirst().subSuites().getFirst().name()).isEqualTo("c");
@@ -210,10 +210,10 @@ class SuiteBindingTest {
     void constructor_copiesTheCollectionsItWasGiven() {
         // given
         var requests = new java.util.ArrayList<Request>();
-        var suite = new TestSuite("s", null, null, null, null, null, null, null, null, requests, null);
+        var suite = new Suite("s", null, null, null, null, null, null, null, null, null, requests, null);
 
         // when
-        requests.add(new Request("r", null, null, null, null, null, null, null, null, null, null, null));
+        requests.add(new Request("r", null, null, null, null, null, null, null, null, null, null, null, null));
 
         // then
         assertThat(suite.requests()).isEmpty();
@@ -222,7 +222,7 @@ class SuiteBindingTest {
     @Test
     void constructor_handsOutUnmodifiableCollections() {
         // given
-        var suite = new TestSuite("s", null, null, null, null, null, null, null, null, List.of(), null);
+        var suite = new Suite("s", null, null, null, null, null, null, null, null, null, List.of(), null);
 
         // then
         assertThatThrownBy(() -> suite.constants().put("k", "v")).isInstanceOf(UnsupportedOperationException.class);
@@ -241,7 +241,7 @@ class SuiteBindingTest {
                 """;
 
         // when
-        var suite = mapper.readValue(yaml, TestSuite.class);
+        var suite = mapper.readValue(yaml, Suite.class);
 
         // then
         assertThat(suite.requests()).singleElement().satisfies(request -> {
@@ -263,7 +263,7 @@ class SuiteBindingTest {
                 """;
 
         // when
-        var suite = mapper.readValue(yaml, TestSuite.class);
+        var suite = mapper.readValue(yaml, Suite.class);
 
         // then
         assertThat(suite.requests())
@@ -278,7 +278,8 @@ class SuiteBindingTest {
         handlers.put("http", "mtls");
 
         // when
-        var request = new Request("r", null, null, null, null, null, null, Phase.TEARDOWN, handlers, null, null, null);
+        var request =
+                new Request("r", null, null, null, null, null, null, null, Phase.TEARDOWN, handlers, null, null, null);
         handlers.put("ftp", "other");
 
         // then - declared values survive, and the map is copied
@@ -289,7 +290,7 @@ class SuiteBindingTest {
     @Test
     void constructor_defaultsPhaseOnARequestToo() {
         // when
-        var request = new Request("r", null, null, null, null, null, null, null, null, null, null, null);
+        var request = new Request("r", null, null, null, null, null, null, null, null, null, null, null, null);
 
         // then
         assertThat(request.phase()).isEqualTo(Phase.MAIN);
@@ -308,7 +309,7 @@ class SuiteBindingTest {
                 """;
 
         // when
-        var suite = mapper.readValue(yaml, TestSuite.class);
+        var suite = mapper.readValue(yaml, Suite.class);
 
         // then - reachable as ${constants.db.host}, which looks up the whole dotted key
         assertThat(suite.constants()).containsOnlyKeys("db.host", "db.port").containsEntry("db.host", "db.internal");
@@ -320,7 +321,7 @@ class SuiteBindingTest {
         Map<String, Object> constants = Map.of("runId", "${__uuid}");
 
         // then - constants are literal; computing a value is what suite-level setVars is for
-        assertThatThrownBy(() -> new TestSuite("s", null, constants, null, null, null, null, null, null, null, null))
+        assertThatThrownBy(() -> new Suite("s", null, null, constants, null, null, null, null, null, null, null, null))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("constants.runId")
                 .hasMessageNotContaining("__uuid");
@@ -334,7 +335,7 @@ class SuiteBindingTest {
         constants.put("db.host", "b");
 
         // then
-        assertThatThrownBy(() -> new TestSuite("s", null, constants, null, null, null, null, null, null, null, null))
+        assertThatThrownBy(() -> new Suite("s", null, null, constants, null, null, null, null, null, null, null, null))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("constants.db.host");
     }

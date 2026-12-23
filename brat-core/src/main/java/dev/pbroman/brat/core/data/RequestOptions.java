@@ -22,7 +22,7 @@ import static dev.pbroman.brat.core.util.Constants.DEFAULT_TIMEOUT_MS;
  * What the run decided about one request, as opposed to what the author wrote in it.
  * <p>
  * The suite tree's orchestration metadata, resolved for a single request: declared on
- * {@link TestSuite} and {@link Request}, cascaded by the walk, and handed to the request handler
+ * {@link Suite} and {@link Request}, cascaded by the walk, and handed to the request handler
  * beside the {@link RequestDefinition} it executes. The definition is
  * the <em>payload</em> — what goes on the wire — while this is everything the run decided
  * <em>about</em> sending it.
