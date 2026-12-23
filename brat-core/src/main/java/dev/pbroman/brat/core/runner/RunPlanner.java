@@ -16,7 +16,7 @@ import java.util.Set;
 
 import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Request;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.PlannedRequest;
 import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.plan.Selector;
@@ -33,10 +33,10 @@ import static dev.pbroman.brat.core.util.Constants.CASE_NAME_OPEN;
 public final class RunPlanner {
 
     private final Selector selector;
-    private final TestSuite suite;
+    private final Suite suite;
 
     /** Suites a path matched, by identity: two case-expanded nodes may be equal records. */
-    private final Set<TestSuite> matchedSuites = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Suite> matchedSuites = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /** Requests a path matched, by identity. */
     private final Set<Request> matchedRequests = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -44,7 +44,7 @@ public final class RunPlanner {
     /** The effective tags of every main request, selected or not. */
     private final Set<String> carriedTags = new LinkedHashSet<>();
 
-    private RunPlanner(Selector selector, TestSuite suite) {
+    private RunPlanner(Selector selector, Suite suite) {
         this.selector = selector;
         this.suite = suite;
     }
@@ -98,7 +98,7 @@ public final class RunPlanner {
      *               {@link Selector#describe()}.</li>
      *         </ul>
      */
-    public static RunPlan plan(Selector selector, TestSuite suite) {
+    public static RunPlan plan(Selector selector, Suite suite) {
         return new RunPlanner(selector, suite).plan();
     }
 
@@ -124,7 +124,7 @@ public final class RunPlanner {
     // --- paths ---
 
     /** A node of the tree with its path: a suite, or a request when {@code request} is set. */
-    private record Node(String path, TestSuite suite, Request request) {}
+    private record Node(String path, Suite suite, Request request) {}
 
     /**
      * Matches one path, segment by segment, recording what it ends on.
@@ -227,7 +227,7 @@ public final class RunPlanner {
      *         request in or beneath this suite, or an explicitly selected setup or teardown request
      */
     private boolean walk(
-            TestSuite current, String path, Set<String> inherited, boolean matchedAbove, List<PlannedRequest> out) {
+            Suite current, String path, Set<String> inherited, boolean matchedAbove, List<PlannedRequest> out) {
         var tags = new LinkedHashSet<>(inherited);
         tags.addAll(current.tags());
         var matched = matchedAbove || matchedSuites.contains(current);

@@ -7,7 +7,7 @@
  */
 package dev.pbroman.brat.core.runner;
 
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.loader.SuiteLoader;
 import org.junit.jupiter.api.Test;
@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SelectedNodesTest {
 
-    private static final TestSuite SUITE = SuiteLoader.httpOnly().load("""
+    private static final Suite SUITE = SuiteLoader.httpOnly().load("""
             name: s
             requests:
               - name: login

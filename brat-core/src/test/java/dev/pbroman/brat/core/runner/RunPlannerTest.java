@@ -10,7 +10,7 @@ package dev.pbroman.brat.core.runner;
 import java.util.List;
 
 import dev.pbroman.brat.core.data.Phase;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.PlannedRequest;
 import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.plan.Selector;
@@ -33,7 +33,7 @@ class RunPlannerTest {
      * Get Items [DEPRECATED], X, X [beta]; checkout [visa]'s open cart, pay; checkout [paypal]'s open cart,
      * pay; log out.
      */
-    private static final TestSuite SUITE = SuiteLoader.httpOnly().load("""
+    private static final Suite SUITE = SuiteLoader.httpOnly().load("""
             name: order api
             tags: [owner:orders]
             requests:

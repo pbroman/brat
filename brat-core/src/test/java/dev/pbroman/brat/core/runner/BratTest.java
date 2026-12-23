@@ -45,7 +45,7 @@ import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.RepeatUntil;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.RequestOptions;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.HttpResponse;
 import dev.pbroman.brat.core.data.result.RequestResult;
@@ -100,8 +100,8 @@ class BratTest {
                 null);
     }
 
-    private static TestSuite suite(Request... requests) {
-        return new TestSuite("suite", null, null, null, null, null, null, null, null, null, List.of(requests), null);
+    private static Suite suite(Request... requests) {
+        return new Suite("suite", null, null, null, null, null, null, null, null, null, List.of(requests), null);
     }
 
     /** An environment whose chain is the one {@link FixedSecretsProviderFactory} builds. */
@@ -452,7 +452,7 @@ class BratTest {
 
         // when
         brat.run(
-                new TestSuite("s", null, null, null, null, null, null, null, null, null, List.of(request), null),
+                new Suite("s", null, null, null, null, null, null, null, null, null, List.of(request), null),
                 environment);
 
         // then
@@ -468,7 +468,7 @@ class BratTest {
                 .requestHandler(named)
                 .defaultRequestHandler("http", "test")
                 .build();
-        var suite = new TestSuite(
+        var suite = new Suite(
                 "s",
                 null,
                 null,
@@ -500,7 +500,7 @@ class BratTest {
                 .requestHandler(requestNamed)
                 .defaultRequestHandler("http", "test")
                 .build();
-        var suite = new TestSuite(
+        var suite = new Suite(
                 "s",
                 null,
                 null,
@@ -530,8 +530,7 @@ class BratTest {
 
         // when / then - structural, so it is not an errored result
         assertThatThrownBy(() -> brat.run(
-                        new TestSuite(
-                                "s", null, null, null, null, null, null, null, null, null, List.of(request), null),
+                        new Suite("s", null, null, null, null, null, null, null, null, null, List.of(request), null),
                         environment))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("mtls");
@@ -589,7 +588,7 @@ class BratTest {
 
         // when
         var result = brat.run(
-                new TestSuite("s", null, null, null, null, null, null, null, null, null, List.of(request), null),
+                new Suite("s", null, null, null, null, null, null, null, null, null, List.of(request), null),
                 environment);
 
         // then - a jar on the classpath is a registration, which is what path 3 exists for
@@ -777,8 +776,8 @@ class BratTest {
 
     @Test
     void run_walksASuiteDeclaringSubSuites() {
-        // given - the walk's order is TestSuiteRunner's to pin; this pins only that Brat hands it the tree
-        var inner = new TestSuite(
+        // given - the walk's order is SuiteRunner's to pin; this pins only that Brat hands it the tree
+        var inner = new Suite(
                 "inner",
                 null,
                 null,
@@ -791,7 +790,7 @@ class BratTest {
                 null,
                 List.of(request("nested", "${env.baseUrl}/b")),
                 null);
-        var outer = new TestSuite(
+        var outer = new Suite(
                 "outer",
                 null,
                 null,
@@ -823,7 +822,7 @@ class BratTest {
     @Test
     void run_failsWithNoRequestResultsWhenItsOnlySubtreeWasAborted() {
         // given - the subtree's setVars reads an env var the launch did not supply
-        var admin = new TestSuite(
+        var admin = new Suite(
                 "admin",
                 null,
                 null,
@@ -836,7 +835,7 @@ class BratTest {
                 null,
                 List.of(request("me", "${env.baseUrl}/me")),
                 null);
-        var root = new TestSuite("root", null, null, null, null, null, null, null, null, null, null, List.of(admin));
+        var root = new Suite("root", null, null, null, null, null, null, null, null, null, null, List.of(admin));
 
         // when
         var result = brat().run(root, environment);
@@ -853,7 +852,7 @@ class BratTest {
     @Test
     void run_aSiblingReadingAVarItsSiblingFailedToSetFailsNamingTheCause() {
         // given - "admin" cannot compute the token; "reader" reads it anyway
-        var admin = new TestSuite(
+        var admin = new Suite(
                 "admin",
                 null,
                 null,
@@ -866,7 +865,7 @@ class BratTest {
                 null,
                 null,
                 null);
-        var reader = new TestSuite(
+        var reader = new Suite(
                 "reader",
                 null,
                 null,
@@ -879,8 +878,8 @@ class BratTest {
                 null,
                 List.of(request("me", "${env.baseUrl}/me?t=${vars.token}")),
                 null);
-        var root = new TestSuite(
-                "root", null, null, null, null, null, null, null, null, null, null, List.of(admin, reader));
+        var root =
+                new Suite("root", null, null, null, null, null, null, null, null, null, null, List.of(admin, reader));
 
         // when
         var result = brat().run(root, environment);

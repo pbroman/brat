@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Set;
 
 import dev.pbroman.brat.core.data.Phase;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 
 /**
  * What a {@link Selector} selects in one suite: every request of the suite, each marked with whether it
@@ -26,7 +26,7 @@ import dev.pbroman.brat.core.data.TestSuite;
  *        requests, its main requests, its sub-suites, its teardown requests — each {@code selected} when the
  *        run executes it; never {@code null}, unmodifiable
  */
-public record RunPlan(TestSuite suite, Selector selector, List<PlannedRequest> requests) {
+public record RunPlan(Suite suite, Selector selector, List<PlannedRequest> requests) {
 
     /**
      * Copies {@code requests}, keeping their order; {@code null} becomes no requests.

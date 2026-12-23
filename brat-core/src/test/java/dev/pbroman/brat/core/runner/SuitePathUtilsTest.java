@@ -7,7 +7,7 @@
  */
 package dev.pbroman.brat.core.runner;
 
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.loader.SuiteLoader;
 import org.junit.jupiter.api.Test;
 
@@ -19,7 +19,7 @@ class SuitePathUtilsTest {
     @Test
     void root_isTheSuitesName() {
         // given
-        var suite = new TestSuite("order api", null, null, null, null, null, null, null, null, null, null, null);
+        var suite = new Suite("order api", null, null, null, null, null, null, null, null, null, null, null);
 
         // when / then
         assertThat(SuitePathUtils.root(suite)).isEqualTo("order api");

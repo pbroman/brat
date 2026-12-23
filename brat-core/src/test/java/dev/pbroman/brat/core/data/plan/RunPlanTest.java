@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Set;
 
 import dev.pbroman.brat.core.data.Phase;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,8 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RunPlanTest {
 
-    private static final TestSuite SUITE =
-            new TestSuite("s", null, null, null, null, null, null, null, null, null, null, null);
+    private static final Suite SUITE = new Suite("s", null, null, null, null, null, null, null, null, null, null, null);
 
     private static final List<PlannedRequest> REQUESTS = List.of(
             request("log in", Phase.SETUP, true),

@@ -22,7 +22,7 @@ import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.RequestOptions;
 import dev.pbroman.brat.core.data.ResponseActions;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestCoordinates;
 import dev.pbroman.brat.core.data.result.RequestResult;
@@ -46,7 +46,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class TestSuiteRunnerTest {
+class SuiteRunnerTest {
 
     private final RuntimeData runtimeData = new RuntimeData(Map.of(), Map.of());
     private final List<RunEvent> events = new ArrayList<>();
@@ -79,7 +79,7 @@ class TestSuiteRunnerTest {
     /** Stops the run gracefully while the named suite's entry is being evaluated. */
     private Predicate<String> stopWhileEntering = name -> false;
 
-    private TestSuiteRunner underTest;
+    private SuiteRunner underTest;
 
     @SuppressWarnings("unchecked")
     @BeforeEach
@@ -90,7 +90,7 @@ class TestSuiteRunnerTest {
         handler = mock(RequestHandler.class);
         when(protocolRegistry.resolve(any(), any())).thenReturn(handler);
         when(entryEvaluator.enter(any(), any())).thenAnswer(call -> {
-            var name = ((TestSuite) call.getArgument(0)).name();
+            var name = ((Suite) call.getArgument(0)).name();
             if (stopWhileEntering.test(name)) {
                 runControl.stop();
             }
@@ -110,7 +110,7 @@ class TestSuiteRunnerTest {
                     pauses.getOrDefault(request.name(), 0L),
                     null);
         });
-        underTest = new TestSuiteRunner(
+        underTest = new SuiteRunner(
                 processor,
                 protocolRegistry,
                 entryEvaluator,
@@ -354,7 +354,7 @@ class TestSuiteRunnerTest {
         // given
         var request = new Request(
                 "r", null, null, null, null, null, null, null, null, Map.of("http", "mtls"), definition(), null, null);
-        var suite = new TestSuite(
+        var suite = new Suite(
                 "s",
                 null,
                 null,
@@ -380,7 +380,7 @@ class TestSuiteRunnerTest {
     @Test
     void walk_givesEveryRequestTheNearestDeclaredTimeout() {
         // given
-        var child = new TestSuite(
+        var child = new Suite(
                 "child",
                 null,
                 null,
@@ -393,7 +393,7 @@ class TestSuiteRunnerTest {
                 null,
                 List.of(request("inherits", Phase.MAIN), timedRequest("own", "3000")),
                 null);
-        var root = new TestSuite(
+        var root = new Suite(
                 "root",
                 null,
                 null,
@@ -420,7 +420,7 @@ class TestSuiteRunnerTest {
         // given
         var grandchild = suite("grandchild", List.of(request("r", Phase.MAIN)), List.of());
         var child = suite("child", List.of(), List.of(grandchild));
-        var root = new TestSuite(
+        var root = new Suite(
                 "root", null, null, null, null, null, null, null, null, Map.of("http", "plain"), null, List.of(child));
 
         // when
@@ -433,7 +433,7 @@ class TestSuiteRunnerTest {
     @Test
     void walk_letsANearerSuiteOverrideOneProtocolAndKeepTheRest() {
         // given
-        var child = new TestSuite(
+        var child = new Suite(
                 "child",
                 null,
                 null,
@@ -446,7 +446,7 @@ class TestSuiteRunnerTest {
                 Map.of("http", "mtls"),
                 List.of(request("r", Phase.MAIN)),
                 null);
-        var root = new TestSuite(
+        var root = new Suite(
                 "root",
                 null,
                 null,
@@ -470,7 +470,7 @@ class TestSuiteRunnerTest {
     @Test
     void walk_keepsASubSuitesDeclarationsFromItsSiblingsAndItsParent() {
         // given - "declaring" sets both fields; its sibling and the parent's teardown run after it
-        var declaring = new TestSuite(
+        var declaring = new Suite(
                 "declaring",
                 null,
                 null,
@@ -484,7 +484,7 @@ class TestSuiteRunnerTest {
                 List.of(request("inside", Phase.MAIN)),
                 null);
         var sibling = suite("sibling", List.of(request("next", Phase.MAIN)), List.of());
-        var root = new TestSuite(
+        var root = new Suite(
                 "root",
                 null,
                 null,
@@ -1191,7 +1191,7 @@ class TestSuiteRunnerTest {
     @Test
     void stopRequested_stopsSetupAndMainWorkOnAStop() {
         // given
-        var rule = TestSuiteRunner.stopRequested(runControl);
+        var rule = SuiteRunner.stopRequested(runControl);
 
         // when
         runControl.stop();
@@ -1205,7 +1205,7 @@ class TestSuiteRunnerTest {
     @Test
     void stopRequested_stopsEveryPhaseOnACancel() {
         // given
-        var rule = TestSuiteRunner.stopRequested(runControl);
+        var rule = SuiteRunner.stopRequested(runControl);
 
         // when
         runControl.cancel();
@@ -1219,7 +1219,7 @@ class TestSuiteRunnerTest {
     @Test
     void stopRequested_stopsNothingOnARunLeftAlone() {
         // when
-        var rule = TestSuiteRunner.stopRequested(runControl);
+        var rule = SuiteRunner.stopRequested(runControl);
 
         // then
         assertThat(rule.test(Phase.SETUP)).isFalse();
@@ -1618,12 +1618,12 @@ class TestSuiteRunnerTest {
     // ---------- helpers ----------
 
     /** Walks all of {@code suite}. */
-    private void walk(TestSuite suite, RuntimeData runtimeData) {
+    private void walk(Suite suite, RuntimeData runtimeData) {
         underTest.walk(RunPlanner.plan(Selector.ALL, suite), runtimeData);
     }
 
     /** Walks what {@code paths} select of {@code suite}. */
-    private void walkSelecting(TestSuite suite, String... paths) {
+    private void walkSelecting(Suite suite, String... paths) {
         underTest.walk(RunPlanner.plan(Selector.ALL.selecting(paths), suite), runtimeData);
     }
 
@@ -1638,7 +1638,7 @@ class TestSuiteRunnerTest {
     }
 
     /** A suite "s" holding "idle", with "nested" beneath it, then "active"; the first two capture a var each. */
-    private static TestSuite inactiveBeforeActive() {
+    private static Suite inactiveBeforeActive() {
         var nested = suite("nested", List.of(capturing("capture", Phase.MAIN, "nestedVar")), List.of());
         return suite(
                 "s",
@@ -1662,8 +1662,8 @@ class TestSuiteRunnerTest {
         return new Request(name, null, null, null, null, null, null, null, phase, null, definition(), null, null);
     }
 
-    private static TestSuite suite(String name, List<Request> requests, List<TestSuite> subSuites) {
-        return new TestSuite(name, null, null, null, null, null, null, null, null, null, requests, subSuites);
+    private static Suite suite(String name, List<Request> requests, List<Suite> subSuites) {
+        return new Suite(name, null, null, null, null, null, null, null, null, null, requests, subSuites);
     }
 
     private static Request timedRequest(String name, String timeout) {

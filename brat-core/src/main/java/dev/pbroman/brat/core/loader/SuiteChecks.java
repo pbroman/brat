@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 import dev.pbroman.brat.core.data.Auth;
 import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Request;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.Constants;
 import org.apache.commons.lang3.StringUtils;
@@ -69,7 +69,7 @@ final class SuiteChecks {
      *         each case; for a value a template gives at each use, one built from an arg, or for a name, a
      *         {@code name:} beside {@code template:}
      */
-    static void check(TestSuite suite, YamlDocument document, String origin, Set<String> authTypes) {
+    static void check(Suite suite, YamlDocument document, String origin, Set<String> authTypes) {
         var ids = new HashMap<String, String>();
         checkSuite(suite, "", true, ids, document, origin, authTypes);
     }
@@ -86,7 +86,7 @@ final class SuiteChecks {
      * @param authTypes the auth types a token-free {@code type} may name
      */
     private static void checkSuite(
-            TestSuite suite,
+            Suite suite,
             String pointer,
             boolean isRoot,
             Map<String, String> ids,

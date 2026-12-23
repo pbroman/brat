@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 import dev.pbroman.brat.core.data.Request;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.util.Constants;
 
 import static dev.pbroman.brat.core.util.Constants.PATH_DELIMITER;
@@ -40,7 +40,7 @@ final class SuitePathUtils {
      * @param suite the root suite; must not be {@code null}
      * @return its name
      */
-    static String root(TestSuite suite) {
+    static String root(Suite suite) {
         return suite.name();
     }
 
@@ -75,14 +75,14 @@ final class SuitePathUtils {
      * @return the requests by path, a suite's own in declaration order before those of its sub-suites; empty
      *         when there are none, unmodifiable
      */
-    static Map<String, Request> requestsByPath(TestSuite suite) {
+    static Map<String, Request> requestsByPath(Suite suite) {
         var requests = new LinkedHashMap<String, Request>();
         collectRequests(suite, root(suite), requests);
         return Collections.unmodifiableMap(requests);
     }
 
     /** Adds the requests of {@code suite}, whose path is {@code path}, and those beneath it to {@code requests}. */
-    private static void collectRequests(TestSuite suite, String path, Map<String, Request> requests) {
+    private static void collectRequests(Suite suite, String path, Map<String, Request> requests) {
         for (var request : suite.requests()) {
             requests.put(child(path, request.name()), request);
         }

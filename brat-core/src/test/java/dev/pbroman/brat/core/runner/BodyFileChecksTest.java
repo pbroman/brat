@@ -16,7 +16,7 @@ import dev.pbroman.brat.core.data.HttpBody;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Request;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.exception.BratException;
@@ -36,11 +36,11 @@ class BodyFileChecksTest {
         return new Request(name, null, null, null, null, null, null, null, null, null, definition, null, null);
     }
 
-    private static TestSuite suite(List<Request> requests, List<TestSuite> subSuites) {
-        return new TestSuite("suite", null, null, null, null, null, null, null, null, null, requests, subSuites);
+    private static Suite suite(List<Request> requests, List<Suite> subSuites) {
+        return new Suite("suite", null, null, null, null, null, null, null, null, null, requests, subSuites);
     }
 
-    private static RunPlan all(TestSuite suite) {
+    private static RunPlan all(Suite suite) {
         return RunPlanner.plan(Selector.ALL, suite);
     }
 

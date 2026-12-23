@@ -9,7 +9,7 @@ package dev.pbroman.brat.core.launch;
 
 import java.util.Map;
 
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +20,7 @@ class PreparedRunTest {
     @Test
     void constructor_throwsForANullSuiteOrEnvironment() {
         // given
-        var suite = new TestSuite("s", null, null, null, null, null, null, null, null, null, null, null);
+        var suite = new Suite("s", null, null, null, null, null, null, null, null, null, null, null);
         var environment = Environment.of(Map.of(), Map.of());
 
         // then

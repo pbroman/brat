@@ -56,7 +56,7 @@ import static dev.pbroman.brat.core.util.Constants.CONSTANTS;
  * @param requests this suite's own requests, in declaration order; never {@code null}
  * @param subSuites nested suites, in declaration order; never {@code null}
  */
-public record TestSuite(
+public record Suite(
         String name,
         String description,
         List<String> tags,
@@ -68,7 +68,7 @@ public record TestSuite(
         Condition skipCondition,
         Map<String, String> requestHandlers,
         List<Request> requests,
-        List<TestSuite> subSuites) {
+        List<Suite> subSuites) {
 
     /**
      * Defaults every collection to empty, copies the mutable arguments, and flattens {@code constants}
@@ -83,7 +83,7 @@ public record TestSuite(
      *         hold one key twice, or if any of its values holds a {@code ${...}} token — each naming the
      *         key as {@code constants.<key>} and never the value
      */
-    public TestSuite {
+    public Suite {
         tags = tags == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(tags));
         constants = constants == null ? Map.of() : NamespaceUtils.flattenLiteral(constants, CONSTANTS);
         setVars = setVars == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(setVars));

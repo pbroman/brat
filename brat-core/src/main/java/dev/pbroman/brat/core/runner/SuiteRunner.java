@@ -17,7 +17,7 @@ import dev.pbroman.brat.core.api.listener.RunEvent;
 import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.RequestOptions;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.result.RequestCoordinates;
 import dev.pbroman.brat.core.data.result.RequestResult;
@@ -44,7 +44,7 @@ import static dev.pbroman.brat.core.data.Phase.TEARDOWN;
  * no list of its own and never reads back anything it handed on: whatever it reports about a suite
  * comes from what it observed while walking that suite.
  */
-final class TestSuiteRunner {
+final class SuiteRunner {
 
     private final RequestProcessor processor;
     private final ProtocolRegistry protocolRegistry;
@@ -75,7 +75,7 @@ final class TestSuiteRunner {
      * @param errorConsumer receives one error per suite that was aborted, in the order they are left
      * @param runControl the stopping channel, checked before every node and during every pause
      */
-    TestSuiteRunner(
+    SuiteRunner(
             RequestProcessor processor,
             ProtocolRegistry protocolRegistry,
             SuiteEntryEvaluator entryEvaluator,
@@ -239,7 +239,7 @@ final class TestSuiteRunner {
      *         before entering it, in which case nothing was emitted — and {@code true} otherwise, however
      *         the suite itself ended. Always {@code true} for an inactive suite
      */
-    private boolean walkSuite(TestSuite suite, String path, InheritedDefaults inherited, Walk walk) {
+    private boolean walkSuite(Suite suite, String path, InheritedDefaults inherited, Walk walk) {
         if (!walk.nodes().isActive(path)) {
             enterSilently(suite, path, walk);
             return true;
@@ -274,7 +274,7 @@ final class TestSuiteRunner {
      * @param path its path
      * @param walk the walk this is part of
      */
-    private void enterSilently(TestSuite suite, String path, Walk walk) {
+    private void enterSilently(Suite suite, String path, Walk walk) {
         if (runControl.isStopping()) {
             return;
         }
@@ -298,7 +298,7 @@ final class TestSuiteRunner {
      * @param path the suite's path
      * @param walk the walk this is part of
      */
-    private void passOverRequests(TestSuite suite, Phase phase, String path, Walk walk) {
+    private void passOverRequests(Suite suite, Phase phase, String path, Walk walk) {
         for (var request : suite.requests()) {
             if (request.phase() == phase) {
                 passOver(request, SuitePathUtils.child(path, request.name()), walk);
@@ -342,8 +342,7 @@ final class TestSuiteRunner {
      *         request failed, {@code Cancelled} if a stop or a cancel ended it — in the last two cases
      *         after its teardown, where anything in it acted and no cancel cut that short
      */
-    private SuiteStatus runSteps(
-            TestSuite suite, String path, InheritedDefaults defaults, Walk walk, int requestsAtEntry) {
+    private SuiteStatus runSteps(Suite suite, String path, InheritedDefaults defaults, Walk walk, int requestsAtEntry) {
         var stopped = runRequests(suite, SETUP, path, defaults, walk);
         if (stopped.isEmpty()) {
             stopped = runRequests(suite, MAIN, path, defaults, walk);
@@ -388,8 +387,8 @@ final class TestSuiteRunner {
      * @return {@link SuiteStatus.Cancelled} as soon as a stop or a cancel ends the walk, leaving the rest
      *         unentered; empty otherwise, whatever the subSuites themselves ended as
      */
-    private Optional<SuiteStatus> walkSubSuites(TestSuite suite, String path, InheritedDefaults defaults, Walk walk) {
-        for (TestSuite subSuite : suite.subSuites()) {
+    private Optional<SuiteStatus> walkSubSuites(Suite suite, String path, InheritedDefaults defaults, Walk walk) {
+        for (Suite subSuite : suite.subSuites()) {
             if (!walkSuite(subSuite, SuitePathUtils.child(path, subSuite.name()), defaults, walk)) {
                 return Optional.of(new SuiteStatus.Cancelled());
             }
@@ -412,7 +411,7 @@ final class TestSuiteRunner {
      *         otherwise. Either way the rest are left unstarted
      */
     private Optional<SuiteStatus> runRequests(
-            TestSuite suite, Phase phase, String path, InheritedDefaults defaults, Walk walk) {
+            Suite suite, Phase phase, String path, InheritedDefaults defaults, Walk walk) {
         for (Request request : suite.requests()) {
             if (request.phase() != phase) {
                 continue;

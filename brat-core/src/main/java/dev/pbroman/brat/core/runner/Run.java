@@ -210,11 +210,11 @@ final class Run {
                 responseHandler,
                 collaborators.flowControlInterpolator(),
                 new RequestOptionsInterpolator(),
-                new RequestExecutor(conditionEvaluator, attemptListener, TestSuiteRunner.stopRequested(runControl)),
+                new RequestExecutor(conditionEvaluator, attemptListener, SuiteRunner.stopRequested(runControl)),
                 collaborators.authHandlerRegistry(),
                 mask);
 
-        new TestSuiteRunner(
+        new SuiteRunner(
                         processor,
                         collaborators.protocolRegistry(),
                         new SuiteEntryEvaluator(interpolation, conditionEvaluator),

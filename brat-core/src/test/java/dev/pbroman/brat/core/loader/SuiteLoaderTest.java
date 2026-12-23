@@ -20,7 +20,7 @@ import dev.pbroman.brat.core.data.ConfigData;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Request;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -633,7 +633,7 @@ class SuiteLoaderTest {
 
     // ---------- defaults ----------
 
-    private static HttpRequestDefinition definitionOf(TestSuite suite, int request) {
+    private static HttpRequestDefinition definitionOf(Suite suite, int request) {
         return (HttpRequestDefinition) suite.requests().get(request).requestDefinition();
     }
 
@@ -1626,7 +1626,7 @@ class SuiteLoaderTest {
 
         // then
         assertThat(suite.subSuites())
-                .extracting(TestSuite::tags)
+                .extracting(Suite::tags)
                 .containsExactly(List.of("orders", "eu"), List.of("orders"));
     }
 
@@ -2813,7 +2813,7 @@ class SuiteLoaderTest {
         var suite = underTest.load(yaml);
 
         // then
-        assertThat(suite.subSuites()).extracting(TestSuite::name).containsExactly("flow [retail]", "flow [anonymous]");
+        assertThat(suite.subSuites()).extracting(Suite::name).containsExactly("flow [retail]", "flow [anonymous]");
         var retail = (HttpRequestDefinition)
                 suite.subSuites().get(0).requests().getFirst().requestDefinition();
         var anonymous = (HttpRequestDefinition)

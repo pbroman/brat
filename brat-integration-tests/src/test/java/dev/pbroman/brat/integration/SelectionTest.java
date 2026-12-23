@@ -12,7 +12,7 @@ import java.util.Map;
 
 import dev.pbroman.brat.core.api.listener.RunControl;
 import dev.pbroman.brat.core.data.Request;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestStatus;
 import dev.pbroman.brat.core.data.result.RunResult;
@@ -33,7 +33,7 @@ class SelectionTest extends EndToEndTestBase {
 
     private static final String SUITE = "classpath:suites/selection/users-by-tag.brat.yaml";
 
-    private static TestSuite loaded() {
+    private static Suite loaded() {
         var launch = Launch.of(SUITE).withParams(Map.of("env.baseUrl", baseUrl()));
         return new LaunchReader(BRAT.loader(), BRAT.environmentReader())
                 .read(launch)

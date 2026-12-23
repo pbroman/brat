@@ -32,7 +32,7 @@ import dev.pbroman.brat.core.data.HttpBody;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.RequestOptions;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.HttpResponse;
 import dev.pbroman.brat.core.exception.BratException;
@@ -62,7 +62,7 @@ class BratReporterTest {
 
     private final Environment environment = Environment.of(Map.of("baseUrl", "http://localhost:8080"), Map.of());
 
-    private final TestSuite suite = new TestSuite(
+    private final Suite suite = new Suite(
             "suite",
             null,
             null,
@@ -588,8 +588,7 @@ class BratReporterTest {
                 new HttpRequestDefinition("http://url", "POST", HttpBody.file("file:/no/such/body.json"), null);
         var request =
                 new Request("create", null, null, null, null, null, null, null, null, null, definition, null, null);
-        var failing =
-                new TestSuite("suite", null, null, null, null, null, null, null, null, null, List.of(request), null);
+        var failing = new Suite("suite", null, null, null, null, null, null, null, null, null, List.of(request), null);
         var mine = new RecordingListener();
 
         // when

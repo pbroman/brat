@@ -11,7 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.result.AssertionResult;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RunResult;
@@ -110,7 +110,7 @@ public abstract class EndToEndTestBase {
      * @param result the run to check
      * @param suite the suite that was run, and the source of how many assertions to expect
      */
-    protected static void assertPassed(RunResult result, TestSuite suite) {
+    protected static void assertPassed(RunResult result, Suite suite) {
         var authored = authoredAssertions(suite);
         assertThat(authored)
                 .as(
@@ -145,7 +145,7 @@ public abstract class EndToEndTestBase {
      * @param suite the suite to count
      * @return the number of authored assertions
      */
-    private static int authoredAssertions(TestSuite suite) {
+    private static int authoredAssertions(Suite suite) {
         var authored = 0;
         for (var request : suite.requests()) {
             if (request.responseActions() != null) {
@@ -164,7 +164,7 @@ public abstract class EndToEndTestBase {
      * @param resource the resource path, e.g. {@code suites/one-request.brat.yaml}
      * @return the loaded suite, whose errors cite {@code resource} as their origin
      */
-    protected static TestSuite suite(String resource) {
+    protected static Suite suite(String resource) {
         return LOADER.load(ResourceReader.readFileToString(resource), resource);
     }
 
@@ -174,7 +174,7 @@ public abstract class EndToEndTestBase {
      * @param yaml the document content
      * @return the loaded suite
      */
-    protected static TestSuite suiteFrom(String yaml) {
+    protected static Suite suiteFrom(String yaml) {
         return LOADER.load(yaml, "<test>");
     }
 
@@ -214,14 +214,14 @@ public abstract class EndToEndTestBase {
     }
 
     /**
-     * Runs a suite the test already holds, which is what {@link #assertPassed(RunResult, TestSuite)}
+     * Runs a suite the test already holds, which is what {@link #assertPassed(RunResult, Suite)}
      * needs: the suite that ran is also the one the expected assertion count is read from.
      *
      * @param suite the suite to run
      * @param env further {@code env} entries beyond {@code baseUrl}
      * @return what the run produced
      */
-    protected static RunResult run(TestSuite suite, Map<String, Object> env) {
+    protected static RunResult run(Suite suite, Map<String, Object> env) {
         return BRAT.run(suite, environment(env));
     }
 

@@ -14,7 +14,7 @@ import java.util.Map;
 import dev.pbroman.brat.core.data.Auth;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.RequestOptions;
-import dev.pbroman.brat.core.data.TestSuite;
+import dev.pbroman.brat.core.data.Suite;
 import org.apache.commons.lang3.ObjectUtils;
 
 /**
@@ -72,7 +72,7 @@ record InheritedDefaults(String timeout, String followRedirects, Auth auth, Map<
      * @param suite the suite being entered; must not be {@code null}
      * @return a new instance; this one is unchanged
      */
-    InheritedDefaults with(TestSuite suite) {
+    InheritedDefaults with(Suite suite) {
         return new InheritedDefaults(
                 ObjectUtils.firstNonNull(suite.timeout(), timeout),
                 ObjectUtils.firstNonNull(suite.followRedirects(), followRedirects),
