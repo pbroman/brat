@@ -24,7 +24,8 @@ import dev.pbroman.brat.core.rendering.ReportMarkers;
  * Within one kind the entries are a union — two paths select what either selects, two tags what carries
  * either. Across kinds they intersect, and an excluded tag wins over everything: a main request is selected
  * when it matches some path (or no path is given), carries some tag (or no tag is given), and carries no
- * excluded tag.
+ * excluded tag. Setup and teardown requests come along with the main requests they surround; those of a suite
+ * with no main request are selected as main requests are.
  */
 public final class Selector {
 
@@ -43,8 +44,8 @@ public final class Selector {
 
     /**
      * This selector, also selecting by {@code paths}: each a path as a report prints it, the root suite's
-     * name first. A path naming a request selects it; one naming a suite selects every main request beneath
-     * it. How a path is matched is part of planning, which the {@link RunPlan} records.
+     * name first. A path naming a request selects it; one naming a suite selects what is
+     * beneath it. How a path is matched is part of planning, which the {@link RunPlan} records.
      *
      * @param paths the paths to add, as written; must not be {@code null} nor hold {@code null}. A path
      *        already held is not added twice
@@ -56,7 +57,7 @@ public final class Selector {
 
     /**
      * This selector, also selecting by {@code tags}: a main request carrying any of them, as its own tag or
-     * an enclosing suite's.
+     * an enclosing suite's, and the setup and teardown of a suite with no main request carrying any of them.
      *
      * @param tags the tags to add, as written; must not be {@code null} nor hold {@code null}. A tag already
      *        held is not added twice
@@ -68,7 +69,8 @@ public final class Selector {
 
     /**
      * This selector, also excluding {@code tags}: a main request carrying any of them is not selected,
-     * whatever else selects it.
+     * whatever else selects it, and neither are the setup and teardown of a suite with no main request
+     * carrying any of them.
      *
      * @param tags the tags to add, as written; must not be {@code null} nor hold {@code null}. A tag already
      *        held is not added twice

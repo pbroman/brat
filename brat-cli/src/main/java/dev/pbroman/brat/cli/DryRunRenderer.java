@@ -12,7 +12,6 @@ import java.util.HashSet;
 import java.util.List;
 
 import dev.pbroman.brat.core.data.Condition;
-import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.plan.PlannedRequest;
 import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.rendering.ReportLayout;
@@ -48,13 +47,13 @@ final class DryRunRenderer {
      * </pre>
      *
      * <strong>One line per {@linkplain PlannedRequest#selected() selected} request</strong>, in the plan's
-     * order: {@link ReportLayout#indent}, then {@link ReportLayout#requestLine} with
-     * {@link ReportMarkers#RUN}. Then, for a main request with tags, its tags in the plan's order, separated
-     * by {@code ", "}. They start in one column across the whole listing: four spaces after the end of the
-     * longest {@link ReportLayout#requestLine}, indentation included, of any selected request. A setup or
-     * teardown request shows no tags, since tags do not select one. Then, for a request with a
-     * {@code skipCondition}, three spaces and {@code (skip if …)} holding the condition as authored, as
-     * {@link Condition#toString()} gives it. No line ends in a space.
+     * order: {@link ReportLayout#indent}, then {@link ReportLayout#requestLine} with {@link
+     * ReportMarkers#RUN}. Then, for one of {@link RunPlan#taggableRequests} with tags, its tags in the
+     * plan's order, separated by {@code ", "}. They start in one column across the whole listing: four
+     * spaces after the end of the longest {@link ReportLayout#requestLine}, indentation included, of any
+     * selected request. Any other request shows no tags, since tags do not select it. Then, for a request
+     * with a {@code skipCondition}, three spaces and {@code (skip if …)} holding the condition as
+     * authored, as {@link Condition#toString()} gives it. No line ends in a space.
      * <p>
      * <strong>A line with its name for each suite</strong> holding a selected request, in it or beneath it,
      * indented by {@link ReportLayout#indent}: once, before the first line of anything in it. Other suites
@@ -73,6 +72,7 @@ final class DryRunRenderer {
                         .mapToInt(request -> opening(request).length())
                         .max()
                         .orElse(0);
+        var taggable = new HashSet<>(plan.taggableRequests());
         var lines = new ArrayList<String>();
         var listedSuites = new HashSet<String>();
         for (var request : selected) {
@@ -81,7 +81,7 @@ final class DryRunRenderer {
                     lines.add(ReportLayout.indent(suitePath) + lastSegment(suitePath));
                 }
             }
-            lines.add(line(request, tagColumn));
+            lines.add(line(request, taggable.contains(request), tagColumn));
         }
         lines.add(ReportMarkers.SUMMARY_RULE);
         lines.add(ReportLayout.selected(plan));
@@ -103,10 +103,10 @@ final class DryRunRenderer {
         return plan.selectedRequests().stream().map(PlannedRequest::path).toList();
     }
 
-    /** One request's line, its tags starting at {@code tagColumn}. */
-    private static String line(PlannedRequest request, int tagColumn) {
+    /** One request's line, its tags starting at {@code tagColumn} if {@code taggable}. */
+    private static String line(PlannedRequest request, boolean taggable, int tagColumn) {
         var line = new StringBuilder(opening(request));
-        if (request.phase() == Phase.MAIN && !request.tags().isEmpty()) {
+        if (taggable && !request.tags().isEmpty()) {
             line.append(" ".repeat(tagColumn - line.length())).append(String.join(", ", request.tags()));
         }
         if (request.skipCondition() != null) {

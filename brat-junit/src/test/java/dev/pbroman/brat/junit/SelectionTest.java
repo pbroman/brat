@@ -138,6 +138,30 @@ class SelectionTest {
     }
 
     @Test
+    void resolve_keepsTheSetupOfASubSuiteWithoutMainRequestsWhenAnotherRequestIsExcluded() {
+        // given
+        var suite = new Suite(
+                "orders",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(request("read", Phase.MAIN), request("refund", Phase.MAIN, "wip")),
+                List.of(suite(request("create tenant", Phase.SETUP))));
+
+        // when
+        var selection = Selection.resolve(Selector.ALL, suite, excluding("wip"), none());
+
+        // then
+        assertThat(names(selection)).containsExactly("read", "create tenant");
+    }
+
+    @Test
     void resolve_hasAReasonInsteadOfAPlanWhenTheConfigurationLeavesNothing() {
         // when
         var bySystem = resolve(Selector.ALL.tagged("wip"), excluding("flaky,wip"), none());

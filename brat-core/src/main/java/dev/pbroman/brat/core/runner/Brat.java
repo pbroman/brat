@@ -447,7 +447,8 @@ public final class Brat implements AutoCloseable {
      * suite with no selected request in it or beneath it. Such a suite's {@code setVars} are still computed,
      * so a selected request can read them; a failure computing them fails only a request that reads the var,
      * not the run. As in a full run, nothing beneath a suite that is skipped or aborted on entry is
-     * computed: a var declared there stays unset, and reads as empty.
+     * computed. A var declared beneath a skipped one stays unset, and reads as empty; one beneath a suite
+     * outside the selection that is aborted fails the request that reads it, naming that suite and why.
      * <p>
      * A var that only unselected requests would have captured fails the request that reads it, naming a
      * request that was not selected.

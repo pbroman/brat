@@ -19,7 +19,6 @@ import dev.pbroman.brat.core.util.NamespaceUtils;
 
 import static dev.pbroman.brat.core.util.Constants.CONSTANTS;
 
-// Gains a reader once runs select by tag: every request beneath a suite will carry its tags too.
 /**
  * A suite of requests, and the subSuites beneath it — the whole authored document, and every node of
  * the tree inside it.
@@ -32,7 +31,8 @@ import static dev.pbroman.brat.core.util.Constants.CONSTANTS;
  *        requires it, requires it to be unique among its siblings, and rejects a {@code /} in it —
  *        this type enforces none of that, so a directly-constructed instance may hold anything
  * @param description optional prose, shown in reports and read by nothing
- * @param tags this suite's own tags, as written, in declaration order; never {@code null}. The loader
+ * @param tags this suite's own tags, as written, in declaration order; never {@code null}. Every request beneath it
+ *        carries them too. The loader
  *        holds them to {@link Constants#TAG_PATTERN} and rejects a tag listed twice — this type enforces
  *        neither
  * @param constants fixed values read as {@code ${constants.x}}; never {@code null}. Flat: a value

@@ -104,6 +104,15 @@ class DryRunRendererTest {
     }
 
     @Test
+    void tree_showsTheTagsOfASetupRequestWhoseSuiteHoldsNoMainRequest() {
+        // when
+        var lines = DryRunRenderer.tree(plan(planned("s/create", Phase.SETUP, null, "data")));
+
+        // then
+        assertThat(lines).contains("  RUN    create [setup]    data");
+    }
+
+    @Test
     void tree_showsASkipConditionAsAuthoredAfterTheTags() {
         // when
         var lines = DryRunRenderer.tree(plan(

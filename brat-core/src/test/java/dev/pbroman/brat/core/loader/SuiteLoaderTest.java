@@ -544,6 +544,17 @@ class SuiteLoaderTest {
     }
 
     @Test
+    void load_callsAFieldHoldingSeveralValuesAListOrAMapping() {
+        // when / then
+        assertThatThrownBy(() -> underTest.load("name: s\ntags: smoke\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("'tags' is not a list");
+        assertThatThrownBy(() -> underTest.load("name: s\nsetVars: [a]\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("'setVars' is not a mapping");
+    }
+
+    @Test
     void load_namesAListEntryOfTheWrongShapeWithoutItsPosition() {
         // given - a request written as a plain string
         var yaml = "name: s\nrequests:\n  - plain\n";

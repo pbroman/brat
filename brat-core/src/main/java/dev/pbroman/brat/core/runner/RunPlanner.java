@@ -41,7 +41,7 @@ public final class RunPlanner {
     /** Requests a path matched, by identity. */
     private final Set<Request> matchedRequests = Collections.newSetFromMap(new IdentityHashMap<>());
 
-    /** The effective tags of every main request, selected or not. */
+    /** The effective tags of every request a tag selects, selected or not. */
     private final Set<String> carriedTags = new LinkedHashSet<>();
 
     private RunPlanner(Selector selector, Suite suite) {
@@ -67,13 +67,18 @@ public final class RunPlanner {
      *       path (or no path is given), its effective tags hold one of {@link Selector#tags} (or none is given), and
      *       they hold none of {@link Selector#excludedTags}. Its effective tags are those
      *       {@link PlannedRequest#tags} lists.</li>
-     *   <li>A <strong>setup or teardown request</strong> is selected <em>explicitly</em> when a path matches
+     *   <li>A <strong>setup or teardown request</strong> of a suite with a main request in it or beneath it is
+     *       selected <em>explicitly</em> when a path matches
      *       it, the request itself — it then runs whatever the tags. It is selected <em>with its suite</em>
      *       when a selected main request is in its suite or beneath it, or an explicitly selected setup or
      *       teardown request is in a suite beneath its suite. Nothing else selects one: a path naming its
      *       suite selects it only through that suite's main requests, and tags never do. So a setup request
      *       selected explicitly runs without the other setup and the teardown of its own suite, and with
      *       those of every suite above.</li>
+     *   <li>In a suite with <strong>no main request</strong> in it or beneath it, nothing could bring the setup
+     *       and teardown along. There they are selected explicitly, as above, or as main requests are: by a path
+     *       matching the suite or one enclosing it, and by their effective tags. One selected so brings the
+     *       setup and teardown of every suite above, as a main request does.</li>
      * </ul>
      * <p>
      * <strong>The plan</strong> holds the suite, the selector, and every request of the suite after case
@@ -91,7 +96,8 @@ public final class RunPlanner {
      *               the names of the requests and sub-suites that node holds, in the run's order — for the
      *               first such node in the run's order, when the segment before matched several. A first
      *               segment that is not the root's name is reported with the root's name;</li>
-     *           <li>a tag no main request of the suite carries, the first in {@link Selector#tags}' order, quoted.
+     *           <li>a tag that none of {@link RunPlan#taggableRequests} carries, the first in {@link Selector#tags}'
+     *               order, quoted.
      *               An excluded tag no request carries is not an error: {@link RunPlan#unmatchedExcludedTags}
      *               lists it;</li>
      *           <li>the selector, every path and tag matching something, selects no request — saying so with
@@ -224,7 +230,8 @@ public final class RunPlanner {
      * @param matchedAbove whether a path matched a suite enclosing it
      * @param out the planned requests, appended to
      * @return whether anything here makes the setup and teardown of the suite above run: a selected main
-     *         request in or beneath this suite, or an explicitly selected setup or teardown request
+     *         request in or beneath this suite, or a setup or teardown request selected explicitly or as one of
+     *         a suite with no main request
      */
     private boolean walk(
             Suite current, String path, Set<String> inherited, boolean matchedAbove, List<PlannedRequest> out) {
@@ -239,7 +246,7 @@ public final class RunPlanner {
                 var effective = new LinkedHashSet<>(tags);
                 effective.addAll(request.tags());
                 carriedTags.addAll(effective);
-                var selected = selectsMain(request, matched, effective);
+                var selected = selects(matched || matchedRequests.contains(request), effective);
                 triggered |= selected;
                 mains.add(planned(path, request, effective, selected));
             }
@@ -249,6 +256,8 @@ public final class RunPlanner {
             triggered |= walk(subSuite, SuitePathUtils.child(path, subSuite.name()), tags, matched, beneath);
         }
 
+        // With no main request to come along with, setup and teardown are selected as one would be.
+        var standalone = mains.isEmpty() && beneath.stream().noneMatch(request -> request.phase() == Phase.MAIN);
         var explicit = false;
         var setups = new ArrayList<PlannedRequest>();
         var teardowns = new ArrayList<PlannedRequest>();
@@ -258,6 +267,10 @@ public final class RunPlanner {
             }
             var named = matchedRequests.contains(request);
             explicit |= named;
+            if (standalone) {
+                carriedTags.addAll(tags);
+                triggered |= selects(matched, tags);
+            }
             var selected = selector.selectsAll() || triggered || named;
             (request.phase() == Phase.SETUP ? setups : teardowns).add(planned(path, request, tags, selected));
         }
@@ -269,8 +282,8 @@ public final class RunPlanner {
         return triggered || explicit;
     }
 
-    private boolean selectsMain(Request request, boolean matched, Set<String> effective) {
-        var byPath = selector.paths().isEmpty() || matched || matchedRequests.contains(request);
+    private boolean selects(boolean matched, Set<String> effective) {
+        var byPath = selector.paths().isEmpty() || matched;
         var byTag = selector.tags().isEmpty() || selector.tags().stream().anyMatch(effective::contains);
         var excluded = selector.excludedTags().stream().anyMatch(effective::contains);
         return byPath && byTag && !excluded;

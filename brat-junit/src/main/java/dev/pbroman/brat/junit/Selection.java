@@ -13,7 +13,6 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.PlannedRequest;
 import dev.pbroman.brat.core.data.plan.RunPlan;
@@ -53,8 +52,8 @@ record Selection(RunPlan plan, String skipReason) {
      * fails no suite, whether or not a request carries it:
      * <ul>
      *   <li>its tags are excluded as well as the test's own;</li>
-     *   <li>when no main request of the suite carries one of them, the plan is the test's own;</li>
-     *   <li>when it leaves none of the main requests the test selects, there is no plan, and the reason names
+     *   <li>when nothing in the suite carries one of them, the plan is the test's own;</li>
+     *   <li>when it leaves none of the requests the test selects, there is no plan, and the reason names
      *       the key, its tags and where they are configured.</li>
      * </ul>
      *
@@ -83,10 +82,11 @@ record Selection(RunPlan plan, String skipReason) {
      * @return the narrower plan, or the reason there is none
      */
     private static Selection narrowed(RunPlan own, Excluded excluded) {
-        if (own.requests().stream().noneMatch(request -> isMain(request) && excluded.matches(request))) {
+        var taggable = own.taggableRequests();
+        if (taggable.stream().noneMatch(excluded::matches)) {
             return new Selection(own, null);
         }
-        if (own.selectedRequests().stream().allMatch(request -> !isMain(request) || excluded.matches(request))) {
+        if (taggable.stream().filter(PlannedRequest::selected).allMatch(excluded::matches)) {
             return new Selection(
                     null,
                     EXCLUDE_TAGS + " (" + excluded.where() + ") excludes every request that would run: "
@@ -94,11 +94,6 @@ record Selection(RunPlan plan, String skipReason) {
         }
         var selector = own.selector().excludingTags(excluded.tags().toArray(String[]::new));
         return new Selection(RunPlanner.plan(selector, own.suite()), null);
-    }
-
-    /** Whether tags select {@code request}: a setup or teardown request runs with its suite instead. */
-    private static boolean isMain(PlannedRequest request) {
-        return request.phase() == Phase.MAIN;
     }
 
     /**

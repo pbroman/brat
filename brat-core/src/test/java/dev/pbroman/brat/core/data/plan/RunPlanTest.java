@@ -14,6 +14,7 @@ import java.util.Set;
 
 import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Suite;
+import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,6 +76,40 @@ class RunPlanTest {
 
         // then
         assertThat(unmatched).containsExactly("wip", "teardown-only", "flaky");
+    }
+
+    @Test
+    void taggableRequests_areTheMainOnesAndThoseOfSuitesWithNoMainRequestSelectedOrNot() {
+        // given
+        var seed = new PlannedRequest("s/seed/create", null, "create", Phase.SETUP, Set.of("data"), null, false);
+        var requests = new ArrayList<>(REQUESTS);
+        requests.add(seed);
+        var plan = new RunPlan(SUITE, Selector.ALL.excludingTags("data"), requests);
+
+        // when
+        var taggable = plan.taggableRequests();
+
+        // then
+        assertThat(taggable).extracting(PlannedRequest::name).containsExactly("a", "b", "c", "create");
+        assertThatThrownBy(taggable::clear).isInstanceOf(UnsupportedOperationException.class);
+        assertThat(plan.unmatchedExcludedTags()).isEmpty();
+    }
+
+    @Test
+    void taggableRequests_leavesOutASetupRequestWhosePathNamesNoSuite() {
+        // given
+        var stray = new PlannedRequest("x", null, "x", Phase.SETUP, Set.of("data"), null, true);
+
+        // when / then
+        assertThat(new RunPlan(SUITE, Selector.ALL, List.of(stray)).taggableRequests())
+                .isEmpty();
+    }
+
+    @Test
+    void constructor_refusesANullSuiteOrSelector() {
+        // when / then
+        assertThatThrownBy(() -> new RunPlan(null, Selector.ALL, List.of())).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> new RunPlan(SUITE, null, List.of())).isInstanceOf(BratException.class);
     }
 
     @Test

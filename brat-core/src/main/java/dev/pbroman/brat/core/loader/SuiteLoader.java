@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.loader;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -147,7 +148,8 @@ public final class SuiteLoader {
      *         a key at the top of the document is named alone. A key made only of digits is a key, not a
      *         list position. A constructor that rejects a value with a {@code BratException} has its
      *         message shown as it stands; with any other exception it is reported as
-     *         {@code ... is not a <type>}, and its own message is not shown. A binding error whose value
+     *         {@code ... is not a <type>}, and its own message is not shown. A field holding several values is called
+     *         a {@code list} or a {@code mapping} there. A binding error whose value
      *         includes one inherited from {@code defaults:} says so after its position, naming where one
      *         such value was written. For {@code defaults:} itself: a value that is not a mapping, a
      *         key that is not a protocol this loader knows (the message lists those it does), or a value
@@ -294,9 +296,20 @@ public final class SuiteLoader {
         }
         // Every failure binding a converted tree has reported a target type, a throwing constructor
         // and a class with no usable creator included; this covers a Jackson failure that does not.
-        return target == null
-                ? subject + " cannot be bound to its field"
-                : subject + " is not a " + target.getSimpleName();
+        return target == null ? subject + " cannot be bound to its field" : subject + " is not a " + shapeOf(target);
+    }
+
+    /**
+     * What to call the type a value should have had.
+     *
+     * @param target the type
+     * @return {@code list} or {@code mapping} for a collection, else the type's simple name
+     */
+    private static String shapeOf(Class<?> target) {
+        if (Collection.class.isAssignableFrom(target)) {
+            return "list";
+        }
+        return Map.class.isAssignableFrom(target) ? "mapping" : target.getSimpleName();
     }
 
     /**

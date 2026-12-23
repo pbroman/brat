@@ -1447,6 +1447,40 @@ class SuiteRunnerTest {
     }
 
     @Test
+    void walk_marksEveryVarBeneathAnInactiveSuiteWhoseEntryAborts() {
+        // given - "computed" is a var the nested suite itself declares
+        entryVerdicts.put("idle", new SuiteStatus.Aborted("no secret 'gatewayKey'"));
+        var nested = new Suite(
+                "nested",
+                null,
+                null,
+                null,
+                Map.of("computed", "x"),
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(capturing("capture", Phase.MAIN, "nestedVar")),
+                List.of());
+        var suite = suite(
+                "s",
+                List.of(),
+                List.of(
+                        suite("idle", List.of(capturing("capture", Phase.MAIN, "idleVar")), List.of(nested)),
+                        suite("active", List.of(request("r", Phase.MAIN)), List.of())));
+
+        // when
+        walkSelecting(suite, "s/active/r");
+
+        // then
+        var reason = "The suite 's/idle' could not be entered: no secret 'gatewayKey'";
+        assertThat(runtimeData.getTombstone("idleVar")).isEqualTo(new VarTombstone(reason, "s/idle/capture"));
+        assertThat(runtimeData.getTombstone("computed")).isEqualTo(new VarTombstone(reason, "s/idle/nested"));
+        assertThat(runtimeData.getTombstone("nestedVar")).isEqualTo(new VarTombstone(reason, "s/idle/nested/capture"));
+    }
+
+    @Test
     void walk_visitsNothingBeneathAnInactiveSuiteWhoseEntrySkipsIt() {
         // given
         entryVerdicts.put("idle", new SuiteStatus.Skipped("not here"));

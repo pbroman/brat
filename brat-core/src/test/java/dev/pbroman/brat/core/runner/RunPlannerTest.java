@@ -503,4 +503,79 @@ class RunPlannerTest {
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("tag slow · not tag smoke");
     }
+
+    // --- suites with no main request ---
+
+    /** A suite holding only setup beside one with a main request, and only teardown nested beneath setup. */
+    private static final Suite SEEDED = SuiteLoader.httpOnly().load("""
+            name: s
+            requests:
+              - name: log in
+                phase: setup
+                requestDefinition: {url: http://x}
+            subSuites:
+              - name: seed
+                tags: [data]
+                requests:
+                  - name: create tenant
+                    phase: setup
+                    requestDefinition: {url: http://x}
+                subSuites:
+                  - name: old
+                    tags: [wip]
+                    requests:
+                      - name: purge
+                        phase: teardown
+                        requestDefinition: {url: http://x}
+              - name: work
+                requests:
+                  - name: prepare
+                    phase: setup
+                    requestDefinition: {url: http://x}
+                  - name: read
+                    tags: [slow]
+                    requestDefinition: {url: http://x}
+            """);
+
+    @Test
+    void plan_keepsTheSetupOfASuiteWithNoMainRequestWhenItsTagsAreNotExcluded() {
+        // when
+        var unmatched = RunPlanner.plan(Selector.ALL.excludingTags("flakey"), SEEDED);
+        var matched = RunPlanner.plan(Selector.ALL.excludingTags("wip", "slow"), SEEDED);
+
+        // then - "prepare" has a main request to run with, and that one is excluded
+        assertThat(selected(unmatched))
+                .containsExactly(
+                        "s/log in", "s/seed/create tenant", "s/seed/old/purge", "s/work/prepare", "s/work/read");
+        assertThat(selected(matched)).containsExactly("s/log in", "s/seed/create tenant");
+    }
+
+    @Test
+    void plan_selectsASuiteWithNoMainRequestByItsPathWithTheSetupAboveIt() {
+        // when
+        var seed = RunPlanner.plan(Selector.ALL.selecting("s/seed"), SEEDED);
+        var nested = RunPlanner.plan(Selector.ALL.selecting("s/seed/old"), SEEDED);
+
+        // then
+        assertThat(selected(seed)).containsExactly("s/log in", "s/seed/create tenant", "s/seed/old/purge");
+        assertThat(selected(nested)).containsExactly("s/log in", "s/seed/create tenant", "s/seed/old/purge");
+    }
+
+    @Test
+    void plan_selectsASuiteWithNoMainRequestByATagItCarries() {
+        // when
+        var plan = RunPlanner.plan(Selector.ALL.tagged("data").excludingTags("wip"), SEEDED);
+
+        // then
+        assertThat(selected(plan)).containsExactly("s/log in", "s/seed/create tenant");
+    }
+
+    @Test
+    void plan_leavesASuiteWithNoMainRequestOutOfASelectionElsewhere() {
+        // when / then
+        assertThat(selected(RunPlanner.plan(Selector.ALL.selecting("s/work"), SEEDED)))
+                .containsExactly("s/log in", "s/work/prepare", "s/work/read");
+        assertThat(selected(RunPlanner.plan(Selector.ALL.tagged("slow"), SEEDED)))
+                .containsExactly("s/log in", "s/work/prepare", "s/work/read");
+    }
 }

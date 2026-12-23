@@ -200,8 +200,8 @@ final class SuiteChecks {
      * <p>
      * The rules, checked in this order, each error placed at the offending value:
      * <ol>
-     *   <li>a <strong>setup or teardown request</strong> takes no tags at all — it runs with its suite, so
-     *       no selection reads them. Placed at the request's {@code tags}, and saying so;</li>
+     *   <li>a <strong>setup or teardown request</strong> takes no tags at all — it runs with its suite,
+     *       whose tags are the ones to set. Placed at the request's {@code tags}, and saying so;</li>
      *   <li>then each tag in turn, in declaration order:
      *     <ul>
      *       <li>{@code null} is refused, saying a tag needs a value;</li>
@@ -233,7 +233,7 @@ final class SuiteChecks {
                     origin,
                     document,
                     pointer + "/tags",
-                    "A setup or teardown request takes no tags: it runs whenever a request of its suite does");
+                    "A setup or teardown request takes no tags: it runs with its suite, so tag the suite instead");
         }
         var seen = new HashSet<String>();
         for (var i = 0; i < tags.size(); i++) {

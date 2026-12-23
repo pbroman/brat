@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.runner;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -45,6 +46,9 @@ import static dev.pbroman.brat.core.data.Phase.TEARDOWN;
  * comes from what it observed while walking that suite.
  */
 final class SuiteRunner {
+
+    /** Why a var an unselected request captures has no value. */
+    private static final String NOT_SELECTED = "That request is not selected";
 
     private final RequestProcessor processor;
     private final ProtocolRegistry protocolRegistry;
@@ -207,7 +211,10 @@ final class SuiteRunner {
      *   <li><strong>An inactive suite is entered silently</strong>: {@code runtimeData}'s current path is
      *       set to its path and its entry evaluated as for any suite, so its {@code setVars} are what a
      *       full run would make them. It emits no event, and an entry that aborts it hands on no
-     *       {@link SuiteError}. If its entry skips or aborts it, nothing beneath it is visited. Otherwise
+     *       {@link SuiteError}. If its entry skips it, nothing beneath it is visited. If its entry aborts it,
+     *       nothing beneath it is entered, and every var its requests capture and the suites beneath it
+     *       compute or capture is marked as failed, as for an unselected request but with a reason naming the
+     *       suite and why it was aborted: nothing else would report that. Otherwise
      *       its requests are passed over and its subSuites entered silently, in the four-step order
      *       above.</li>
      *   <li><strong>Neither is work a stop ends.</strong> On a stopping run an inactive suite is not
@@ -268,7 +275,8 @@ final class SuiteRunner {
      * requests run, and nothing about it is reported.
      * <p>
      * Evaluates the suite's {@code setVars} and {@code skipCondition}. Unless those skip or abort it, passes
-     * over its requests and does the same for each of its subSuites. On a stopping run it does nothing.
+     * over its requests and does the same for each of its subSuites. If they abort it, marks every var beneath
+     * it instead. On a stopping run it does nothing.
      *
      * @param suite the inactive suite
      * @param path its path
@@ -279,7 +287,11 @@ final class SuiteRunner {
             return;
         }
         walk.runtimeData().setCurrentPath(path);
-        if (entryEvaluator.enter(suite, walk.runtimeData()).isPresent()) {
+        var entry = entryEvaluator.enter(suite, walk.runtimeData());
+        if (entry.isPresent()) {
+            if (entry.get() instanceof SuiteStatus.Aborted aborted) {
+                markBeneath(suite, path, "The suite '" + path + "' could not be entered: " + aborted.reason(), walk);
+            }
             return;
         }
         passOverRequests(suite, SETUP, path, walk);
@@ -288,6 +300,27 @@ final class SuiteRunner {
             enterSilently(subSuite, SuitePathUtils.child(path, subSuite.name()), walk);
         }
         passOverRequests(suite, TEARDOWN, path, walk);
+    }
+
+    /**
+     * Marks every var that the requests of an inactive suite capture, and that the suites beneath it compute
+     * or capture, at any depth. The suite's own {@code setVars} were evaluated, so each already holds a value
+     * or its failure.
+     *
+     * @param suite the inactive suite that was not entered
+     * @param path its path
+     * @param reason why nothing beneath it ran
+     * @param walk the walk this is part of
+     */
+    private static void markBeneath(Suite suite, String path, String reason, Walk walk) {
+        for (var request : suite.requests()) {
+            markCaptures(request, SuitePathUtils.child(path, request.name()), reason, walk);
+        }
+        for (var subSuite : suite.subSuites()) {
+            var subPath = SuitePathUtils.child(path, subSuite.name());
+            markFailed(subSuite.setVars().keySet(), subPath, reason, walk);
+            markBeneath(subSuite, subPath, reason, walk);
+        }
     }
 
     /**
@@ -301,30 +334,43 @@ final class SuiteRunner {
     private void passOverRequests(Suite suite, Phase phase, String path, Walk walk) {
         for (var request : suite.requests()) {
             if (request.phase() == phase) {
-                passOver(request, SuitePathUtils.child(path, request.name()), walk);
+                markCaptures(request, SuitePathUtils.child(path, request.name()), NOT_SELECTED, walk);
             }
         }
     }
 
     /**
-     * Passes over a request the plan does not run, marking the vars it would have captured.
+     * Marks the vars a request that does not run would have captured.
      *
-     * @param request the unselected request
+     * @param request the request
      * @param path its path
+     * @param reason why it does not run
      * @param walk the walk this is part of
      */
-    private void passOver(Request request, String path, Walk walk) {
-        if (request.responseActions() == null) {
-            return;
+    private static void markCaptures(Request request, String path, String reason, Walk walk) {
+        if (request.responseActions() != null) {
+            markFailed(request.responseActions().getSetVars().keySet(), path, reason, walk);
         }
+    }
+
+    /**
+     * Marks vars as failed, leaving one that holds a value, is already marked, or is captured by a selected
+     * request.
+     *
+     * @param names the vars
+     * @param path the path of the node that would have set them
+     * @param reason why it did not
+     * @param walk the walk this is part of
+     */
+    private static void markFailed(Set<String> names, String path, String reason, Walk walk) {
         var runtimeData = walk.runtimeData();
         // A mark is stamped with the current path.
         runtimeData.setCurrentPath(path);
-        for (var name : request.responseActions().getSetVars().keySet()) {
+        for (var name : names) {
             if (!runtimeData.getVars().containsKey(name)
                     && runtimeData.getTombstone(name) == null
                     && !walk.nodes().captures(name)) {
-                runtimeData.setVarFailed(name, "That request is not selected");
+                runtimeData.setVarFailed(name, reason);
             }
         }
     }
@@ -419,7 +465,7 @@ final class SuiteRunner {
             var requestPath = SuitePathUtils.child(path, request.name());
             // Before the stop check: passing over is not work a stop ends.
             if (!walk.nodes().runs(requestPath)) {
-                passOver(request, requestPath, walk);
+                markCaptures(request, requestPath, NOT_SELECTED, walk);
                 continue;
             }
             if (stopRequested.test(phase)) {
