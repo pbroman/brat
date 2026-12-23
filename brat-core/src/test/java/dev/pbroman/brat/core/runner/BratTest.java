@@ -1072,6 +1072,51 @@ class BratTest {
     }
 
     @Test
+    void run_carriesThePlanItWasGivenOnRunStartedAndOnTheResult() {
+        // given
+        var events = new ArrayList<RunEvent>();
+        var plan = RunPlanner.plan(
+                Selector.ALL.selecting("suite/a"),
+                suite(request("a", "${env.baseUrl}/a"), request("b", "${env.baseUrl}/b")));
+
+        // when
+        var result = brat().run(plan, environment, List.of(events::add), RunControl.create());
+
+        // then
+        assertThat(result.plan()).isSameAs(plan);
+        assertThat(events.getFirst())
+                .isInstanceOfSatisfying(
+                        RunEvent.RunStarted.class,
+                        started -> assertThat(started.plan()).isSameAs(plan));
+    }
+
+    @Test
+    void run_carriesThePlanOnTheResultOfARunAStructuralFailureEnded() {
+        // given - a handler this wiring lacks; the run throws, so only a listener sees its result
+        var events = new ArrayList<RunEvent>();
+        var plan = RunPlanner.plan(Selector.ALL, suite(requestWithHandlers(Map.of("http", "mtls"))));
+
+        // when
+        assertThatThrownBy(() -> brat().run(plan, environment, List.of(events::add), RunControl.create()))
+                .isInstanceOf(BratException.class);
+
+        // then
+        assertThat(events.getLast())
+                .isInstanceOfSatisfying(
+                        RunEvent.RunFinished.class,
+                        finished -> assertThat(finished.result().plan()).isSameAs(plan));
+    }
+
+    @Test
+    void run_carriesAPlanSelectingEverythingWhenGivenASuite() {
+        // when
+        var result = brat().run(suite(request("r", "${env.baseUrl}/a")), environment);
+
+        // then
+        assertThat(result.plan().selector().selectsAll()).isTrue();
+    }
+
+    @Test
     void run_emitsRequestStartedAndRequestFinishedPerRequest() {
         // given
         var events = new ArrayList<RunEvent>();

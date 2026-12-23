@@ -36,25 +36,22 @@ public record RunPlan(Suite suite, Selector selector, List<PlannedRequest> reque
     }
 
     /**
-     * The number of main requests the plan runs — what "3 of 41" counts first.
+     * The number of requests the plan runs, setup and teardown included — what "3 of 41" counts first.
      *
-     * @return the selected requests whose phase is {@link Phase#MAIN}
+     * @return the number of selected requests
      */
     public int selectedCount() {
-        return (int) requests.stream()
-                .filter(request -> request.phase() == Phase.MAIN && request.selected())
-                .count();
+        return (int) requests.stream().filter(PlannedRequest::selected).count();
     }
 
     /**
-     * The number of main requests in the suite, selected or not — what "3 of 41" counts second.
+     * The number of requests in the suite, selected or not and setup and teardown included — what
+     * "3 of 41" counts second.
      *
-     * @return the requests whose phase is {@link Phase#MAIN}
+     * @return the number of requests
      */
     public int requestCount() {
-        return (int) requests.stream()
-                .filter(request -> request.phase() == Phase.MAIN)
-                .count();
+        return requests.size();
     }
 
     /**

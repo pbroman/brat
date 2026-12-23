@@ -79,12 +79,12 @@ final class Run {
      */
     RunResult execute(RunPlan plan, Environment environment) {
         var startedAt = System.currentTimeMillis();
-        emit(new RunEvent.RunStarted(Instant.now(), mask));
+        emit(new RunEvent.RunStarted(Instant.now(), mask, plan));
         RunResult result = null;
         String error = null;
         try {
             open(plan, environment);
-            result = finish(startedAt, runControl.isStopping(), null);
+            result = finish(plan, startedAt, runControl.isStopping(), null);
             return result;
         } catch (BratException e) {
             error = e.getMessage();
@@ -97,7 +97,7 @@ final class Run {
             // In a finally so the terminal event survives a fatal error: a listener holding a file
             // handle has no other point at which to flush and close. The instance the caller gets is
             // the one the listener sees, so the two can never disagree.
-            var reported = result == null ? finish(startedAt, cancelledAfterFailure(), error) : result;
+            var reported = result == null ? finish(plan, startedAt, cancelledAfterFailure(), error) : result;
             emit(new RunEvent.RunFinished(reported));
         }
     }
@@ -105,13 +105,14 @@ final class Run {
     /**
      * Builds the run's record from what has been collected so far.
      *
+     * @param plan the plan the run executes
      * @param startedAt when the run began, in milliseconds
      * @param cancelled whether the run was stopped or cancelled
      * @param error what ended the run early, or {@code null}
      * @return the record
      */
-    private RunResult finish(long startedAt, boolean cancelled, String error) {
-        return new RunResult(results, errors, System.currentTimeMillis() - startedAt, cancelled, error);
+    private RunResult finish(RunPlan plan, long startedAt, boolean cancelled, String error) {
+        return new RunResult(plan, results, errors, System.currentTimeMillis() - startedAt, cancelled, error);
     }
 
     /**

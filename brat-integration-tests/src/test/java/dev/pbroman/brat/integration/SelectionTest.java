@@ -7,10 +7,14 @@
  */
 package dev.pbroman.brat.integration;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
 import dev.pbroman.brat.core.api.listener.RunControl;
+import dev.pbroman.brat.core.api.reporting.ReporterContext;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.Selector;
@@ -18,6 +22,9 @@ import dev.pbroman.brat.core.data.result.RequestStatus;
 import dev.pbroman.brat.core.data.result.RunResult;
 import dev.pbroman.brat.core.launch.Launch;
 import dev.pbroman.brat.core.launch.LaunchReader;
+import dev.pbroman.brat.core.rendering.OutcomeRendererRuleDispatcher;
+import dev.pbroman.brat.core.rendering.rules.ConsoleOutcomeRendererRule;
+import dev.pbroman.brat.core.reporting.ConsoleRunReporter;
 import dev.pbroman.brat.core.runner.RunPlanner;
 import dev.pbroman.brat.integration.support.EndToEndTestBase;
 import org.junit.jupiter.api.Test;
@@ -124,6 +131,25 @@ class SelectionTest extends EndToEndTestBase {
                                         .contains("'doraId'")
                                         .contains("users by tag/create the user")
                                         .contains("That request is not selected")));
+    }
+
+    @Test
+    void run_saysInTheConsoleReportThatItWasPartial() {
+        // given
+        var buffer = new ByteArrayOutputStream();
+        var renderer = new OutcomeRendererRuleDispatcher(List.of(new ConsoleOutcomeRendererRule()));
+        var console = new ConsoleRunReporter(new PrintStream(buffer, true, StandardCharsets.UTF_8))
+                .create(new ReporterContext(Map.of(), renderer));
+        var plan = RunPlanner.plan(Selector.ALL.tagged("smoke"), loaded());
+
+        // when
+        var result = BRAT.run(plan, environment(Map.of()), List.of(console), RunControl.create());
+
+        // then - its setup and teardown are counted in both rows
+        assertThat(result.plan()).isSameAs(plan);
+        assertThat(buffer.toString(StandardCharsets.UTF_8).replaceAll(" +", " "))
+                .contains("selected 4 of 6 requests tag smoke")
+                .contains("requests 4 passed 4");
     }
 
     private static RunResult run(Selector selector) {

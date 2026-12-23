@@ -33,6 +33,7 @@ import dev.pbroman.brat.core.api.reporting.ReporterContext;
 import dev.pbroman.brat.core.api.reporting.RunReporter;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
 import dev.pbroman.brat.core.data.Phase;
+import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
@@ -110,6 +111,7 @@ final class RunBridge {
 
         private final Brat brat;
         private final PreparedRun prepared;
+        private final RunPlan plan;
         private final Events events;
         private final RunControl control = RunControl.create();
         private final Output output;
@@ -131,6 +133,7 @@ final class RunBridge {
         Run(Brat brat, PreparedRun prepared, Output output) {
             this.brat = brat;
             this.prepared = prepared;
+            this.plan = RunPlanner.plan(Selector.ALL, prepared.suite());
             this.output = output;
             this.events = (Events) brat.reporter(REPORTER, Map.of());
         }
@@ -243,16 +246,17 @@ final class RunBridge {
 
         private void run() {
             try {
-                brat.run(
-                        RunPlanner.plan(Selector.ALL, prepared.suite()),
-                        prepared.environment(),
-                        List.of(events),
-                        control);
+                brat.run(plan, prepared.environment(), List.of(events), control);
             } catch (RuntimeException | Error e) {
                 if (!events.finished()) {
                     // failed before the walk could report its end: report it as the end
                     events.on(new RunEvent.RunFinished(new RunResult(
-                            List.of(), List.of(), 0, false, e.getClass().getSimpleName() + ": " + e.getMessage())));
+                            plan,
+                            List.of(),
+                            List.of(),
+                            0,
+                            false,
+                            e.getClass().getSimpleName() + ": " + e.getMessage())));
                 }
             } finally {
                 brat.close();

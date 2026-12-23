@@ -462,6 +462,9 @@ public final class Brat implements AutoCloseable {
      * <p>
      * Exactly {@code listeners} are called: the default reporters are not added.
      * <p>
+     * {@code RunStarted} and the result both carry {@code plan} itself, so a listener knows from the start,
+     * and a reader of the result afterwards, whether this was the whole suite.
+     * <p>
      * <strong>{@code RunStarted} carries the run's {@link ValueMask mask}</strong>, filled as the run
      * goes: every value a secrets provider returns is added as a secret when it is returned, and before
      * a {@code RequestFinished} is delivered, what looks sensitive in that request and its response is

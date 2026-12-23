@@ -17,6 +17,7 @@ import dev.pbroman.brat.core.api.rendering.OutcomeRenderer;
 import dev.pbroman.brat.core.api.reporting.ReportDetail;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
 import dev.pbroman.brat.core.data.AssertionSeverity;
+import dev.pbroman.brat.core.data.plan.RunPlan;
 import dev.pbroman.brat.core.data.result.AssertionResult;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.data.result.RequestStatus;
@@ -29,8 +30,8 @@ import dev.pbroman.brat.core.rendering.RequestRenderer;
 /**
  * Prints one run for {@link ConsoleRunReporter}, whose Javadoc describes the output.
  * <p>
- * Every count is kept as the events arrive; the result {@code RunFinished} carries is read only for
- * the run's duration and whether it was cancelled.
+ * Every count of what ran is kept as the events arrive; the result {@code RunFinished} carries is read
+ * only for the plan, the run's duration and how it ended.
  */
 final class ConsoleRunListener implements RunListener {
 
@@ -176,6 +177,9 @@ final class ConsoleRunListener implements RunListener {
 
     private void summary(RunResult result) {
         out.println("-----");
+        if (!result.plan().selector().selectsAll()) {
+            out.println(selected(result.plan()));
+        }
         out.println(row("requests", requests)
                 + part(COUNT_PASSED, requestsPassed)
                 + part(COUNT_FAILED, requestsFailed)
@@ -210,6 +214,12 @@ final class ConsoleRunListener implements RunListener {
             verdict = requestsFailed > 0 || suitesAborted > 0 ? ReportMarkers.FAILED : ReportMarkers.PASSED;
         }
         out.println(duration(result.elapsedMs()) + ReportMarkers.PART_SEPARATOR + verdict);
+    }
+
+    /** The row saying a run was partial: how many of the suite's requests were selected, and by what. */
+    private static String selected(RunPlan plan) {
+        return row("selected", plan.selectedCount()) + " of " + plan.requestCount() + " requests   "
+                + plan.selector().describe();
     }
 
     private static String row(String label, int total) {

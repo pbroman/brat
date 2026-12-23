@@ -15,6 +15,7 @@ import dev.pbroman.brat.core.api.reporting.ReportDetail;
 import dev.pbroman.brat.core.api.reporting.ReporterContext;
 import dev.pbroman.brat.core.api.reporting.RunReporter;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
+import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.RequestResult;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.rendering.ReportText;
@@ -94,8 +95,13 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  * interpolated. A capture failure prints as {@code CAPTURE}, the variable and the message. Outcomes are
  * rendered with the {@code console} render kind.
  * <p>
- * <strong>The summary</strong> counts what was evaluated, as the events arrived:
+ * <strong>The summary</strong> counts what was evaluated, as the events arrived, below a row saying what
+ * was selected:
  * <ul>
+ *   <li>{@code selected} — only when the run's plan does not select everything: how many of the suite's
+ *       requests were selected, out of how many, setup and teardown included, and the selector's
+ *       {@linkplain Selector#describe() description}, as in
+ *       {@code selected 3 of 41 requests tag smoke}. The verdict is the same as for a full run;</li>
  *   <li>{@code requests} — the total, then passed, failed and skipped, where failed includes errored
  *       and given-up requests;</li>
  *   <li>{@code assertions} — one per assertion result, so each link of a chain counts: the total, then

@@ -35,15 +35,15 @@ class RunPlanTest {
     }
 
     @Test
-    void selectedCount_countsTheSelectedMainRequestsOnly() {
+    void selectedCount_countsTheSelectedRequestsOfEveryPhase() {
         // when / then
-        assertThat(new RunPlan(SUITE, Selector.ALL, REQUESTS).selectedCount()).isEqualTo(2);
+        assertThat(new RunPlan(SUITE, Selector.ALL, REQUESTS).selectedCount()).isEqualTo(4);
     }
 
     @Test
-    void requestCount_countsEveryMainRequestSelectedOrNot() {
+    void requestCount_countsEveryRequestSelectedOrNot() {
         // when / then
-        assertThat(new RunPlan(SUITE, Selector.ALL, REQUESTS).requestCount()).isEqualTo(3);
+        assertThat(new RunPlan(SUITE, Selector.ALL, REQUESTS).requestCount()).isEqualTo(5);
     }
 
     @Test
