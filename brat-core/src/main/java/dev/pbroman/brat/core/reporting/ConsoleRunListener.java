@@ -34,10 +34,6 @@ import dev.pbroman.brat.core.rendering.RequestRenderer;
  */
 final class ConsoleRunListener implements RunListener {
 
-    private static final String INDENT = "  ";
-
-    private static final String DASH = " — ";
-
     // The labels of the summary's counts, shared by its request, assertion and suite rows.
     private static final String COUNT_PASSED = "passed";
     private static final String COUNT_FAILED = "failed";
@@ -101,9 +97,10 @@ final class ConsoleRunListener implements RunListener {
         } else {
             outcome = attempt.conditionMet() ? "condition met" : "condition not met";
         }
-        out.println(indent(depth(coordinates.path())) + column("...") + coordinates.name() + DASH + "attempt "
-                + attempt.attempt() + "/" + attempt.maxAttempts() + ", " + outcome + " ("
-                + duration(attempt.roundTripTimeMs()) + ")");
+        out.println(
+                indent(depth(coordinates.path())) + column("...") + coordinates.name() + ReportMarkers.DASH + "attempt "
+                        + attempt.attempt() + "/" + attempt.maxAttempts() + ", " + outcome + " ("
+                        + duration(attempt.roundTripTimeMs()) + ")");
     }
 
     private void requestFinished(RequestResult result) {
@@ -164,11 +161,11 @@ final class ConsoleRunListener implements RunListener {
             }
             case SuiteStatus.Skipped skipped -> {
                 suitesSkipped++;
-                out.println(indent + ReportMarkers.SKIPPED + " " + name + DASH + shown(skipped.reason()));
+                out.println(indent + ReportMarkers.SKIPPED + " " + name + ReportMarkers.DASH + shown(skipped.reason()));
             }
             case SuiteStatus.Aborted aborted -> {
                 suitesAborted++;
-                out.println(indent + ReportMarkers.ABORTED + " " + name + DASH + shown(aborted.reason()));
+                out.println(indent + ReportMarkers.ABORTED + " " + name + ReportMarkers.DASH + shown(aborted.reason()));
             }
             case SuiteStatus.Cancelled cancelled -> {
                 suitesCancelled++;
@@ -206,7 +203,7 @@ final class ConsoleRunListener implements RunListener {
         }
         String verdict;
         if (result.error() != null) {
-            verdict = ReportMarkers.ABORTED + DASH + shown(result.error());
+            verdict = ReportMarkers.ABORTED + ReportMarkers.DASH + shown(result.error());
         } else if (result.cancelled()) {
             verdict = ReportMarkers.CANCELLED;
         } else {
@@ -239,7 +236,7 @@ final class ConsoleRunListener implements RunListener {
     }
 
     private static String indent(int depth) {
-        return INDENT.repeat(depth);
+        return ReportMarkers.INDENT.repeat(depth);
     }
 
     private static String duration(long ms) {

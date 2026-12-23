@@ -57,9 +57,6 @@ final class RunBridge {
     /** The name the bridge's reporter is registered under on the runner it builds. */
     static final String REPORTER = "brat-junit";
 
-    private static final String DASH = " — ";
-    private static final String INDENT = "  ";
-
     private RunBridge() {
         // static entry point only
     }
@@ -450,10 +447,10 @@ final class RunBridge {
         }
         var lines = new ArrayList<String>();
         var header = result.coordinates().name();
-        lines.add(reason == null ? header : header + DASH + run.shown(reason));
+        lines.add(reason == null ? header : header + ReportMarkers.DASH + run.shown(reason));
         var detail = RequestRenderer.lines(result, run.output.detail(), run.mask, run.events.renderer());
         for (var line : detail) {
-            lines.add(INDENT + line);
+            lines.add(ReportMarkers.INDENT + line);
         }
         throw new AssertionFailedError(String.join(System.lineSeparator(), lines));
     }

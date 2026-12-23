@@ -42,10 +42,6 @@ public final class RequestRenderer {
      */
     public static final String DETAIL_INDENT = " ".repeat(9);
 
-    private static final String INDENT = "  ";
-
-    private static final String DASH = " — ";
-
     /** The outcome key of an assertion's message, which its header line already shows. */
     private static final String MESSAGE = "message";
 
@@ -90,7 +86,7 @@ public final class RequestRenderer {
         }
         var reason = reason(status);
         if (reason != null) {
-            line.append(DASH).append(ReportText.shown(reason, mask, showSecrets));
+            line.append(ReportMarkers.DASH).append(ReportText.shown(reason, mask, showSecrets));
         }
         return line.toString();
     }
@@ -157,7 +153,7 @@ public final class RequestRenderer {
             }
         }
         for (var capture : result.responseActionsResult().captureFailures()) {
-            lines.add(ReportMarkers.CAPTURE + " " + capture.name() + DASH
+            lines.add(ReportMarkers.CAPTURE + " " + capture.name() + ReportMarkers.DASH
                     + ReportText.shown(capture.message(), mask, detail.showSecrets()));
         }
         if (detail.showsRequest(result) && result.requestDefinition() instanceof ConfigData sent) {
@@ -187,7 +183,9 @@ public final class RequestRenderer {
         lines.add(
                 assertion.message() == null
                         ? header
-                        : header + DASH + ReportText.shown(assertion.message(), mask, detail.showSecrets()));
+                        : header
+                                + ReportMarkers.DASH
+                                + ReportText.shown(assertion.message(), mask, detail.showSecrets()));
         if (condition.isInterpolated()) {
             var outcomes = new LinkedHashMap<>(condition.getOutcomes());
             outcomes.remove(MESSAGE);
@@ -214,7 +212,7 @@ public final class RequestRenderer {
         }
         return renderer.render(RenderKinds.CONSOLE, new RenderTarget(target.label(), outcomes))
                 .lines()
-                .map(line -> INDENT + line)
+                .map(line -> ReportMarkers.INDENT + line)
                 .toList();
     }
 }

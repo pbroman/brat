@@ -52,6 +52,12 @@ public final class ReportMarkers {
     /** Separates the parts of one line: {@code 2.9 s · FAILED}, {@code tag smoke · not tag flaky}. */
     public static final String PART_SEPARATOR = " · ";
 
+    /** Separates what a line is about from the reason or message that follows it: {@code FAIL login — timed out}. */
+    public static final String DASH = " — ";
+
+    /** One level of indentation: two spaces. */
+    public static final String INDENT = " ".repeat(2);
+
     private ReportMarkers() {
         // constants only
     }
