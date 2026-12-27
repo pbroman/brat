@@ -20,8 +20,10 @@ import dev.pbroman.brat.core.data.ConfigData;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
 import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.Request;
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.exception.BratException;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -3029,5 +3031,82 @@ class SuiteLoaderTest {
                               url: http://x
                               method: POST
                         """).doesNotContain("!include");
+    }
+
+    // ---------- patterns ----------
+
+    @Test
+    void load_bindsAPatternAsItself() {
+        // when
+        var suite = SuiteLoader.httpOnly().load("""
+                name: users
+                skipCondition: { func: matchesShape, a: x, b: !is number }
+                requests:
+                  - name: read
+                    requestDefinition:
+                      url: http://x
+                    responseActions:
+                      assertions:
+                        - a: x
+                          func: matchesShape
+                          b:
+                            items: !each
+                              - sku: !is string
+                          chain:
+                            - func: matchesShape
+                              b: !any
+                """);
+
+        // then
+        var assertion =
+                suite.requests().getFirst().responseActions().getAssertions().getFirst();
+        assertThat(suite.skipCondition().getB()).isEqualTo(new ShapePattern(ShapePattern.Kind.IS, "number"));
+        assertThat(assertion.getB())
+                .isEqualTo(Map.of(
+                        "items",
+                        new ShapePattern(
+                                ShapePattern.Kind.EACH,
+                                List.of(Map.of("sku", new ShapePattern(ShapePattern.Kind.IS, "string"))))));
+        assertThat(assertion.getChain().getFirst().getB()).isEqualTo(new ShapePattern(ShapePattern.Kind.ANY, null));
+    }
+
+    @Test
+    void load_bindsAShapeFromAnIncludedFileAsIfWrittenInPlace() {
+        // given
+        var shape = "id: !is uuid\nnickname?: !is string\nroles: !each\n  - !is string\n";
+        var suite = "name: users\nskipCondition:\n  func: matchesShape\n  a: x\n  b:";
+
+        // when
+        var included = SuiteLoader.httpOnly()
+                .load(
+                        suite + " !include expected/user.yaml\n",
+                        "file:/work/users.brat.yaml",
+                        TemplateSource.NONE,
+                        (path, from) -> new SourceDocument(shape, "file:/work/expected/user.yaml"));
+        var inPlace = SuiteLoader.httpOnly().load(suite + "\n" + shape.indent(4));
+
+        // then
+        assertThat(included.skipCondition().getB())
+                .isEqualTo(inPlace.skipCondition().getB())
+                .asInstanceOf(InstanceOfAssertFactories.MAP)
+                .containsEntry("id", new ShapePattern(ShapePattern.Kind.IS, "uuid"));
+    }
+
+    @Test
+    void load_rejectsAPatternInARequestBody() {
+        // when / then
+        assertThatThrownBy(() -> SuiteLoader.httpOnly().load("""
+                        name: users
+                        requests:
+                          - name: create
+                            requestDefinition:
+                              url: http://x
+                              body:
+                                json:
+                                  id: !is uuid
+                        """))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!is'")
+                .hasMessageEndingWith("at line 8, column 11");
     }
 }

@@ -9,6 +9,7 @@ package dev.pbroman.brat.core.loader;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,7 +17,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.JacksonUtils;
 import dev.pbroman.brat.core.util.Require;
@@ -42,7 +45,7 @@ import static dev.pbroman.brat.core.util.Constants.TOKEN_PREFIX;
  * read anchors, aliases or merge keys — and does not fail on them, it reads {@code alias: *base} as
  * the string {@code "base"} and a {@code <<:} merge key as a literal property. Those are the ordinary
  * way suites are written, so snakeyaml resolves them first and Jackson is handed a tree with nothing
- * left to resolve.
+ * left to resolve. A suite's own tags become objects of their own in that tree, as {@code compose} says.
  * <p>
  * Two things come from converting the composed node tree here rather than letting snakeyaml construct
  * it. <strong>Positions</strong>: only the compose step keeps source marks, so an error can say which
@@ -57,6 +60,11 @@ public final class YamlComposer {
 
     /** The tag a suite or a template includes a file with. */
     static final String INCLUDE_TAG = "!include";
+
+    /** The patterns' tags, as a message lists them. */
+    private static final String PATTERN_TAGS = Arrays.stream(ShapePattern.Kind.values())
+            .map(kind -> "'" + kind.tag() + "'")
+            .collect(Collectors.joining(", "));
 
     /** The step of an included value's position to where it was included. */
     static final String INCLUDED = "included";
@@ -98,7 +106,7 @@ public final class YamlComposer {
      * <strong>{@code !include <path>}</strong>, as a value anywhere, becomes the content of that file, as if it
      * had been written in place. {@code includes} reads the file; it is JSON or YAML and composed as this
      * document is, within {@link YamlLimits#INCLUDED}, so any value may come of it, {@code null} included. It
-     * takes no tags of its own, so an included file includes none. Its values are indexed
+     * takes the patterns below and no other tag, so an included file includes none. Its values are indexed
      * under the pointers they have here, each placed in the file and {@value #INCLUDED} at the
      * {@code !include}: {@code file:/work/expected/user.json line 3, column 5, included at line 9, column 12}.
      * So is the value as a whole, rather than at its key.
@@ -107,11 +115,20 @@ public final class YamlComposer {
      * it is written with nothing after it ({@code key: !remove}). Whether it is allowed there is for the
      * merges that consume it to decide; this only recognises it.
      * <p>
+     * <strong>A pattern</strong> — {@code !is}, {@code !any}, {@code !each} or {@code !oneOf} on a value —
+     * becomes a {@link ShapePattern} of that kind, holding what was written after the tag: a mapping or a list
+     * converted as it would be untagged, with whatever it holds in turn; a scalar as text, whatever YAML would
+     * read it as ({@code !is null} holds the text {@code null}, {@code !is 5} the text {@code 5}); an unquoted
+     * placeholder as an {@link UnquotedPlaceholder}; and {@code null} for nothing at all. The pattern has the
+     * pointer and the position any value has there, its content's own values the pointers they would have without
+     * the tag ({@code /items/0/sku} under {@code items: !each}). None of it is a written null, but a null inside
+     * its mapping or list may be. Where a pattern may stand and what it may hold is for the loader to decide.
+     * <p>
      * <strong>Every other tag is refused</strong>, on a value or a key, a scalar, a mapping or a list: a local
      * tag ({@code !remvoe}, {@code !secret x}), and a core tag that changes what the value is ({@code !!str 5},
      * {@code !!bool maybe}, {@code !!int abc}). A core tag naming what YAML gives the value untagged anyway
      * ({@code !!str "x"}, {@code !!int 5}, {@code !!map {a: 1}}) cannot be told from no tag, and is accepted.
-     * {@code !remove} and {@code !include} are refused on a key.
+     * {@code !remove}, {@code !include} and the patterns are refused on a key.
      * <p>
      * <strong>An unquoted placeholder</strong> written as a value — {@code b: {{status}}}, which YAML reads
      * as a mapping whose one key is a mapping — becomes an {@link UnquotedPlaceholder} holding what was
@@ -140,17 +157,17 @@ public final class YamlComposer {
      *         placeholder ({@code {{user}}: …}) saying it must be quoted to be a key in a template and
      *         that a suite takes no placeholders, otherwise that a key must be text; or at any other tag, naming the
      *         tag as written and where it sat, saying which tags a suite or a template takes and that a value is
-     *         made text by quoting it; or at {@code !remove} or {@code !include} on a key, saying it is written
-     *         after the key.
+     *         made text by quoting it; or at {@code !remove}, {@code !include} or a pattern on a key, saying it is
+     *         written after the key.
      *         <p>
      *         At an {@code !include}, each naming where it sat: if it is written on anything but a path — on a
      *         mapping or a list, or with nothing after it; if the path holds <code>${</code>, saying the file is
      *         read before that has a value; if it holds <code>{{</code>, saying to include the file in the call's
      *         {@code args} instead; if {@code includes} throws, naming the path as written and its reason; if the
      *         files this document includes hold more than {@value #MAX_INCLUDED_VALUES} values together, naming
-     *         the limit; or if the file is refused for any reason above, or holds a tag, naming its origin before
-     *         the reason: {@code Cannot include '<path>' at line L, column C: <origin>: <reason>}. Also if
-     *         {@code limits} or {@code includes} is {@code null}
+     *         the limit; or if the file is refused for any reason above, or holds a tag it does not take, naming
+     *         its origin before the reason: {@code Cannot include '<path>' at line L, column C: <origin>: <reason>}.
+     *         Also if {@code limits} or {@code includes} is {@code null}
      */
     static YamlDocument compose(String yaml, YamlLimits limits, String origin, IncludeSource includes) {
         Require.nonNull(includes, "The source of included files must not be null");
@@ -168,9 +185,9 @@ public final class YamlComposer {
     private enum Grammar {
         /** Nothing: local tags are ignored. */
         PLAIN,
-        /** What a suite or a template may: {@code !include}, {@code !remove}, unquoted placeholders. */
+        /** What a suite or a template may: {@code !include}, {@code !remove}, patterns, unquoted placeholders. */
         SUITE,
-        /** What an included file may: unquoted placeholders, and no tags. */
+        /** What an included file may: patterns and unquoted placeholders. */
         INCLUDED
     }
 
@@ -209,9 +226,9 @@ public final class YamlComposer {
      * Composes {@code yaml} and converts it, as {@link #compose(String, YamlLimits)} does, returning
      * only the value: for a reader that needs the document but not where each part of it sat.
      * <p>
-     * It is for documents that are not suites, so {@code !remove} and {@code !include} mean nothing here: like
-     * any local tag ({@code !x}), they are ignored, and what they are written on converts as it would without. Nor is
-     * an unquoted placeholder recognised: written as a value, it is a mapping whose key is a mapping, refused
+     * It is for documents that are not suites, so {@code !remove}, {@code !include} and the patterns mean nothing here:
+     * like any local tag ({@code !x}), they are ignored, and what they are written on converts as it would without.
+     * Nor is an unquoted placeholder recognised: written as a value, it is a mapping whose key is a mapping, refused
      * as any such key is.
      *
      * @param yaml the document content
@@ -330,13 +347,11 @@ public final class YamlComposer {
             return convertRemoveTag(node);
         }
         if (context.suiteGrammar()) {
-            rejectTag(node, context.grammar());
-        }
-        if (context.suiteGrammar() && node instanceof MappingNode mapping && keyedByAMapping(mapping)) {
-            var placeholder = unquotedPlaceholder(mapping);
-            if (placeholder.isPresent()) {
-                return placeholder.get();
+            var pattern = patternKind(node);
+            if (pattern.isPresent()) {
+                return convertPattern(pattern.get(), node, pointer, context);
             }
+            rejectTag(node, context.grammar());
         }
         if (node instanceof ScalarNode scalar
                 && Tag.NULL.equals(scalar.getTag())
@@ -344,7 +359,7 @@ public final class YamlComposer {
             context.writtenNulls().add(pointer);
         }
         return switch (node) {
-            case MappingNode mapping -> convertMapping(mapping, pointer, context);
+            case MappingNode mapping -> convertMappingOrPlaceholder(mapping, pointer, context);
             case SequenceNode sequence -> convertSequence(sequence, pointer, context);
             case ScalarNode scalar -> convertScalar(scalar);
             // Unreachable: composing yields only these three, and the fourth concrete Node type
@@ -352,6 +367,24 @@ public final class YamlComposer {
             // exists because Node is not sealed, so the switch needs one.
             default -> throw new BratException("Unsupported YAML node type " + node.getNodeType());
         };
+    }
+
+    /**
+     * Converts a mapping, or the unquoted placeholder YAML read as one where the grammar recognises them.
+     *
+     * @param mapping the mapping node
+     * @param pointer the mapping's JSON Pointer
+     * @param context what is built, and how the document is read
+     * @return a map of converted entries, or an {@link UnquotedPlaceholder}
+     */
+    private static Object convertMappingOrPlaceholder(MappingNode mapping, String pointer, Context context) {
+        if (context.suiteGrammar() && keyedByAMapping(mapping)) {
+            var placeholder = unquotedPlaceholder(mapping);
+            if (placeholder.isPresent()) {
+                return placeholder.get();
+            }
+        }
+        return convertMapping(mapping, pointer, context);
     }
 
     /**
@@ -410,6 +443,36 @@ public final class YamlComposer {
             result.add(convert(items.get(i), pointer + "/" + i, context));
         }
         return result;
+    }
+
+    /** The kind of pattern whose tag is written on {@code node}, or empty for any other tag or none. */
+    private static Optional<ShapePattern.Kind> patternKind(Node node) {
+        return Arrays.stream(ShapePattern.Kind.values())
+                .filter(kind -> hasTag(node, kind.tag()))
+                .findFirst();
+    }
+
+    /**
+     * Converts a node tagged as a pattern, as {@link #compose(String, YamlLimits, String, IncludeSource)} says.
+     *
+     * @param kind the pattern its tag names
+     * @param node the tagged node
+     * @param pointer its JSON Pointer, already indexed
+     * @param context what is built, and how the document is read
+     * @return the pattern
+     * @throws BratException if what it holds is refused, as anywhere else in the document
+     */
+    private static ShapePattern convertPattern(ShapePattern.Kind kind, Node node, String pointer, Context context) {
+        var content =
+                switch (node) {
+                    case MappingNode mapping -> convertMappingOrPlaceholder(mapping, pointer, context);
+                    case SequenceNode sequence -> convertSequence(sequence, pointer, context);
+                    // Its text as written: the tag took the place of the one YAML would have read it by.
+                    case ScalarNode scalar -> isEmpty(scalar) ? null : scalar.getValue();
+                    // Unreachable, as in convert: composing yields only these three, and Node is not sealed.
+                    default -> throw new BratException("Unsupported YAML node type " + node.getNodeType());
+                };
+        return new ShapePattern(kind, content);
     }
 
     /** Whether {@code tag} is written on {@code node}. */
@@ -516,15 +579,17 @@ public final class YamlComposer {
                 : tag.getValue();
         if (grammar == Grammar.INCLUDED) {
             throw new BratException("The tag '" + written + "'" + at(node)
-                    + ". An included file takes no tags; to make a value text, quote it");
+                    + ". An included file takes only the patterns " + PATTERN_TAGS
+                    + "; to make a value text, quote it");
         }
         throw new BratException("Unknown tag '" + written + "'" + at(node) + ". A suite or a template takes '"
-                + INCLUDE_TAG + "' and '" + RemoveMarker.TAG + "'; to make a value text, quote it");
+                + INCLUDE_TAG + "', '" + RemoveMarker.TAG + "' and the patterns " + PATTERN_TAGS
+                + "; to make a value text, quote it");
     }
 
     /**
-     * Rejects a key holding any tag {@link #rejectTag} rejects, saying of {@code !remove} and {@code !include}
-     * in a suite or a template that they are written after the key.
+     * Rejects a key holding any tag {@link #rejectTag} rejects, saying of a pattern, and of {@code !remove} and
+     * {@code !include} in a suite or a template, that it is written after the key.
      *
      * @param key a key of a suite, a template or an included file
      * @param grammar what the document may hold
@@ -538,6 +603,12 @@ public final class YamlComposer {
         if (grammar == Grammar.SUITE && hasTag(key, RemoveMarker.TAG)) {
             throw new BratException("'" + RemoveMarker.TAG + "' on a key" + at(key) + ". It removes a value: write it"
                     + " after the key, as in 'name: " + RemoveMarker.TAG + "'");
+        }
+        var pattern = patternKind(key);
+        if (pattern.isPresent()) {
+            var tag = pattern.get().tag();
+            throw new BratException("'" + tag + "' on a key" + at(key) + ". It stands for a value: write it after the"
+                    + " key, as in 'id: " + tag + "'");
         }
         rejectTag(key, grammar);
     }

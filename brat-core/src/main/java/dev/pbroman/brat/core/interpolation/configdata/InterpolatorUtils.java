@@ -17,6 +17,7 @@ import java.util.Map;
 import dev.pbroman.brat.core.api.interpolation.Interpolation;
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.data.ConfigData;
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.Require;
@@ -168,13 +169,15 @@ public final class InterpolatorUtils {
      * A string that is a single token becomes the value it resolves to, with that value's type; a token inside
      * other text yields a string. A mapping or a sequence is walked and rebuilt with its structure and its keys
      * intact, so a structured operand stays comparable as a structure rather than as its text form.
+     * A {@link ShapePattern} is rebuilt as the same pattern around its interpolated content, which has the
+     * pattern's own path.
      * <p>
      * <strong>What is recorded</strong> depends on where a value stands:
      * <ul>
      *   <li>an operand that is itself a scalar always gets an outcome, under {@code path}. For a number or a
      *       boolean, its reporting string is the value written out;</li>
-     *   <li>inside a mapping or a sequence, a string gets one only if interpolation made something of it — its
-     *       value changed, its reporting string differs from the string, or a secret was involved — keyed by
+     *   <li>inside a mapping, a sequence or a pattern, a string gets one only if interpolation made something of it
+     *       — its value changed, its reporting string differs from the string, or a secret was involved — keyed by
      *       dotted path ({@code b.address.street}, {@code b[0].id}). Every other value in there is as the
      *       author wrote it, and gets none.</li>
      * </ul>
@@ -201,6 +204,7 @@ public final class InterpolatorUtils {
                         .value();
             case Map<?, ?> map -> walked(interpolation, runtimeData, outcomes, path, map);
             case List<?> list -> walked(interpolation, runtimeData, outcomes, path, list);
+            case ShapePattern pattern -> walked(interpolation, runtimeData, outcomes, path, pattern);
             default -> literalOperand(outcomes, path, value);
         };
     }
@@ -240,6 +244,8 @@ public final class InterpolatorUtils {
                 }
                 yield interpolated;
             }
+            case ShapePattern pattern ->
+                pattern.withContent(walked(interpolation, runtimeData, outcomes, path, pattern.content()));
             case String text -> nestedString(interpolation, runtimeData, outcomes, path, text);
             case null, default -> value;
         };

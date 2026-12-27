@@ -243,4 +243,31 @@ class ConditionToStringTest {
         // then
         assertThat(rendered).isEqualTo("{user=bob} isNotNull");
     }
+
+    @Test
+    void toString_showsAPatternAsItsTagAndMasksASecretInIt() {
+        // given
+        var b = new LinkedHashMap<String, Object>();
+        b.put("id", new ShapePattern(ShapePattern.Kind.IS, "uuid"));
+        b.put("role", new ShapePattern(ShapePattern.Kind.ONE_OF, List.of("admin", "${secrets.role}")));
+        b.put("extra", new ShapePattern(ShapePattern.Kind.ANY, null));
+        var copy = interpolated(new Condition("matchesShape", "x", b));
+
+        // when
+        var rendered = copy.toString();
+
+        // then
+        assertThat(rendered)
+                .isEqualTo("x matchesShape {id=!is uuid, role=!oneOf [admin, ***], extra=!any}")
+                .doesNotContain(SECRET);
+    }
+
+    @Test
+    void toString_showsAPatternThatIsTheOperandItself() {
+        // given
+        var copy = interpolated(new Condition("matchesShape", "x", new ShapePattern(ShapePattern.Kind.IS, "email")));
+
+        // when / then
+        assertThat(copy).hasToString("x matchesShape !is email");
+    }
 }

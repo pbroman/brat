@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import dev.pbroman.brat.core.data.ShapePattern;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -25,8 +27,8 @@ final class TreeAssertions {
 
     /**
      * Asserts that {@code actual} is the same tree as {@code expected}: mappings with the same keys in the same
-     * order, lists of the same length, and leaves equal — numbers by value, so {@code 1E+3} matches
-     * {@code 1000}.
+     * order, lists of the same length, patterns of the same kind, and leaves equal — numbers by value, so
+     * {@code 1E+3} matches {@code 1000}.
      *
      * @param actual the tree under test
      * @param expected the tree it should be
@@ -36,7 +38,12 @@ final class TreeAssertions {
     }
 
     private static void assertSameTree(Object actual, Object expected, String pointer) {
-        if (expected instanceof Map<?, ?> map) {
+        if (expected instanceof ShapePattern pattern) {
+            assertThat(actual).as(pointer).isInstanceOf(ShapePattern.class);
+            var actualPattern = (ShapePattern) actual;
+            assertThat(actualPattern.kind()).as(pointer).isEqualTo(pattern.kind());
+            assertSameTree(actualPattern.content(), pattern.content(), pointer);
+        } else if (expected instanceof Map<?, ?> map) {
             assertThat(actual).as(pointer).isInstanceOf(Map.class);
             var actualMap = (Map<?, ?>) actual;
             assertThat(new ArrayList<Object>(actualMap.keySet()))

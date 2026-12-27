@@ -19,14 +19,18 @@ import dev.pbroman.brat.core.auth.BasicAuthHandler;
 import dev.pbroman.brat.core.auth.BearerAuthHandler;
 import dev.pbroman.brat.core.auth.NoneAuthHandler;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.JacksonUtils;
 import dev.pbroman.brat.core.util.Require;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.exc.MismatchedInputException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import tools.jackson.databind.json.JsonMapper;
@@ -63,7 +67,8 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
  *   <li><strong>apply {@code defaults:}</strong>, merging each block into the request definitions it
  *       covers and removing it, the index placing each inherited value where it was written;</li>
  *   <li><strong>reject an unconsumed {@code !remove}</strong> — one no merge found a key for — and an
- *       unquoted placeholder left in the suite;</li>
+ *       unquoted placeholder left in the suite, and check that each pattern stands in the {@code b} of
+ *       {@value ShapePattern#MATCHES_SHAPE} and holds what its kind takes;</li>
  *   <li><strong>bind</strong> the tree to {@link Suite} with Jackson, rejecting a key it does not
  *       know and a value of the wrong shape;</li>
  *   <li><strong>check addressability</strong> — names, uniqueness, and the rules a path depends on —
@@ -106,7 +111,8 @@ public final class SuiteLoader {
                 .enable(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS)
                 .addModule(new SimpleModule()
                         .addDeserializer(
-                                RequestDefinition.class, new RequestDefinitionDeserializer(Map.copyOf(protocols))))
+                                RequestDefinition.class, new RequestDefinitionDeserializer(Map.copyOf(protocols)))
+                        .addSerializer(ShapePattern.class, new EmbeddedPattern()))
                 .build();
     }
 
@@ -183,7 +189,9 @@ public final class SuiteLoader {
      *         used. An unquoted placeholder ({@code b: {{status}}}) left in the suite, outside any template,
      *         saying the file is not a template. An {@code !include} without a path, or with <code>${</code> or
      *         <code>{{</code> in it; one whose file {@code includes} cannot read; and a file that is not valid
-     *         YAML, is empty, too large or holds a tag, naming the file and where it was included. Also if
+     *         YAML, is empty, too large or holds a tag other than a pattern's, naming the file and where it was
+     *         included. A pattern ({@code !is}, {@code !any}, {@code !each}, {@code !oneOf}) anywhere but in the
+     *         {@code b} of {@value ShapePattern#MATCHES_SHAPE}, or holding what its kind does not take. Also if
      *         {@code templates} or {@code includes} is {@code null}
      */
     public Suite load(String yaml, String origin, TemplateSource templates, IncludeSource includes) {
@@ -234,13 +242,23 @@ public final class SuiteLoader {
      *         template it uses, cases, an unquoted placeholder left in the suite, and anything the template
      *         source throws, each as described there. An {@code !include} without a path, or with <code>${</code>
      *         or <code>{{</code> in it; one whose file {@code includes} cannot read; and a file that is not valid
-     *         YAML, is empty, too large or holds a tag, naming the file and where it was included. Also if
-     *         {@code templates} or {@code includes} is {@code null}
+     *         YAML, is empty, too large or holds a tag other than a pattern's, naming the file and where it was
+     *         included. A pattern that is misplaced, or holds what its kind does not take, as described there. Also
+     *         if {@code templates} or {@code includes} is {@code null}
      */
     public String expand(String yaml, String origin, TemplateSource templates, IncludeSource includes) {
         Require.nonNull(includes, "The source of included files must not be null");
         Require.nonNull(templates, "The template source must not be null");
         return ExpandedSuitePrinter.print(SuiteExpander.expand(yaml, origin, templates, includes, protocols), origin);
+    }
+
+    /** Hands a pattern through binding as the object it is, which would otherwise arrive as a mapping. */
+    private static final class EmbeddedPattern extends ValueSerializer<ShapePattern> {
+
+        @Override
+        public void serialize(ShapePattern pattern, JsonGenerator generator, SerializationContext context) {
+            generator.writeEmbeddedObject(pattern);
+        }
     }
 
     /**

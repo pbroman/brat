@@ -20,6 +20,7 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.interpolation.TokenScanner;
 import dev.pbroman.brat.core.util.JacksonUtils;
@@ -164,7 +165,7 @@ final class TemplateExpander {
      * <strong>Substitution.</strong> Every string of the template's list — a value or a key, at any depth —
      * is scanned for placeholders, as {@link Placeholders} defines one; the template's {@code args} is not
      * part of the list. A value that is exactly one placeholder is replaced by its arg's value, with its type
-     * — a mapping, a list, a number, a boolean, {@code null} or text — as a copy. A placeholder inside a
+     * — a mapping, a list, a pattern, a number, a boolean, {@code null} or text — as a copy. A placeholder inside a
      * longer string, or in a key whole or in part, is replaced by the value as text: text as it is, a number
      * in plain notation with its scale kept ({@code 9.90} stays {@code 9.90}, {@code 1e3} becomes
      * {@code 1000}), a boolean as {@code true} or {@code false}. An arg's value
@@ -249,8 +250,9 @@ final class TemplateExpander {
      * in a template's list, where a case takes no {@code args}.
      * <p>
      * <strong>Size.</strong> One call of this method may produce at most {@value #MAX_VALUES} values. A value
-     * is a mapping, a list or a scalar; a key is not one. What counts is what substitution produces: for each
-     * call, the template's list substituted for it, and for each case, the request or sub-suite substituted or
+     * is a mapping, a list or a scalar; a key is not one, and a pattern counts as what it holds. What counts is
+     * what substitution produces: for each call, the template's list substituted for it, and for each case, the
+     * request or sub-suite substituted or
      * copied for it, and for each shared case set's call, the set's list — every value in them, the values an
      * arg puts in place of a whole-value placeholder included, each counted once, as it is produced. So an arg
      * whose value is 1,000 values — a list and its 999 items — put in 1,000 places adds 1,000,000. Nothing
@@ -342,7 +344,7 @@ final class TemplateExpander {
      *         saying it must be quoted; a placeholder naming nothing, or naming no declared arg; or a
      *         {@code ${args.x}}, or a {@code ${x}} naming a declared arg, saying template args are written
      *         {@code {{x}}}. For one call: if a placeholder inside a longer string or in a key has an arg
-     *         whose value is a mapping, a list or {@code null}, naming the arg and what it holds; if a
+     *         whose value is a mapping, a list, a pattern or {@code null}, naming the arg and what it holds; if a
      *         placeholder in a key, or inside a {@code ${…}} token, has an arg whose value holds
      *         <code>${</code>, naming the arg and saying such a label must be plain text, the value passed in a
      *         separate arg; or if two keys of one mapping are the same once substituted, naming both as
@@ -487,6 +489,8 @@ final class TemplateExpander {
         var result = new ArrayList<Text>();
         if (node instanceof String text) {
             result.add(new Text(text, pointer));
+        } else if (node instanceof ShapePattern pattern) {
+            result.addAll(stringsIn(pattern.content(), pointer));
         } else if (node instanceof Map<?, ?> map) {
             for (var entry : map.entrySet()) {
                 var key = String.valueOf(entry.getKey());
@@ -512,6 +516,9 @@ final class TemplateExpander {
     private static boolean holdsBraces(Object node) {
         if (node instanceof String text) {
             return text.contains(Placeholders.OPENING);
+        }
+        if (node instanceof ShapePattern pattern) {
+            return holdsBraces(pattern.content());
         }
         if (node instanceof Map<?, ?> map) {
             for (var entry : map.entrySet()) {

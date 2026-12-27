@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import dev.pbroman.brat.core.data.ShapePattern;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,5 +76,22 @@ class YamlTreeUtilsTest {
         assertThat(YamlTreeUtils.first(tree, value -> value == null))
                 .map(YamlTreeUtils.Match::pointer)
                 .contains("/a/1");
+    }
+
+    @Test
+    void first_testsAPatternBeforeItsContentAndGivesBothItsPointer() {
+        // given
+        var pattern = new ShapePattern(ShapePattern.Kind.EACH, List.of(Map.of("sku", "hit")));
+        var tree = Map.of("items", pattern);
+
+        // then
+        assertThat(YamlTreeUtils.first(tree, ShapePattern.class::isInstance))
+                .contains(new YamlTreeUtils.Match("/items", pattern));
+        assertThat(YamlTreeUtils.first(tree, List.class::isInstance))
+                .map(YamlTreeUtils.Match::pointer)
+                .contains("/items");
+        assertThat(YamlTreeUtils.first(tree, "hit"::equals))
+                .map(YamlTreeUtils.Match::pointer)
+                .contains("/items/0/sku");
     }
 }

@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntConsumer;
 
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.interpolation.TokenScanner;
 import dev.pbroman.brat.core.util.JacksonUtils;
@@ -182,6 +183,9 @@ final class TemplateSubstituter {
      */
     private Object substitute(Object node, String from, String to, Map<String, SourcePosition> into) {
         inTemplate(from).ifPresent(position -> into.put(to, position));
+        if (node instanceof ShapePattern pattern) {
+            return pattern.withContent(substitute(pattern.content(), from, to, into));
+        }
         if (node instanceof String text) {
             var whole = Placeholders.whole(text);
             if (whole.isPresent()) {
@@ -241,11 +245,11 @@ final class TemplateSubstituter {
         for (var placeholder : placeholders) {
             var arg = placeholder.content();
             var value = values.get(arg);
-            if (value == null || value instanceof Map || value instanceof List) {
+            if (value == null || value instanceof Map || value instanceof List || value instanceof ShapePattern) {
                 throw inTemplateError(
                         pointer,
                         "'" + placeholder.written() + "' is " + (key ? "in a key" : "inside text") + ", and '" + arg
-                                + "' holds " + (value == null ? "null" : value instanceof Map ? "a mapping" : "a list")
+                                + "' holds " + kindOf(value)
                                 + ": only text, a number or a boolean can go there");
             }
             var asText = value instanceof BigDecimal number ? number.toPlainString() : String.valueOf(value);
@@ -260,6 +264,16 @@ final class TemplateSubstituter {
             texts.put(arg, asText);
         }
         return Placeholders.replace(text, texts);
+    }
+
+    /** What a message calls a value that cannot go inside text. */
+    private static String kindOf(Object value) {
+        return switch (value) {
+            case null -> "null";
+            case Map<?, ?> map -> "a mapping";
+            case ShapePattern pattern -> "a pattern";
+            default -> "a list";
+        };
     }
 
     /** Records, under {@code to}, the positions of {@code arg}'s value where it was written. */
@@ -317,7 +331,7 @@ final class TemplateSubstituter {
 
     /**
      * A copy of {@code node} sharing no map or list with it, each of its values — a mapping, a list or a
-     * scalar, keys not — passed to {@code produced} as it is copied.
+     * scalar, keys not, a pattern counting as what it holds — passed to {@code produced} as it is copied.
      *
      * @param node a tree
      * @param produced told of each value copied, one at a time; may throw to stop the copy, which then
@@ -325,6 +339,9 @@ final class TemplateSubstituter {
      * @return its copy; a scalar as it is
      */
     static Object copyOf(Object node, IntConsumer produced) {
+        if (node instanceof ShapePattern pattern) {
+            return pattern.withContent(copyOf(pattern.content(), produced));
+        }
         produced.accept(1);
         if (node instanceof Map<?, ?> map) {
             var copy = new LinkedHashMap<String, Object>();

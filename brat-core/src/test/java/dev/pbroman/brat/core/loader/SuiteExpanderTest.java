@@ -17,6 +17,7 @@ import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SuiteExpanderTest {
@@ -313,5 +314,47 @@ class SuiteExpanderTest {
                 .hasMessageStartingWith(TEMPLATE_ORIGIN + ": Cannot include 'user.json' at line 3, column 24: "
                         + USER_ORIGIN + ": The tag '!thing' at line 1, column 1")
                 .hasMessageContaining("used at");
+    }
+
+    @Test
+    void expand_rejectsAPatternWhereNoneMayStand() {
+        // when / then
+        assertThatThrownBy(() -> SuiteExpander.expand(
+                        "name: users\ndescription: !any\n", ORIGIN, TemplateSource.NONE, IncludeSource.NONE, PROTOCOLS))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(ORIGIN + ": ")
+                .hasMessageContaining("'!any'")
+                .hasMessageEndingWith("at line 2, column 1");
+    }
+
+    @Test
+    void expand_checksPatternsAfterTemplatesAreExpanded() {
+        // given - the pattern is written in the call's args, and lands under a func that takes none
+        var template = """
+                args:
+                  expect:
+                requests:
+                  - name: read
+                    skipCondition: { func: "%s", b: "{{expect}}" }
+                """;
+        var suite = "name: users\nrequests:\n  - template: temp-user\n    args: { expect: !is uuid }\n";
+
+        // when / then
+        assertThatCode(() -> SuiteExpander.expand(
+                        suite,
+                        ORIGIN,
+                        only("temp-user", template.formatted("matchesShape")),
+                        IncludeSource.NONE,
+                        PROTOCOLS))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> SuiteExpander.expand(
+                        suite,
+                        ORIGIN,
+                        only("temp-user", template.formatted("isEqualTo")),
+                        IncludeSource.NONE,
+                        PROTOCOLS))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!is'")
+                .hasMessageContaining("line 4, column ");
     }
 }
