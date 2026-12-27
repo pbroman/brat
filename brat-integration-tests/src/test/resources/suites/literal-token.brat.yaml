@@ -1,0 +1,30 @@
+# A body with placeholders of its own, for a service that fills them in later. $${ sends a literal ${.
+name: literal token
+description: stores texts holding ${…} placeholders BRAT must not touch
+
+requests:
+  - name: store some texts
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: "${env.username}"
+          roles:
+            - "Dear $${firstName}"      # sent as: Dear ${firstName}
+            - "$$${env.price}"          # a dollar sign, then the value: $5
+            - "${__upper($${name})}"    # works inside a function too: ${NAME}
+    responseActions:
+      assertions:
+        - a: "${response.statusCode}"
+          func: isEqualTo
+          b: 201
+        - a: "${response.json.$.roles[0]}"
+          func: isEqualTo
+          b: "Dear $${firstName}"
+        - a: "${response.json.$.roles[1]}"
+          func: isEqualTo
+          b: "$5"
+        - a: "${response.json.$.roles[2]}"
+          func: isEqualTo
+          b: "$${NAME}"

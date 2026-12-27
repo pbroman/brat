@@ -52,6 +52,11 @@ public final class InterpolationScanner implements Interpolation {
      * ({@code ${__upper(${vars.name})}}) is passed on whole rather than truncated at the inner brace,
      * and resolving the nested part is the resolving collaborator's business.
      * <p>
+     * <strong><code>$${</code> is a literal <code>${</code></strong>, as {@link TokenScanner} describes:
+     * {@code $${name}} resolves to the text {@code ${name}}, and the reporting string shows both. A
+     * function's argument is resolved as a field is, so it is unescaped there too. A token no rule claims
+     * stays as written, an escape inside it included.
+     * <p>
      * <strong>Each token is routed by its prefix.</strong> One beginning {@code ${__} } goes to the
      * {@link FunctionEvaluator}, everything else to the dispatcher. A call therefore never reaches a
      * rule, whatever that rule's priority, and an unknown function name fails rather than passing
@@ -76,8 +81,8 @@ public final class InterpolationScanner implements Interpolation {
      * @param input the field string to resolve, may contain any number of tokens
      * @param runtimeData the object containing values
      * @return the outcome of resolving every token in {@code input}; equal to {@code input}
-     *         itself (value and reporting string) if it contained no tokens or none resolved to
-     *         a different value
+     *         itself (value and reporting string) if it contained no escape, and no tokens or none that
+     *         resolved to a different value
      * @throws BratException if {@code input} or {@code runtimeData} is {@code null}, or any
      *         token's resolution throws; and if a token <em>inside a larger string</em> resolves to
      *         a {@code null} value, since there is no text to splice in. A token that spans the whole
@@ -102,16 +107,18 @@ public final class InterpolationScanner implements Interpolation {
         var containsSecret = false;
         var cursor = 0;
         for (var token : tokens) {
-            value.append(input, cursor, token.start());
-            maskedFinal.append(input, cursor, token.start());
+            var before = TokenScanner.unescaped(input, cursor, token.start());
+            value.append(before);
+            maskedFinal.append(before);
             var tokenOutcome = resolveToken(token.text(), runtimeData);
             containsSecret |= tokenOutcome.containsSecret();
             value.append(tokenOutcome.asString());
             maskedFinal.append(tokenOutcome.containsSecret() ? MASK : tokenOutcome.asString());
             cursor = token.end();
         }
-        value.append(input, cursor, input.length());
-        maskedFinal.append(input, cursor, input.length());
+        var rest = TokenScanner.unescaped(input, cursor, input.length());
+        value.append(rest);
+        maskedFinal.append(rest);
         var resolved = value.toString();
         var masked = maskedFinal.toString();
         if (masked.equals(input)) {

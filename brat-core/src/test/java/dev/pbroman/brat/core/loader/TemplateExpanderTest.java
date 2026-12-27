@@ -1212,6 +1212,62 @@ class TemplateExpanderTest {
     }
 
     @Test
+    void expand_letsAnArgSupplyLiteralBraces() {
+        // given
+        var template = "args:\n  user:\n  open: \"{{\"\nrequests:\n  - name: \"{{open}}firstName}} from {{user}}\"\n";
+
+        // when
+        var request = firstRequest(expand(callWith("user: alice"), template));
+
+        // then
+        assertThat(request).containsEntry("name", "{{firstName}} from alice");
+    }
+
+    @Test
+    void expand_leavesAnEscapedTokenForTheRun() {
+        // given
+        var template = "args:\n  user:\nrequests:\n  - name: \"$${user} is {{user}}\"\n";
+
+        // when
+        var request = firstRequest(expand(callWith("user: alice"), template));
+
+        // then
+        assertThat(request).containsEntry("name", "$${user} is alice");
+    }
+
+    @Test
+    void expand_acceptsATokenInsideAnEscapedOne() {
+        // given
+        var template = "args:\n  user:\nrequests:\n  - name: \"$${a {{user}}}\"\n";
+
+        // when
+        var request = firstRequest(expand(callWith("user: \"${vars.name}\""), template));
+
+        // then
+        assertThat(request).containsEntry("name", "$${a ${vars.name}}");
+    }
+
+    @Test
+    void expand_doesNotWarnAboutAnEscapedFunctionCall() {
+        // given
+        var template = "args:\n  text:\nrequests:\n  - name: \"{{text}} {{text}}\"\n";
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - template: twice
+                    args:
+                      text: "$${__uuid}"
+                """, YamlLimits.SUITE);
+        var warnings = new ArrayList<String>();
+
+        // when
+        TemplateExpander.expand(document, source(Map.of("twice", template)), SUITE_ORIGIN, warnings::add);
+
+        // then
+        assertThat(warnings).isEmpty();
+    }
+
+    @Test
     void expand_rejectsTwoKeysTheSameOnceSubstitutedNamingBoth() {
         // then
         assertCallRejectedInTemplate(

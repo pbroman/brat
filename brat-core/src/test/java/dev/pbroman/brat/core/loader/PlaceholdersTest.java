@@ -12,6 +12,7 @@ import java.util.Map;
 import dev.pbroman.brat.core.loader.Placeholders.Placeholder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -193,5 +194,31 @@ class PlaceholdersTest {
 
         // then
         assertThat(result).isEqualTo("no placeholder {{other}}");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "{{a}}${vars.p}, $, $$${vars.p}",
+        "{{a}}${vars.p}, US$, US$$${vars.p}",
+        "{{a}}${vars.p}, $$, $$$$${vars.p}",
+        "{{a}}{{a}}${vars.p}, $, $$$$${vars.p}",
+        "{{a}}$${name}, $, $$$${name}",
+        "{{a}}${vars.p} {{a}}${vars.q}, $, $$${vars.p} $$${vars.q}",
+        "{{a}}5, $, $5",
+        "{{a}} ${vars.p}, $, $ ${vars.p}",
+        "{{a}}${vars.p}, $5, $5${vars.p}"
+    })
+    void replace_keepsADollarAValueEndsInLiteral(String text, String value, String expected) {
+        // when / then
+        assertThat(Placeholders.replace(text, Map.of("a", value))).isEqualTo(expected);
+    }
+
+    @Test
+    void replace_keepsADollarLiteralBeforeATokenAnotherValueHolds() {
+        // when
+        var result = Placeholders.replace("{{currency}}{{price}}", Map.of("currency", "$", "price", "${vars.price}"));
+
+        // then
+        assertThat(result).isEqualTo("$$${vars.price}");
     }
 }

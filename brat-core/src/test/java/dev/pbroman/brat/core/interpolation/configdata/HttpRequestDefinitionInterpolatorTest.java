@@ -412,6 +412,23 @@ class HttpRequestDefinitionInterpolatorTest {
     }
 
     @Test
+    void interpolated_unescapesAJsonBodysValues() {
+        // given
+        Interpolation unescaping = (input, data) -> input.equals("$${name}")
+                ? new InterpolationOutcome("${name}", "$${name} → ${name}")
+                : new InterpolationOutcome(input, input);
+
+        // when
+        var inside = underTest.interpolated(withJson(object("text", "$${name}")), unescaping, runtimeData);
+        var whole = underTest.interpolated(withJson("$${name}"), unescaping, runtimeData);
+
+        // then
+        assertThat(inside.getBody().getJson()).isEqualTo(object("text", "${name}"));
+        assertThat(inside.getOutcomes().get("body.json/text").reportingString()).isEqualTo("$${name} → ${name}");
+        assertThat(whole.getBody().getJson()).isEqualTo("${name}");
+    }
+
+    @Test
     void interpolated_resolvesAJsonBodysValuesAndNeverItsKeys() {
         // given
         var request = withJson(object("${vars.name}", "${vars.name}", "title", "Mrs ${vars.name}"));

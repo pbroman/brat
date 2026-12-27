@@ -18,9 +18,10 @@ import java.util.Set;
 import java.util.function.IntConsumer;
 
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.interpolation.TokenScanner;
 import dev.pbroman.brat.core.util.JacksonUtils;
 
-import static dev.pbroman.brat.core.interpolation.InterpolationPatterns.FUNCTION_PREFIX;
+import static dev.pbroman.brat.core.interpolation.InterpolationPatterns.FUNCTION_CALL_PREFIX;
 import static dev.pbroman.brat.core.util.Constants.TOKEN_PREFIX;
 
 /**
@@ -280,7 +281,8 @@ final class TemplateSubstituter {
             var arg = entry.getKey();
             if (entry.getValue() > 1
                     && values.get(arg) instanceof String text
-                    && text.contains(TOKEN_PREFIX + FUNCTION_PREFIX)) {
+                    && TokenScanner.tokensIn(text).stream()
+                            .anyMatch(token -> token.text().startsWith(FUNCTION_CALL_PREFIX))) {
                 var message = "'" + arg + "' holds a function call and lands in " + entry.getValue() + " places of "
                         + subject + ", and each runs it anew. To send one value, pass it once and read it back from"
                         + " the response, or fix it in setVars and pass ${vars.…}";
