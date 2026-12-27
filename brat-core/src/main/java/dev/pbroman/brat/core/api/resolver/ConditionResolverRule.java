@@ -48,11 +48,12 @@ public interface ConditionResolverRule {
      * genuinely failed, or the failure will be silently passed to the next rule.
      *
      * @param condition the condition to resolve; never {@code null}
-     * @return the verdict, or {@link Optional#empty()} if this rule declined the condition
+     * @return the verdict on the condition as written, negation included, or {@link Optional#empty()} if this
+     *         rule declined the condition. A negated func that does not hold reports no differences
      * @throws BratException if {@code condition} is {@code null}, or if the func is one this rule
      *         owns and resolving it fails for a reason other than the operands' category
      */
-    Optional<Boolean> resolve(Condition condition);
+    Optional<ConditionResult> resolve(Condition condition);
 
     /**
      * Returns the canonical name of every func this rule knows, such as {@code isEqualTo}.

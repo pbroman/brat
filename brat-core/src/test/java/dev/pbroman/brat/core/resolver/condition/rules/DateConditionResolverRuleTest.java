@@ -48,7 +48,7 @@ class DateConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
         var condition = new Condition(func, a, b);
 
         // when
-        var result = resolver.resolve(condition);
+        var result = verdict(condition);
 
         // then
         assertThat(result).contains(true);
@@ -67,7 +67,7 @@ class DateConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
     })
     void falseConditions(String func, String a, String b) {
         // when
-        var result = resolver.resolve(new Condition(func, a, b));
+        var result = verdict(new Condition(func, a, b));
 
         // then
         assertThat(result).contains(false);
@@ -79,7 +79,7 @@ class DateConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
         var condition = new Condition(PAST, "20-12-23", null);
 
         // when
-        var result = resolver.resolve(condition);
+        var result = verdict(condition);
 
         // then
         assertThat(result).isEmpty();
@@ -93,7 +93,7 @@ class DateConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
         var condition = new Condition(EQUAL, "Dec 21, 2002", "Dec 21, 2002");
 
         // when
-        var result = resolverWithCustomFormatter.resolve(condition);
+        var result = verdict(resolverWithCustomFormatter, condition);
 
         // then
         assertThat(result).contains(true);
@@ -107,7 +107,7 @@ class DateConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
         var condition = new Condition(PAST, "2002-12-21", null);
 
         // when
-        var result = resolverWithCustomFormatter.resolve(condition);
+        var result = verdict(resolverWithCustomFormatter, condition);
 
         // then
         assertThat(result).isEmpty();
@@ -130,7 +130,7 @@ class DateConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
     })
     void resolve_comparesTimestamps(String func, String a, String b) {
         // when
-        var result = resolver.resolve(new Condition(func, a, b));
+        var result = verdict(new Condition(func, a, b));
 
         // then
         assertThat(result).contains(true);
@@ -146,7 +146,7 @@ class DateConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
     })
     void resolve_comparesATimestampWithNow(String func, String a) {
         // when
-        var result = resolver.resolve(new Condition(func, a, null));
+        var result = verdict(new Condition(func, a, null));
 
         // then
         assertThat(result).contains(true);
@@ -158,9 +158,9 @@ class DateConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
         var now = LocalDateTime.now();
 
         // when / then
-        assertThat(resolver.resolve(new Condition("isPast", now.minusMinutes(1).toString(), null)))
+        assertThat(verdict(new Condition("isPast", now.minusMinutes(1).toString(), null)))
                 .contains(true);
-        assertThat(resolver.resolve(new Condition("isFuture", now.plusMinutes(1).toString(), null)))
+        assertThat(verdict(new Condition("isFuture", now.plusMinutes(1).toString(), null)))
                 .contains(true);
     }
 
@@ -173,7 +173,7 @@ class DateConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
     })
     void resolve_throwsForOperandsOfDifferentKindsNamingTheFunc(String func, String a, String b) {
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(new Condition(func, a, b)))
+        assertThatThrownBy(() -> verdict(new Condition(func, a, b)))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'" + func.replace("Not", "") + "'")
                 .hasMessageNotContaining(a)
@@ -183,7 +183,7 @@ class DateConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
     @Test
     void resolve_declinesTextThatIsNeitherADateNorATimestamp() {
         // when
-        var result = resolver.resolve(new Condition("isEqualTo", "2026-11-19T10:00:00Z", "soon"));
+        var result = verdict(new Condition("isEqualTo", "2026-11-19T10:00:00Z", "soon"));
 
         // then
         assertThat(result).isEmpty();
@@ -195,7 +195,7 @@ class DateConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
         var custom = new DateConditionResolverRule(DateTimeFormatter.ofPattern("MMM dd, yyyy", Locale.ENGLISH));
 
         // when
-        var result = custom.resolve(new Condition("isBefore", "2026-11-19T10:00:00Z", "2026-11-19T10:00:01Z"));
+        var result = verdict(custom, new Condition("isBefore", "2026-11-19T10:00:00Z", "2026-11-19T10:00:01Z"));
 
         // then
         assertThat(result).contains(true);

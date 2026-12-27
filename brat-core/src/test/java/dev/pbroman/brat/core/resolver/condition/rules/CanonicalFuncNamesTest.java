@@ -11,9 +11,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import dev.pbroman.brat.core.api.resolver.ConditionFunc;
+import dev.pbroman.brat.core.api.resolver.ConditionResolverRule;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
+import dev.pbroman.brat.core.api.resolver.Difference;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
@@ -65,7 +69,7 @@ class CanonicalFuncNamesTest {
         var rule = new RecordingRule(Map.of("isWithin", A_EQUALS_B));
 
         // when
-        var result = rule.resolve(new Condition(spelling, "x", "x"));
+        var result = verdict(rule, new Condition(spelling, "x", "x"));
 
         // then
         assertThat(result).contains(true);
@@ -78,7 +82,7 @@ class CanonicalFuncNamesTest {
         var rule = new RecordingRule(Map.of("isWithin", A_EQUALS_B));
 
         // when
-        var result = rule.resolve(new Condition(spelling, "x", "x"));
+        var result = verdict(rule, new Condition(spelling, "x", "x"));
 
         // then
         assertThat(result).contains(false);
@@ -91,7 +95,7 @@ class CanonicalFuncNamesTest {
         var rule = new RecordingRule(Map.of("isIsolated", A_EQUALS_B));
 
         // when
-        var result = rule.resolve(new Condition(spelling, "x", "x"));
+        var result = verdict(rule, new Condition(spelling, "x", "x"));
 
         // then
         assertThat(result).contains(false);
@@ -103,7 +107,7 @@ class CanonicalFuncNamesTest {
         var rule = new RecordingRule(Map.of("isIsolated", A_EQUALS_B));
 
         // when
-        var result = rule.resolve(new Condition("Isolated", "x", "x"));
+        var result = verdict(rule, new Condition("Isolated", "x", "x"));
 
         // then
         assertThat(result).contains(true);
@@ -115,7 +119,7 @@ class CanonicalFuncNamesTest {
         var rule = new RecordingRule(Map.of("isWithin", A_EQUALS_B));
 
         // when
-        var result = rule.resolve(new Condition("!isNotWithin", "x", "x"));
+        var result = verdict(rule, new Condition("!isNotWithin", "x", "x"));
 
         // then
         assertThat(result).isEmpty();
@@ -127,7 +131,7 @@ class CanonicalFuncNamesTest {
         var rule = new RecordingRule(Map.of("containsKey", A_EQUALS_B));
 
         // when
-        var result = rule.resolve(new Condition("isContainsKey", "x", "x"));
+        var result = verdict(rule, new Condition("isContainsKey", "x", "x"));
 
         // then
         assertThat(result).contains(true);
@@ -139,7 +143,7 @@ class CanonicalFuncNamesTest {
         var rule = new RecordingRule(Map.of("island", A_EQUALS_B));
 
         // when
-        var result = rule.resolve(new Condition("island", "x", "x"));
+        var result = verdict(rule, new Condition("island", "x", "x"));
 
         // then
         assertThat(result).contains(true);
@@ -151,7 +155,7 @@ class CanonicalFuncNamesTest {
         var rule = new RecordingRule(Map.of("isWithin", A_EQUALS_B));
 
         // when
-        rule.resolve(new Condition("NOTWITHIN", "x", "x"));
+        verdict(rule, new Condition("NOTWITHIN", "x", "x"));
 
         // then
         assertThat(rule.accepted).containsExactly("isWithin");
@@ -163,7 +167,7 @@ class CanonicalFuncNamesTest {
         var rule = new RecordingRule(Map.of("isAlone", ConditionFunc.of((a, b, args) -> true)));
 
         // when
-        var result = rule.resolve(new Condition("alone", "x", null));
+        var result = verdict(rule, new Condition("alone", "x", null));
 
         // then
         assertThat(result).contains(true);
@@ -175,7 +179,7 @@ class CanonicalFuncNamesTest {
         var rule = new RecordingRule(Map.of("isWithin", A_EQUALS_B));
 
         // when / then
-        assertThatThrownBy(() -> rule.resolve(new Condition("within", "x", null)))
+        assertThatThrownBy(() -> verdict(rule, new Condition("within", "x", null)))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'isWithin'");
     }
@@ -225,5 +229,40 @@ class CanonicalFuncNamesTest {
 
         // then
         assertThatThrownBy(() -> funcs.add("isOutside")).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    private static Optional<Boolean> verdict(ConditionResolverRule rule, Condition condition) {
+        return rule.resolve(condition).map(ConditionResult::passed);
+    }
+
+    @Test
+    void resolve_returnsTheDifferencesAFuncReports() {
+        // given
+        var result = ConditionResult.differs(new Difference.Missing("$.zip"));
+        var rule = new RecordingRule(Map.of("isWithin", ConditionFunc.explaining((a, b, args) -> result)));
+
+        // when / then
+        assertThat(rule.resolve(new Condition("isWithin", "x", "y"))).contains(result);
+    }
+
+    @Test
+    void resolve_dropsTheDifferencesOfANegatedFunc() {
+        // given
+        var result = ConditionResult.differs(new Difference.Missing("$.zip"));
+        var rule = new RecordingRule(Map.of("isWithin", ConditionFunc.explaining((a, b, args) -> result)));
+
+        // when / then
+        assertThat(rule.resolve(new Condition("isNotWithin", "x", "y"))).contains(ConditionResult.holds());
+    }
+
+    @Test
+    void resolve_throwsForAFuncThatReturnsNoResult() {
+        // given
+        var rule = new RecordingRule(Map.of("isWithin", ConditionFunc.explaining((a, b, args) -> null)));
+
+        // when / then
+        assertThatThrownBy(() -> rule.resolve(new Condition("isWithin", "x", "y")))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("The Test func 'isWithin' returned no result");
     }
 }

@@ -9,43 +9,43 @@ package dev.pbroman.brat.core.api.resolver;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.Objects;
 
 import dev.pbroman.brat.core.exception.BratException;
 
+import static dev.pbroman.brat.core.util.Require.noNullElements;
 import static dev.pbroman.brat.core.util.Require.nonNull;
 
 /**
  * One condition func as a rule registers it: the test behind it, and the {@code args} it takes.
  * <p>
+ * Create one with {@link #of} from a test that answers yes or no, or with {@link #explaining} from one that
+ * also says what differed.
+ * <p>
  * Declaring the keys here is what lets an argument the func does not know be rejected before the test
- * runs, so a predicate never checks for one itself.
+ * runs, so a test never checks for one itself.
  *
- * @param predicate the test; never {@code null}
+ * @param check the test; never {@code null}
  * @param argKeys every key the func's {@code args} may hold, in the order a message lists them, required and
  *        optional ones alike; empty for a func that takes no arguments; unmodifiable, never {@code null}
  */
-public record ConditionFunc(ConditionPredicate predicate, List<String> argKeys) {
+public record ConditionFunc(ConditionCheck check, List<String> argKeys) {
 
     /**
      * Validates the parts and copies the keys.
      *
-     * @param predicate the test; must not be {@code null}
+     * @param check the test; must not be {@code null}
      * @param argKeys every key the func's {@code args} may hold; must not be {@code null} nor hold a
      *        {@code null}
-     * @throws BratException if {@code predicate} or {@code argKeys} is {@code null}, or a key is
+     * @throws BratException if {@code check} or {@code argKeys} is {@code null}, or a key is
      */
     public ConditionFunc {
-        nonNull(predicate, "A condition func needs a predicate");
-        nonNull(argKeys, "The arg keys of a condition func must not be null");
-        if (argKeys.stream().anyMatch(Objects::isNull)) {
-            throw new BratException("An arg key of a condition func must not be null");
-        }
+        nonNull(check, "A condition func needs a check");
+        noNullElements(argKeys, "The arg keys of a condition func, and each of them, must not be null");
         argKeys = List.copyOf(argKeys);
     }
 
     /**
-     * Creates a func from its test and the keys of its {@code args}.
+     * Creates a func from a test that answers yes or no, and the keys of its {@code args}.
      *
      * @param predicate the test; must not be {@code null}
      * @param argKeys every key the func's {@code args} may hold, required and optional ones alike; none for a
@@ -54,8 +54,22 @@ public record ConditionFunc(ConditionPredicate predicate, List<String> argKeys) 
      * @throws BratException if {@code predicate} or a key is {@code null}
      */
     public static ConditionFunc of(ConditionPredicate predicate, String... argKeys) {
+        nonNull(predicate, "A condition func needs a predicate");
+        return explaining((a, b, args) -> ConditionResult.of(predicate.test(a, b, args)), argKeys);
+    }
+
+    /**
+     * Creates a func from a test that says what differed, and the keys of its {@code args}.
+     *
+     * @param check the test; must not be {@code null}
+     * @param argKeys every key the func's {@code args} may hold, required and optional ones alike; none for a
+     *        func that takes no arguments
+     * @return the func
+     * @throws BratException if {@code check} or a key is {@code null}
+     */
+    public static ConditionFunc explaining(ConditionCheck check, String... argKeys) {
         nonNull(argKeys, "The arg keys of a condition func must not be null");
         // Not List.of, which rejects a null key with a NullPointerException.
-        return new ConditionFunc(predicate, Arrays.asList(argKeys));
+        return new ConditionFunc(check, Arrays.asList(argKeys));
     }
 }

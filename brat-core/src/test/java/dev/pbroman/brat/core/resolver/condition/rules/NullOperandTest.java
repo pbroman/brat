@@ -10,8 +10,11 @@ package dev.pbroman.brat.core.resolver.condition.rules;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import dev.pbroman.brat.core.api.resolver.ConditionFunc;
+import dev.pbroman.brat.core.api.resolver.ConditionResolverRule;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
@@ -64,7 +67,7 @@ class NullOperandTest {
     @ValueSource(strings = {"isNull", "null", "ISNULL"})
     void resolve_isNullHoldsForANullA(String func) {
         // when
-        var result = rule.resolve(new Condition(func, null, null));
+        var result = verdict(rule, new Condition(func, null, null));
 
         // then
         assertThat(result).contains(true);
@@ -74,7 +77,7 @@ class NullOperandTest {
     @ValueSource(strings = {"isNotNull", "notNull", "!isNull"})
     void resolve_isNotNullFailsForANullA(String func) {
         // when
-        var result = rule.resolve(new Condition(func, null, null));
+        var result = verdict(rule, new Condition(func, null, null));
 
         // then
         assertThat(result).contains(false);
@@ -84,7 +87,7 @@ class NullOperandTest {
     @ValueSource(strings = {"isEmpty", "isNotEmpty", "isBlank", "!blank", "isWithin", "isNotWithin", "notWithin"})
     void resolve_throwsForAnyOtherFuncOnANullANamingItAndPointingAtIsNull(String func) {
         // when / then
-        assertThatThrownBy(() -> rule.resolve(new Condition(func, null, "x")))
+        assertThatThrownBy(() -> verdict(rule, new Condition(func, null, "x")))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'" + canonical(func) + "'")
                 .hasMessageContaining("null")
@@ -103,9 +106,9 @@ class NullOperandTest {
     @Test
     void resolve_doesNotAskAcceptsOrAPredicateForANullA() {
         // when
-        assertThatThrownBy(() -> rule.resolve(new Condition("isWithin", null, "x")))
+        assertThatThrownBy(() -> verdict(rule, new Condition("isWithin", null, "x")))
                 .isInstanceOf(BratException.class);
-        rule.resolve(new Condition("isNull", null, null));
+        verdict(rule, new Condition("isNull", null, null));
 
         // then — the predicates throw if called
         assertThat(rule.calls).isEmpty();
@@ -115,9 +118,13 @@ class NullOperandTest {
     @ValueSource(strings = {"isNotEqulTo", "isBollocks"})
     void resolve_declinesAFuncItDoesNotKnowForANullA(String func) {
         // when
-        var result = rule.resolve(new Condition(func, null, "x"));
+        var result = verdict(rule, new Condition(func, null, "x"));
 
         // then
         assertThat(result).isEmpty();
+    }
+
+    private static Optional<Boolean> verdict(ConditionResolverRule rule, Condition condition) {
+        return rule.resolve(condition).map(ConditionResult::passed);
     }
 }

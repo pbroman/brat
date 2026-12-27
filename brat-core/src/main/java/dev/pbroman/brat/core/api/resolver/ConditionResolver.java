@@ -23,9 +23,9 @@ public interface ConditionResolver {
      * Resolves a {@link Condition}, testing whether {@code a func b} holds.
      *
      * @param condition the condition to resolve; never {@code null}
-     * @return whether the condition holds
+     * @return the verdict, saying what differed where the func can tell; never {@code null}
      * @throws BratException if {@code condition} is {@code null}, if nothing can resolve the func
      *         for these operands, or if resolving it fails
      */
-    boolean resolve(Condition condition);
+    ConditionResult resolve(Condition condition);
 }

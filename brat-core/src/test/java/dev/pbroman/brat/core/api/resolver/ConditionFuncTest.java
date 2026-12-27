@@ -9,6 +9,7 @@ package dev.pbroman.brat.core.api.resolver;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
@@ -19,15 +20,39 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ConditionFuncTest {
 
     private static final ConditionPredicate ALWAYS = (a, b, args) -> true;
+    private static final ConditionCheck HOLDS = (a, b, args) -> ConditionResult.holds();
 
     @Test
-    void of_keepsThePredicateAndTheKeysInOrder() {
+    void of_answersWithThePredicatesVerdictAndNoDifferences() {
+        // given
+        var func = ConditionFunc.of((a, b, args) -> a.equals(b) && args.isEmpty());
+
+        // when / then
+        assertThat(func.check().check("x", "x", Map.of())).isEqualTo(ConditionResult.holds());
+        assertThat(func.check().check("x", "y", Map.of())).isEqualTo(ConditionResult.of(false));
+    }
+
+    @Test
+    void of_keepsTheKeysInOrder() {
+        // when / then
+        assertThat(ConditionFunc.of(ALWAYS, "min", "max").argKeys()).containsExactly("min", "max");
+    }
+
+    @Test
+    void explaining_keepsTheCheckAndTheKeysInOrder() {
         // when
-        var func = ConditionFunc.of(ALWAYS, "min", "max");
+        var func = ConditionFunc.explaining(HOLDS, "min", "max");
 
         // then
-        assertThat(func.predicate()).isSameAs(ALWAYS);
+        assertThat(func.check()).isSameAs(HOLDS);
         assertThat(func.argKeys()).containsExactly("min", "max");
+    }
+
+    @Test
+    void explaining_throwsForANullCheckOrKey() {
+        // when / then
+        assertThatThrownBy(() -> ConditionFunc.explaining(null)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> ConditionFunc.explaining(HOLDS, "min", null)).isInstanceOf(BratException.class);
     }
 
     @Test
@@ -51,14 +76,14 @@ class ConditionFuncTest {
     @Test
     void constructor_throwsForNullKeys() {
         // when / then
-        assertThatThrownBy(() -> new ConditionFunc(ALWAYS, null)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> new ConditionFunc(HOLDS, null)).isInstanceOf(BratException.class);
     }
 
     @Test
     void argKeys_areACopyNobodyCanChange() {
         // given
         var keys = new ArrayList<>(List.of("min"));
-        var func = new ConditionFunc(ALWAYS, keys);
+        var func = new ConditionFunc(HOLDS, keys);
 
         // when
         keys.add("max");

@@ -19,8 +19,11 @@ import java.util.Objects;
 import java.util.Set;
 
 import dev.pbroman.brat.core.api.resolver.ConditionFunc;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
+import dev.pbroman.brat.core.api.resolver.Difference;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.JsonPathUtils;
 
 import static dev.pbroman.brat.core.util.Constants.ARG_IGNORE;
 import static dev.pbroman.brat.core.util.Constants.ARG_MAX;
@@ -62,6 +65,14 @@ import static java.util.stream.Collectors.toSet;
  * taken from a header, match the numbers and booleans a JSON response parsed into. Every func here that
  * compares elements uses this one notion of equality.
  * <p>
+ * <strong>{@code isEqualTo} says where the two differ</strong>, comparing field by field and element by element
+ * from {@code $}, which is {@code a}. A field only {@code b} has is missing, one only {@code a} has is
+ * unexpected, and a field that holds {@code null} is there. Elements are compared by position, so those of the
+ * longer sequence beyond the shorter one's end are missing or unexpected. Values that are not both mappings or
+ * both sequences are compared as a whole: a mapping where text was expected is one difference. The order is
+ * that of {@code b}, each mapping's unexpected fields following in the order of {@code a}. A key named by
+ * {@code ignore} is never reported.
+ * <p>
  * It follows that <strong>text that reads as a number compares as that number</strong>: {@code "007"}
  * equals {@code "7"}, and {@code "01234"} equals {@code 1234} — the same as a scalar {@code isEqualTo},
  * which the number rule resolves by value. Where the exact text matters, a single value is checked with
@@ -98,11 +109,11 @@ public final class JsonConditionResolverRule extends AbstractConditionResolverRu
         var funcs = new HashMap<String, ConditionFunc>();
         funcs.put(
                 EQUAL_TO,
-                ConditionFunc.of(
+                ConditionFunc.explaining(
                         (a, b, args) -> {
                             var ignored = ignoredKeys(args);
-                            return Objects.equals(
-                                    canonical(withoutIgnored(a, ignored)), canonical(withoutIgnored(b, ignored)));
+                            var differences = differences(withoutIgnored(b, ignored), withoutIgnored(a, ignored));
+                            return new ConditionResult(differences.isEmpty(), differences);
                         },
                         ARG_IGNORE));
         funcs.put(CONTAINS, ConditionFunc.of((a, b, args) -> elements(a).containsAll(elements(b))));
@@ -135,6 +146,69 @@ public final class JsonConditionResolverRule extends AbstractConditionResolverRu
         funcs.put(SORTED, ConditionFunc.of((a, b, args) -> isOrdered(asList(a), true)));
         funcs.put(SORTED_DESCENDING, ConditionFunc.of((a, b, args) -> isOrdered(asList(a), false)));
         return funcs;
+    }
+
+    /**
+     * Compares two values by the equality the class documents, and says where they differ.
+     *
+     * @param expected the value expected, of any shape
+     * @param actual the value found, of any shape
+     * @return the differences, in the order the class documents; empty exactly when the two are equal
+     */
+    private static List<Difference> differences(Object expected, Object actual) {
+        var differences = new ArrayList<Difference>();
+        collectDifferences(JsonPathUtils.ROOT, expected, actual, differences);
+        return differences;
+    }
+
+    /**
+     * Adds the differences between two values, and between everything in them, to {@code differences}.
+     *
+     * @param path the path of both values
+     * @param expected the value expected
+     * @param actual the value found
+     * @param differences where to add them, mutated
+     */
+    private static void collectDifferences(String path, Object expected, Object actual, List<Difference> differences) {
+        if (expected instanceof Map<?, ?> expectedMap && actual instanceof Map<?, ?> actualMap) {
+            collectFieldDifferences(path, expectedMap, actualMap, differences);
+        } else if (expected instanceof List<?> expectedList && actual instanceof List<?> actualList) {
+            collectElementDifferences(path, expectedList, actualList, differences);
+        } else if (!Objects.equals(canonical(expected), canonical(actual))) {
+            differences.add(new Difference.NotEqual(path, expected, actual));
+        }
+    }
+
+    private static void collectFieldDifferences(
+            String path, Map<?, ?> expected, Map<?, ?> actual, List<Difference> differences) {
+        for (var entry : expected.entrySet()) {
+            var key = entry.getKey();
+            var fieldPath = JsonPathUtils.field(path, String.valueOf(key));
+            if (actual.containsKey(key)) {
+                collectDifferences(fieldPath, entry.getValue(), actual.get(key), differences);
+            } else {
+                differences.add(new Difference.Missing(fieldPath));
+            }
+        }
+        for (var key : actual.keySet()) {
+            if (!expected.containsKey(key)) {
+                differences.add(new Difference.Unexpected(JsonPathUtils.field(path, String.valueOf(key))));
+            }
+        }
+    }
+
+    private static void collectElementDifferences(
+            String path, List<?> expected, List<?> actual, List<Difference> differences) {
+        var inBoth = Math.min(expected.size(), actual.size());
+        for (var i = 0; i < inBoth; i++) {
+            collectDifferences(JsonPathUtils.element(path, i), expected.get(i), actual.get(i), differences);
+        }
+        for (var i = inBoth; i < expected.size(); i++) {
+            differences.add(new Difference.Missing(JsonPathUtils.element(path, i)));
+        }
+        for (var i = inBoth; i < actual.size(); i++) {
+            differences.add(new Difference.Unexpected(JsonPathUtils.element(path, i)));
+        }
     }
 
     /**

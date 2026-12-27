@@ -30,7 +30,7 @@ class BooleanConditionResolverRuleTest extends AbstractConditionResolverRuleTest
     @Test
     void isTrue() {
         // when
-        var result = resolver.resolve(new Condition("isTrue", true, null));
+        var result = verdict(new Condition("isTrue", true, null));
 
         // then
         assertThat(result).contains(true);
@@ -39,7 +39,7 @@ class BooleanConditionResolverRuleTest extends AbstractConditionResolverRuleTest
     @Test
     void isFalse() {
         // when
-        var result = resolver.resolve(new Condition("isFalse", false, null));
+        var result = verdict(new Condition("isFalse", false, null));
 
         // then
         assertThat(result).contains(true);
@@ -49,23 +49,23 @@ class BooleanConditionResolverRuleTest extends AbstractConditionResolverRuleTest
     @ValueSource(strings = {"true", "TRUE", "True"})
     void resolve_readsTheTextTrueInAnyCase(String a) {
         // when / then
-        assertThat(resolver.resolve(new Condition("isTrue", a, null))).contains(true);
-        assertThat(resolver.resolve(new Condition("isFalse", a, null))).contains(false);
+        assertThat(verdict(new Condition("isTrue", a, null))).contains(true);
+        assertThat(verdict(new Condition("isFalse", a, null))).contains(false);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"false", "FALSE", "False"})
     void resolve_readsTheTextFalseInAnyCase(String a) {
         // when / then
-        assertThat(resolver.resolve(new Condition("isFalse", a, null))).contains(true);
-        assertThat(resolver.resolve(new Condition("isTrue", a, null))).contains(false);
+        assertThat(verdict(new Condition("isFalse", a, null))).contains(true);
+        assertThat(verdict(new Condition("isTrue", a, null))).contains(false);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"banana", "", "yes", "1", " true"})
     void resolve_throwsForTextThatIsNotABooleanNamingTheFunc(String a) {
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(new Condition("isFalse", a, null)))
+        assertThatThrownBy(() -> verdict(new Condition("isFalse", a, null)))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'isFalse'");
     }
@@ -73,7 +73,7 @@ class BooleanConditionResolverRuleTest extends AbstractConditionResolverRuleTest
     @Test
     void resolve_throwsForANumber() {
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(new Condition("isTrue", 1, null)))
+        assertThatThrownBy(() -> verdict(new Condition("isTrue", 1, null)))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'isTrue'");
     }
@@ -81,7 +81,7 @@ class BooleanConditionResolverRuleTest extends AbstractConditionResolverRuleTest
     @Test
     void resolve_throwsForASequenceSayingSoButNotItsContent() {
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(new Condition("isFalse", List.of("s3cr3t"), null)))
+        assertThatThrownBy(() -> verdict(new Condition("isFalse", List.of("s3cr3t"), null)))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'isFalse'")
                 .hasMessageContaining("a sequence")
@@ -91,7 +91,7 @@ class BooleanConditionResolverRuleTest extends AbstractConditionResolverRuleTest
     @Test
     void resolve_throwsForAMappingSayingSoButNotItsContent() {
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(new Condition("isTrue", Map.of("s3cr3t", 1), null)))
+        assertThatThrownBy(() -> verdict(new Condition("isTrue", Map.of("s3cr3t", 1), null)))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'isTrue'")
                 .hasMessageContaining("a mapping")
@@ -101,8 +101,7 @@ class BooleanConditionResolverRuleTest extends AbstractConditionResolverRuleTest
     @Test
     void resolve_negatesWhatItReads() {
         // when / then
-        assertThat(resolver.resolve(new Condition("isNotTrue", "false", null))).contains(true);
-        assertThat(resolver.resolve(new Condition("!isFalse", Boolean.TRUE, null)))
-                .contains(true);
+        assertThat(verdict(new Condition("isNotTrue", "false", null))).contains(true);
+        assertThat(verdict(new Condition("!isFalse", Boolean.TRUE, null))).contains(true);
     }
 }

@@ -10,10 +10,12 @@ package dev.pbroman.brat.core.resolver.condition.rules;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.api.resolver.ConditionResolverRule;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
@@ -66,7 +68,7 @@ class DeclaredArgsTest {
         var args = Map.of("km", "5");
 
         // when
-        var result = rule.resolve(new Condition("isWithin", "here", null, args));
+        var result = verdict(rule, new Condition("isWithin", "here", null, args));
 
         // then
         assertThat(result).contains(true);
@@ -79,7 +81,7 @@ class DeclaredArgsTest {
         var condition = new Condition("isWithin", "here", null, Map.of("km", "5", "kn", "s3cr3t"));
 
         // when / then
-        assertThatThrownBy(() -> rule.resolve(condition))
+        assertThatThrownBy(() -> verdict(rule, condition))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("[kn]")
                 .hasMessageContaining("the Test func 'isWithin'")
@@ -91,7 +93,7 @@ class DeclaredArgsTest {
     @Test
     void resolve_rejectsAnyArgOfAFuncDeclaringNone() {
         // when / then
-        assertThatThrownBy(() -> rule.resolve(new Condition("shiny", "here", null, Map.of("km", "5"))))
+        assertThatThrownBy(() -> verdict(rule, new Condition("shiny", "here", null, Map.of("km", "5"))))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("the Test func 'isShiny', which takes no args");
     }
@@ -99,7 +101,7 @@ class DeclaredArgsTest {
     @Test
     void resolve_rejectsAnUndeclaredArgOfANegatedFunc() {
         // when / then
-        assertThatThrownBy(() -> rule.resolve(new Condition("isNotShiny", "here", null, Map.of("km", "5"))))
+        assertThatThrownBy(() -> verdict(rule, new Condition("isNotShiny", "here", null, Map.of("km", "5"))))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("[km]");
     }
@@ -107,7 +109,7 @@ class DeclaredArgsTest {
     @Test
     void resolve_rejectsAnUndeclaredArgOfIsNullOnANull() {
         // when / then
-        assertThatThrownBy(() -> rule.resolve(new Condition("isNull", null, null, Map.of("km", "5"))))
+        assertThatThrownBy(() -> verdict(rule, new Condition("isNull", null, null, Map.of("km", "5"))))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("[km]");
     }
@@ -118,7 +120,7 @@ class DeclaredArgsTest {
         var condition = new Condition("isWithin", 42, null, Map.of("kn", "5"));
 
         // when / then
-        assertThat(rule.resolve(condition)).isEmpty();
+        assertThat(verdict(rule, condition)).isEmpty();
     }
 
     static Stream<Arguments> coreFuncsWithoutThatArg() {
@@ -137,9 +139,13 @@ class DeclaredArgsTest {
     @MethodSource("coreFuncsWithoutThatArg")
     void resolve_coreFuncsRejectAnArgTheyDoNotTake(ConditionResolverRule core, String func, Object a, Object b) {
         // when / then
-        assertThatThrownBy(() -> core.resolve(new Condition(func, a, b, Map.of("ignoreCase", "true"))))
+        assertThatThrownBy(() -> verdict(core, new Condition(func, a, b, Map.of("ignoreCase", "true"))))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("[ignoreCase]")
                 .hasMessageContaining("'" + func + "'");
+    }
+
+    private static Optional<Boolean> verdict(ConditionResolverRule rule, Condition condition) {
+        return rule.resolve(condition).map(ConditionResult::passed);
     }
 }

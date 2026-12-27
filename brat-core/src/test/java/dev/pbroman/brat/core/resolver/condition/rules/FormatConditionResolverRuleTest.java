@@ -43,7 +43,7 @@ class FormatConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     })
     void resolve_isTrueForAWellFormedValue(String func, String a) {
         // when
-        var result = resolver.resolve(new Condition(func, a));
+        var result = verdict(new Condition(func, a));
 
         // then
         assertThat(result).contains(true);
@@ -63,7 +63,7 @@ class FormatConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     })
     void resolve_isFalseForAMalformedValue(String func, String a) {
         // when
-        var result = resolver.resolve(new Condition(func, a));
+        var result = verdict(new Condition(func, a));
 
         // then
         assertThat(result).contains(false);
@@ -77,7 +77,7 @@ class FormatConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     })
     void resolve_negatesWithEverySpelling(String func, String a) {
         // when
-        var result = resolver.resolve(new Condition(func, a));
+        var result = verdict(new Condition(func, a));
 
         // then
         assertThat(result).contains(true);
@@ -87,7 +87,7 @@ class FormatConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     @ValueSource(strings = {"isUuid", "isEmail", "isIsoDateTime", "isUrl"})
     void resolve_throwsForASequenceNamingTheFuncButNotTheContent(String func) {
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(new Condition(func, List.of("s3cr3t"))))
+        assertThatThrownBy(() -> verdict(new Condition(func, List.of("s3cr3t"))))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'" + func + "'")
                 .hasMessageContaining("a sequence")
@@ -98,7 +98,7 @@ class FormatConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     @ValueSource(strings = {"isNotUuid", "isNotEmail", "isNotIsoDateTime", "isNotUrl"})
     void resolve_throwsForAMappingEvenNegated(String func) {
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(new Condition(func, Map.of("key", "s3cr3t"))))
+        assertThatThrownBy(() -> verdict(new Condition(func, Map.of("key", "s3cr3t"))))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("a mapping")
                 .hasMessageNotContaining("s3cr3t");

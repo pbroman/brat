@@ -16,6 +16,7 @@ import dev.pbroman.brat.core.api.interpolation.Interpolation;
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.api.resolver.AssertionResolver;
 import dev.pbroman.brat.core.api.resolver.ConditionResolver;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.data.Assertion;
 import dev.pbroman.brat.core.data.AssertionSeverity;
 import dev.pbroman.brat.core.data.ChainedCondition;
@@ -116,18 +117,18 @@ public final class AssertionChainResolver implements AssertionResolver {
      * @param condition the interpolated condition to resolve
      * @param message the message to report if it fails
      * @param severity the severity to record on the result
-     * @return the result of resolving {@code condition} — carrying the resolver's verdict under
-     *         {@code message}, or failed and naming the cause where resolving threw
+     * @return the result of resolving {@code condition} — carrying the resolver's verdict and differences
+     *         under {@code message}, or failed and naming the cause where resolving threw
      */
     private AssertionResult result(Condition condition, String message, AssertionSeverity severity) {
-        boolean passed;
+        ConditionResult result;
         try {
-            passed = conditionResolver.resolve(condition);
+            result = conditionResolver.resolve(condition);
         } catch (Exception e) {
             var failMessage = FailureMessages.causeOf(e, String.format("Resolving the assertion '%s'", message));
             return new AssertionResult(condition, failMessage, false, severity);
         }
-        return new AssertionResult(condition, message, passed, severity);
+        return new AssertionResult(condition, message, result.passed(), severity, result.differences());
     }
 
     /**

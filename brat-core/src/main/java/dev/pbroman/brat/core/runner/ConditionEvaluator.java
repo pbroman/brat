@@ -74,6 +74,7 @@ class ConditionEvaluator {
      */
     Evaluation evaluate(Condition condition, RuntimeData runtimeData) {
         var interpolated = conditionInterpolator.interpolated(condition, interpolation, runtimeData);
-        return new Evaluation(interpolated, conditionResolver.resolve(interpolated));
+        return new Evaluation(
+                interpolated, conditionResolver.resolve(interpolated).passed());
     }
 }

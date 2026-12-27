@@ -15,6 +15,8 @@ import java.util.Set;
 
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.api.resolver.ConditionResolverRule;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
+import dev.pbroman.brat.core.api.resolver.Difference;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
@@ -33,7 +35,7 @@ class ConditionResolverRuleDispatcherTest {
     private record DecliningRule(Set<String> funcs) implements ConditionResolverRule {
 
         @Override
-        public Optional<Boolean> resolve(Condition condition) {
+        public Optional<ConditionResult> resolve(Condition condition) {
             return Optional.empty();
         }
     }
@@ -51,9 +53,21 @@ class ConditionResolverRuleDispatcherTest {
     }
 
     @Test
+    void resolve_returnsTheAnsweringRulesResultAsItIs() {
+        // given
+        var answer = ConditionResult.differs(new Difference.Missing("$.zip"));
+        ConditionResolverRule answering = condition -> Optional.of(answer);
+        var withAnAnswer =
+                new ConditionResolverRuleDispatcher(List.of(new DecliningRule(Set.of("isWithin")), answering));
+
+        // when / then
+        assertThat(withAnAnswer.resolve(new Condition("isWithin", "x"))).isSameAs(answer);
+    }
+
+    @Test
     void resolve_namesAnUnknownFuncAndListsTheKnownOnes() {
         // when / then
-        assertThatThrownBy(() -> dispatcher.resolve(new Condition("isNubmer", "s3cr3t")))
+        assertThatThrownBy(() -> holds(new Condition("isNubmer", "s3cr3t")))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("no func named 'isNubmer'")
                 .hasMessageContaining("[contains, isBetween, isWithin]")
@@ -63,7 +77,7 @@ class ConditionResolverRuleDispatcherTest {
     @Test
     void resolve_treatsADoubleNegationAsUnknown() {
         // when / then
-        assertThatThrownBy(() -> dispatcher.resolve(new Condition("!isNotWithin", "x")))
+        assertThatThrownBy(() -> holds(new Condition("!isNotWithin", "x")))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("no func named '!isNotWithin'");
     }
@@ -72,7 +86,7 @@ class ConditionResolverRuleDispatcherTest {
     @ValueSource(strings = {"isBetween", "between", "isNotBetween", "!BETWEEN"})
     void resolve_saysAKnownFuncDoesNotTakeTheseValues(String spelling) {
         // when / then
-        assertThatThrownBy(() -> dispatcher.resolve(new Condition(spelling, "abc")))
+        assertThatThrownBy(() -> holds(new Condition(spelling, "abc")))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("does not take these values")
                 .hasMessageContaining("abc " + spelling)
@@ -87,9 +101,13 @@ class ConditionResolverRuleDispatcherTest {
         var condition = new Condition("isBetween", "s3cr3t", null, Map.of(), outcomes);
 
         // when / then
-        assertThatThrownBy(() -> dispatcher.resolve(condition))
+        assertThatThrownBy(() -> holds(condition))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("***")
                 .hasMessageNotContaining("s3cr3t");
+    }
+
+    private boolean holds(Condition condition) {
+        return dispatcher.resolve(condition).passed();
     }
 }

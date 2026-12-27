@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import dev.pbroman.brat.core.api.resolver.ConditionCheck;
 import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
 import dev.pbroman.brat.core.exception.BratException;
@@ -100,21 +101,21 @@ public final class StringConditionResolverRule extends AbstractConditionResolver
                         ARG_MAX));
 
         funcs.replaceAll((name, func) ->
-                IS_NULL.equals(name) ? func : new ConditionFunc(textOnly(name, func.predicate()), func.argKeys()));
+                IS_NULL.equals(name) ? func : new ConditionFunc(textOnly(name, func.check()), func.argKeys()));
         return funcs;
     }
 
     /**
-     * Wraps a predicate so that it refuses a structured {@code a} before reading it as text.
+     * Wraps a check so that it refuses a structured {@code a} before reading it as text.
      *
      * @param function the func's canonical name, named in the error
-     * @param predicate the predicate to guard
-     * @return the guarded predicate
+     * @param check the check to guard
+     * @return the guarded check
      */
-    private static ConditionPredicate textOnly(String function, ConditionPredicate predicate) {
+    private static ConditionCheck textOnly(String function, ConditionCheck check) {
         return (a, b, args) -> {
             OperandUtils.requireText(a, subject(STRING_CONDITION, function));
-            return predicate.test(a, b, args);
+            return check.check(a, b, args);
         };
     }
 

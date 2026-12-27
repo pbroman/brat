@@ -15,10 +15,12 @@ import java.util.Set;
 
 import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.api.resolver.ConditionResolverRule;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.api.util.ArgsUtils;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.resolver.condition.FuncName;
+import org.apache.commons.lang3.StringUtils;
 
 import static dev.pbroman.brat.core.util.Constants.IS_NULL;
 import static dev.pbroman.brat.core.util.Require.nonNull;
@@ -110,15 +112,17 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
      *
      * @param condition the condition to resolve; never {@code null}
      * @return the verdict, or {@link Optional#empty()} if the func is not this rule's, or {@link #accepts}
-     *         declines the operands
+     *         declines the operands. The differences are those the func's check reported, and none for a
+     *         negated func
      * @throws BratException if {@code condition} is {@code null}; if {@code a} is null and the func is
      *         one of this rule's other than {@code isNull} — the message names the func, says {@code a}
      *         is null and points at {@code isNull}/{@code isNotNull}; if {@code a} is not null, the func
      *         needs a {@code b} and none is given; if {@code args} holds a key the func does not declare — the
-     *         message names the key, the func and the keys it takes, never a value; or if the predicate fails
+     *         message names the key, the func and the keys it takes, never a value; or if the
+     *         predicate or check fails or returns {@code null}
      */
     @Override
-    public Optional<Boolean> resolve(Condition condition) {
+    public Optional<ConditionResult> resolve(Condition condition) {
         nonNull(condition, "The condition may not be null");
         var prepared = FuncName.parse(condition.getFunc());
         var func = canonicalNames.getOrDefault(prepared.normalised(), canonicalNames.get(prepared.unstripped()));
@@ -126,7 +130,7 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
             if (condition.getA() == null) {
                 var answer = answerForNull(func, prepared.negated());
                 rejectUndeclaredArgs(func, condition.getArgs());
-                return Optional.of(answer);
+                return Optional.of(ConditionResult.of(answer));
             }
             if (!accepts(condition, func)) {
                 return Optional.empty();
@@ -134,8 +138,9 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
             rejectUndeclaredArgs(func, condition.getArgs());
             nullCheckB(condition, func);
             try {
-                return Optional.of(prepared.negated()
-                        != funcMap.get(func).predicate().test(condition.getA(), condition.getB(), condition.getArgs()));
+                var result = funcMap.get(func).check().check(condition.getA(), condition.getB(), condition.getArgs());
+                nonNull(result, StringUtils.capitalize(subject(category(), func)) + " returned no result");
+                return Optional.of(prepared.negated() ? result.negated() : result);
             } catch (BratException be) {
                 throw be;
             } catch (RuntimeException re) {

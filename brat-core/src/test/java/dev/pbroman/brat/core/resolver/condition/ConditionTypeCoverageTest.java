@@ -65,7 +65,7 @@ class ConditionTypeCoverageTest {
     @MethodSource("answered")
     void resolve_answers(String func, Object a, Object b, boolean expected) {
         // when
-        var result = dispatcher.resolve(new Condition(func, a, b));
+        var result = holds(new Condition(func, a, b));
 
         // then
         assertThat(result).isEqualTo(expected);
@@ -97,7 +97,7 @@ class ConditionTypeCoverageTest {
     @MethodSource("refused")
     void resolve_refuses(String func, Object a, Object b) {
         // when / then
-        assertThatThrownBy(() -> dispatcher.resolve(new Condition(func, a, b))).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> holds(new Condition(func, a, b))).isInstanceOf(BratException.class);
     }
 
     static Stream<Arguments> typedAndTextB() {
@@ -126,8 +126,8 @@ class ConditionTypeCoverageTest {
     @MethodSource("typedAndTextB")
     void resolve_aNumberOrBooleanInBAnswersLikeItsText(String func, Object a, Object b) {
         // when / then
-        assertThat(dispatcher.resolve(new Condition(func, a, b))).isTrue();
-        assertThat(dispatcher.resolve(new Condition(func, a, asText(b)))).isTrue();
+        assertThat(holds(new Condition(func, a, b))).isTrue();
+        assertThat(holds(new Condition(func, a, asText(b)))).isTrue();
     }
 
     /** The value with every scalar in it as text. */
@@ -156,17 +156,20 @@ class ConditionTypeCoverageTest {
         var args = Map.of("ignore", "id");
 
         // when / then
-        assertThat(dispatcher.resolve(new Condition("isEqualTo", a, b))).isFalse();
-        assertThat(dispatcher.resolve(new Condition("isEqualTo", a, b, args))).isFalse();
-        assertThat(dispatcher.resolve(new Condition("isNotEqualTo", a, b, args)))
-                .isTrue();
+        assertThat(holds(new Condition("isEqualTo", a, b))).isFalse();
+        assertThat(holds(new Condition("isEqualTo", a, b, args))).isFalse();
+        assertThat(holds(new Condition("isNotEqualTo", a, b, args))).isTrue();
     }
 
     @Test
     void resolve_refusesATypoOnANullAAsUnresolvable() {
         // when / then — no rule knows the name, so it is not even reported as a null
-        assertThatThrownBy(() -> dispatcher.resolve(new Condition("isNotEqulTo", null, "x")))
+        assertThatThrownBy(() -> holds(new Condition("isNotEqulTo", null, "x")))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("no func named 'isNotEqulTo'");
+    }
+
+    private boolean holds(Condition condition) {
+        return dispatcher.resolve(condition).passed();
     }
 }

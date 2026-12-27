@@ -44,6 +44,9 @@ public final class RequestRenderer {
     /** The outcome key of an assertion's message, which its header line already shows. */
     private static final String MESSAGE = "message";
 
+    /** Opens the list of what differed; its paths start at the condition's {@code a}. */
+    private static final String DIFFERENCES = "differences in a:";
+
     private RequestRenderer() {
         // static helpers only
     }
@@ -107,7 +110,10 @@ public final class RequestRenderer {
      *       {@code FAIL} — padded to six characters, then its func, then {@code " — "} and its message
      *       where it has one. For an assertion whose condition was interpolated, the condition's
      *       outcomes follow, its {@code message} left out, as {@code renderer} renders them for
-     *       {@link RenderKinds#CONSOLE}, each line indented by two spaces;</li>
+     *       {@link RenderKinds#CONSOLE}, each line indented by two spaces. Where the assertion says what
+     *       differed, a line {@code differences in a:} comes last, indented by two spaces, then one line per
+     *       difference, indented by four: {@code $.age: expected 30, was 31}, with {@code $} the value of
+     *       {@code a}. At most 20 are shown, then {@code … and 312 more}, and long values are cut;</li>
      *   <li>each capture failure, in order: {@code CAPTURE <name> — <message>};</li>
      *   <li>where {@code detail} shows the request ({@link ReportDetail#showsRequest}) and the definition
      *       as sent is an interpolated copy: a line {@code request:}, then its outcomes as
@@ -179,6 +185,12 @@ public final class RequestRenderer {
             var outcomes = new LinkedHashMap<>(condition.getOutcomes());
             outcomes.remove(MESSAGE);
             lines.addAll(rendered(new RenderTarget(outcomes), detail, mask, renderer));
+        }
+        if (!assertion.differences().isEmpty()) {
+            lines.add(ReportMarkers.INDENT + DIFFERENCES);
+            for (var line : DifferenceRenderer.lines(assertion.differences(), mask, detail.showSecrets())) {
+                lines.add(ReportMarkers.INDENT.repeat(2) + line);
+            }
         }
         return lines;
     }

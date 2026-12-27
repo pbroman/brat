@@ -14,6 +14,8 @@ import dev.pbroman.brat.core.api.interpolation.Interpolation;
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.api.resolver.AssertionResolver;
 import dev.pbroman.brat.core.api.resolver.ConditionResolver;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
+import dev.pbroman.brat.core.api.resolver.Difference;
 import dev.pbroman.brat.core.data.Assertion;
 import dev.pbroman.brat.core.data.AssertionSeverity;
 import dev.pbroman.brat.core.data.ChainedCondition;
@@ -58,7 +60,7 @@ class AssertionChainResolverTest {
         // given
         var chain = List.of(new ChainedCondition("!equals", "c"));
         var assertion = new Assertion("a", "equals", "b", chain);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result = assertionResolver.resolve(assertion, runtimeData);
@@ -71,7 +73,7 @@ class AssertionChainResolverTest {
     void resolve_defaultsEveryResultToFailSeverity() {
         // given
         var assertion = new Assertion("equals", "a", "b", List.of(new ChainedCondition("!equals", "c")));
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result = assertionResolver.resolve(assertion, runtimeData);
@@ -85,7 +87,7 @@ class AssertionChainResolverTest {
         // given
         var assertion = new Assertion(
                 "equals", "a", "b", List.of(new ChainedCondition("!equals", "c")), null, null, AssertionSeverity.WARN);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result = assertionResolver.resolve(assertion, runtimeData);
@@ -114,7 +116,7 @@ class AssertionChainResolverTest {
         // given
         var chain = List.of(new ChainedCondition("!equals", "c", "chainedFail"));
         var assertion = new Assertion("equals", "a", "b", chain, "primaryFail");
-        when(conditionResolver.resolve(any())).thenReturn(false);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(false));
 
         // when
         var result = assertionResolver.resolve(assertion, runtimeData);
@@ -130,7 +132,7 @@ class AssertionChainResolverTest {
         // given
         var chain = List.of(new ChainedCondition("!equals", "c", "chainedFail"));
         var assertion = new Assertion("equals", "a", "b", chain, "primaryFail");
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
         when(interpolation.outcome(any(), any())).thenThrow(new BratException("interpolation failed"));
 
         // when
@@ -170,9 +172,9 @@ class AssertionChainResolverTest {
         var chain = List.of(new ChainedCondition("!equals", "c"), new ChainedCondition("contains", "d"));
         var assertion = new Assertion("equals", "a", "b", chain);
         when(conditionResolver.resolve(any()))
-                .thenReturn(true)
+                .thenReturn(ConditionResult.of(true))
                 .thenThrow(new BratException("boom"))
-                .thenReturn(true);
+                .thenReturn(ConditionResult.of(true));
 
         // when
         var result = assertionResolver.resolve(assertion, runtimeData);
@@ -216,7 +218,7 @@ class AssertionChainResolverTest {
         // given
         var chain = List.of(new ChainedCondition("startsWith", "Jo"), new ChainedCondition("contains", "hn"));
         var assertion = new Assertion("isNotNull", "${__uuid()}", null, chain);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result = assertionResolver.resolve(assertion, runtimeData);
@@ -233,7 +235,7 @@ class AssertionChainResolverTest {
         // given
         var chain = List.of(new ChainedCondition("contains", "${vars.x}"));
         var assertion = new Assertion("isNotNull", "${vars.a}", null, chain);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result = assertionResolver.resolve(assertion, runtimeData);
@@ -248,7 +250,7 @@ class AssertionChainResolverTest {
         var chain = List.of(new ChainedCondition("isNotEmpty", null));
         var assertion = new Assertion(
                 "isNotNull", Map.of("user", "${secrets.user}", "roles", List.of("${vars.role}")), null, chain);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result = assertionResolver.resolve(assertion, runtimeData);
@@ -262,7 +264,7 @@ class AssertionChainResolverTest {
         // given - a sequence a records its elements as a[0], a[1], with no "a." prefix at all
         var chain = List.of(new ChainedCondition("isNotEmpty", null));
         var assertion = new Assertion("isNotNull", List.of("${vars.x}", "${secrets.y}"), null, chain);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result = assertionResolver.resolve(assertion, runtimeData);
@@ -276,7 +278,7 @@ class AssertionChainResolverTest {
         // given
         var chain = List.of(new ChainedCondition("!equals", "c", "chainedFail"));
         var assertion = new Assertion("equals", "a", "b", chain, "primaryFail");
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
         when(interpolation.outcome(any(), any())).thenReturn(new InterpolationOutcome("interpolated", "interpolated"));
 
         // when
@@ -306,7 +308,7 @@ class AssertionChainResolverTest {
         // given - a null a records no "a" outcome, so the link condition carries only its own
         var chain = List.of(new ChainedCondition("isNotNull", "b"));
         var assertion = new Assertion("isNull", null, null, chain, null);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result = assertionResolver.resolve(assertion, runtimeData);
@@ -330,7 +332,7 @@ class AssertionChainResolverTest {
                 new ChainedCondition("isNotEmpty", null),
                 new ChainedCondition("isNotBlank", null, "still ${secrets.token}"));
         var assertion = new Assertion("isEqualTo", "a", "b", chain, "token ${secrets.token} rejected");
-        when(conditionResolver.resolve(any())).thenReturn(false);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(false));
 
         // when
         var result = assertionResolver.resolve(assertion, runtimeData);
@@ -340,5 +342,22 @@ class AssertionChainResolverTest {
                 .extracting(AssertionResult::message)
                 .containsExactly(
                         "token ${secrets.token} rejected", "token ${secrets.token} rejected", "still ${secrets.token}");
+    }
+
+    @Test
+    void resolve_carriesEachConditionsDifferencesBesideTheMessage() {
+        // given
+        var zip = new Difference.Missing("$.zip");
+        var chain = List.of(new ChainedCondition("isNotEmpty", null));
+        var assertion = new Assertion("isEqualTo", "a", "b", chain, "must match");
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.differs(zip), ConditionResult.of(false));
+
+        // when
+        var results = assertionResolver.resolve(assertion, runtimeData);
+
+        // then
+        assertThat(results.getFirst().message()).isEqualTo("must match");
+        assertThat(results.getFirst().differences()).containsExactly(zip);
+        assertThat(results.getLast().differences()).isEmpty();
     }
 }

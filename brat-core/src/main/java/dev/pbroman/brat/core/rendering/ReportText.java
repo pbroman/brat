@@ -52,9 +52,8 @@ public final class ReportText {
         if (masked.length() <= MAX_LENGTH) {
             return masked;
         }
-        var kept = Character.isHighSurrogate(masked.charAt(MAX_LENGTH - 1)) ? MAX_LENGTH - 1 : MAX_LENGTH;
-        return masked.substring(0, kept) + System.lineSeparator() + "… " + (masked.length() - kept)
-                + " more characters";
+        var kept = cut(masked, MAX_LENGTH);
+        return kept + System.lineSeparator() + "… " + (masked.length() - kept.length()) + " more characters";
     }
 
     /**
@@ -66,5 +65,20 @@ public final class ReportText {
      */
     public static String duration(long ms) {
         return ms < 1000 ? ms + " ms" : String.format(Locale.ROOT, "%.1f s", ms / 1000.0);
+    }
+
+    /**
+     * Returns the first {@code maxLength} characters of a text, or one fewer where the last would be half a
+     * surrogate pair.
+     *
+     * @param text the text; must not be {@code null}
+     * @param maxLength the most characters to keep, at least 1
+     * @return the start of {@code text}, or all of it if it is not longer; never {@code null}
+     */
+    static String cut(String text, int maxLength) {
+        if (text.length() <= maxLength) {
+            return text;
+        }
+        return text.substring(0, Character.isHighSurrogate(text.charAt(maxLength - 1)) ? maxLength - 1 : maxLength);
     }
 }

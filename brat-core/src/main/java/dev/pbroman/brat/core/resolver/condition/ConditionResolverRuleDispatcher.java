@@ -13,6 +13,7 @@ import java.util.Optional;
 
 import dev.pbroman.brat.core.api.resolver.ConditionResolver;
 import dev.pbroman.brat.core.api.resolver.ConditionResolverRule;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
 
@@ -44,7 +45,7 @@ public final class ConditionResolverRuleDispatcher implements ConditionResolver 
      * Resolves the condition with the first rule, by descending priority, that does not decline it.
      *
      * @param condition the condition to resolve; must not be {@code null}
-     * @return whether the condition holds
+     * @return the verdict of that rule, as it gave it
      * @throws BratException if {@code condition} is {@code null}; if a rule throws; or if every rule declined,
      *         in one of two wordings: when no rule's {@link ConditionResolverRule#funcs() funcs} hold the func in
      *         any spelling, that there is no such func, naming it as written and listing every known func in
@@ -52,7 +53,7 @@ public final class ConditionResolverRuleDispatcher implements ConditionResolver 
      *         {@link Condition#toString()} does, secrets masked
      */
     @Override
-    public boolean resolve(Condition condition) {
+    public ConditionResult resolve(Condition condition) {
         nonNull(condition, "The condition may not be null");
         return resolvers.stream()
                 .map(resolver -> resolver.resolve(condition))
