@@ -185,6 +185,17 @@ class JsonConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
     }
 
     @Test
+    void resolve_containsKeyTakesTheTextOfANumberOrBoolean() {
+        // when / then
+        assertThat(resolver.resolve(condition("containsKey", Map.of("1", "x"), 1)))
+                .contains(true);
+        assertThat(resolver.resolve(condition("containsKey", Map.of("true", "x"), true)))
+                .contains(true);
+        assertThat(resolver.resolve(condition("containsKey", Map.of("1", "x"), 2)))
+                .contains(false);
+    }
+
+    @Test
     void resolve_comparesNumericTextByValueLikeTheScalarRules() {
         // when / then - documented consequence: a leading zero does not make a different value
         assertThat(resolver.resolve(condition("isOneOf", "01234", List.of("1234"))))
@@ -595,5 +606,41 @@ class JsonConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
         assertThatThrownBy(() -> resolver.resolve(condition("isSorted", List.of(Map.of("a", 1), Map.of("b", 2)), null)))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("order");
+    }
+
+    // --- ordering numeric text ---
+
+    @Test
+    void resolve_isSortedOrdersNumericTextByValue() {
+        // when / then
+        assertThat(resolver.resolve(condition("isSorted", List.of("9", "10"), null)))
+                .contains(true);
+        assertThat(resolver.resolve(condition("isSorted", List.of("10", "9"), null)))
+                .contains(false);
+        assertThat(resolver.resolve(condition("isSortedDescending", List.of("10", "9"), null)))
+                .contains(true);
+    }
+
+    @Test
+    void resolve_isSortedOrdersNumbersBesideNumericText() {
+        // when / then
+        assertThat(resolver.resolve(condition("isSorted", List.of(1, "2", 10.5), null)))
+                .contains(true);
+        assertThat(resolver.resolve(condition("isSorted", List.of(2, "1"), null)))
+                .contains(false);
+    }
+
+    @Test
+    void resolve_isSortedOrdersAsTextOnceOneElementIsNotNumeric() {
+        // when / then - "10" before "9" as text, though not as numbers
+        assertThat(resolver.resolve(condition("isSorted", List.of("10", "9", "a"), null)))
+                .contains(true);
+    }
+
+    @Test
+    void resolve_isSortedThrowsForANumberBesideOtherText() {
+        // when / then
+        assertThatThrownBy(() -> resolver.resolve(condition("isSorted", List.of(1, "a"), null)))
+                .isInstanceOf(BratException.class);
     }
 }

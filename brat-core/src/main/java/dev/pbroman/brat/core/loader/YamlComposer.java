@@ -487,8 +487,8 @@ public final class YamlComposer {
             return Boolean.parseBoolean(text);
         }
         if (Tag.INT.equals(tag) || Tag.FLOAT.equals(tag)) {
-            // BigDecimal rather than Long/Double for the same reason the number rule uses it: every
-            // value reaches BRAT as text, so there is no precision to gain and some to lose.
+            // BigDecimal rather than Long/Double: it keeps the digits as written, so 1.50 stays 1.50 where
+            // a value is shown or compared as text, and no precision is lost.
             return new BigDecimal(text);
         }
         return text;

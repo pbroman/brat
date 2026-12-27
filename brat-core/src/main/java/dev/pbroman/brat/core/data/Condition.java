@@ -30,6 +30,12 @@ import static dev.pbroman.brat.core.util.Constants.MASK;
 @Getter
 public sealed class Condition extends ConfigData permits Assertion {
 
+    /** The outcome key of {@code a}, and the start of the path of every value inside it. */
+    public static final String OUTCOME_A = "a";
+
+    /** The outcome key of {@code b}, and the start of the path of every value inside it. */
+    public static final String OUTCOME_B = "b";
+
     private final String func;
     private final Object a;
     private final Object b;
@@ -52,7 +58,9 @@ public sealed class Condition extends ConfigData permits Assertion {
      * @param a the first operand
      * @param b the second operand
      * @param args the func's arguments, or {@code null} for none
-     * @param outcomes the named interpolation outcomes
+     * @param outcomes the named interpolation outcomes, holding one for every operand that is itself a scalar
+     *        and one, by path, for every value inside a structured operand that is not a literal:
+     *        {@link #toString()} shows a value inside a structure without one as it is, secret or not
      */
     public Condition(
             String func, Object a, Object b, Map<String, String> args, Map<String, InterpolationOutcome> outcomes) {
@@ -110,9 +118,10 @@ public sealed class Condition extends ConfigData permits Assertion {
      * recorded at its path ({@code b}, {@code b.name}, {@code b[0]}) is shown as {@code ***} when that
      * outcome {@linkplain InterpolationOutcome#containsSecret() contains a secret} and as its value
      * otherwise, whatever its shape — so a structure one token resolved to is masked or shown whole.
-     * A mapping or sequence with no outcome of its own is walked. A non-{@code null} scalar with no
-     * recorded outcome is shown as {@code ***}, since nothing says it is safe; {@code null} is shown
-     * as {@code null}.
+     * A mapping or sequence with no outcome of its own is walked. A scalar inside it with no recorded
+     * outcome is shown as its value: it is what the author wrote, since interpolation records every part
+     * it changed. An operand that is itself a scalar always has an outcome, so one without is shown as
+     * {@code ***}, since nothing says it is safe. {@code null} is shown as {@code null}.
      * <p>
      * Only what interpolation knows to be secret is masked. A secret that reached an operand some
      * other way — echoed back in a response and read through {@code ${response.…}} — is an ordinary
@@ -125,12 +134,18 @@ public sealed class Condition extends ConfigData permits Assertion {
      */
     @Override
     public String toString() {
-        var shownA = isInterpolated() ? masked("a", a) : a;
+        var shownA = isInterpolated() ? masked(OUTCOME_A, a) : a;
         if (b == null) {
             return shownA + " " + func;
         }
-        var shownB = isInterpolated() ? masked("b", b) : b;
+        var shownB = isInterpolated() ? masked(OUTCOME_B, b) : b;
         return shownA + " " + func + " " + shownB;
+    }
+
+    /** How a scalar with no recorded outcome is shown, as {@link #toString} documents it. */
+    private static Object unrecorded(String path, Object value) {
+        var isOperandItself = path.equals(OUTCOME_A) || path.equals(OUTCOME_B);
+        return isOperandItself ? MASK : value;
     }
 
     private Object masked(String path, Object value) {
@@ -154,7 +169,7 @@ public sealed class Condition extends ConfigData permits Assertion {
                 }
                 yield shown;
             }
-            default -> MASK;
+            default -> unrecorded(path, value);
         };
     }
 }

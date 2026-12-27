@@ -16,6 +16,7 @@ import dev.pbroman.brat.core.data.ChainedCondition;
 import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.exception.BratException;
 
+import static dev.pbroman.brat.core.data.Condition.OUTCOME_B;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.checkNotInterpolated;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.interpolateArgs;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.interpolateDisplayText;
@@ -38,13 +39,15 @@ public final class ChainedConditionInterpolator implements ConfigDataInterpolato
      * <p>
      * Outcome keys are {@code b}, {@code args.<name>} and {@code message}, chosen so they compose
      * without collision with the {@code a} outcome the parent contributes when a resolver builds this
-     * link's full condition.
+     * link's full condition. A {@code b} that is a mapping or a sequence has no key of its own: only the values
+     * in it that interpolation changed are recorded, by path ({@code b.name}, {@code b[0]}), so one made of
+     * literals records nothing.
      *
      * @param target the chained condition to interpolate
      * @param interpolation the interpolation implementation
      * @param runtimeData the runtime data
      * @return a new chained condition with {@code b}, every {@code args} value and {@code message}
-     *         interpolated, carrying one outcome per interpolated field in that order. A
+     *         interpolated, carrying the outcomes above in that order. A
      *         {@code null} {@code b} or {@code message} yields no outcome for that field and stays
      *         {@code null} on the copy
      * @throws BratException if {@code target} is already an
@@ -56,7 +59,7 @@ public final class ChainedConditionInterpolator implements ConfigDataInterpolato
         checkNotInterpolated(target);
 
         var outcomes = new LinkedHashMap<String, InterpolationOutcome>();
-        var bValue = interpolateStructure(interpolation, runtimeData, outcomes, "b", target.getB());
+        var bValue = interpolateStructure(interpolation, runtimeData, outcomes, OUTCOME_B, target.getB());
         var argsValues = interpolateArgs(target.getArgs(), interpolation, runtimeData, outcomes);
         var messageValue = interpolateDisplayText(interpolation, runtimeData, outcomes, "message", target.getMessage());
 

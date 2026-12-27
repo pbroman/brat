@@ -58,16 +58,16 @@ import static java.util.stream.Collectors.toSet;
  * <strong>Comparison is by value.</strong> A mapping ignores key order, a sequence does not, and two
  * scalars are equal when they read the same: a number equals any number or numeric text of the same
  * value ({@code 42}, {@code "42"} and {@code 42.0} are equal), and anything else is compared by its
- * text ({@code true} equals {@code "true"}). This is what lets a {@code b} written in YAML — whose
- * scalars reach the rule as text — match the numbers and booleans a JSON response parsed into. Every
- * func here that compares elements uses this one notion of equality.
+ * text ({@code true} equals {@code "true"}). This is what lets a {@code b} holding text, such as a value
+ * taken from a header, match the numbers and booleans a JSON response parsed into. Every func here that
+ * compares elements uses this one notion of equality.
  * <p>
  * It follows that <strong>text that reads as a number compares as that number</strong>: {@code "007"}
  * equals {@code "7"}, and {@code "01234"} equals {@code 1234} — the same as a scalar {@code isEqualTo},
  * which the number rule resolves by value. Where the exact text matters, a single value is checked with
  * the string rule's {@code equals}; no func here compares a sequence's elements as exact text. Mapping
  * keys are the exception: they are compared as written, so a key {@code "01"} is not the key
- * {@code "1"}.
+ * {@code "1"}. {@code containsKey} takes the text of {@code b}, so {@code b: 1} finds the key {@code "1"}.
  * <p>
  * <strong>{@code isOneOf}</strong> holds when {@code a} equals one of the elements of {@code b}, by the
  * equality above — {@code containsAnyOf} with the operands' roles swapped. A {@code b} that is not a
@@ -75,6 +75,11 @@ import static java.util.stream.Collectors.toSet;
  * value against each element, never element by element. It takes no {@code args}, and a failure is
  * reported with the func the author wrote, so {@code isOneOf} never reads as a collection check on
  * {@code a}. {@code isNotOneOf} is its negation.
+ * <p>
+ * <strong>{@code isSorted} and {@code isSortedDescending}</strong> order a sequence by value when every
+ * element is a number or numeric text, so {@code ["9", "10"]} and {@code [1, "2"]} are sorted. In any other
+ * sequence the elements must be comparable with each other: texts are ordered as text, and a number beside
+ * text that is not one is an error.
  * <p>
  * <strong>{@code isEmpty}</strong> holds when {@code a} is a sequence with no elements or a mapping
  * with no entries; {@code isNotEmpty} is its negation. It needs no {@code b} and ignores one given, and
@@ -112,7 +117,7 @@ public final class JsonConditionResolverRule extends AbstractConditionResolverRu
                 CONTAINS_EXACTLY_IN_ANY_ORDER,
                 ConditionFunc.of((a, b, args) -> sameElements(elements(a), elements(b))));
         funcs.put(ONE_OF, ConditionFunc.of((a, b, args) -> elements(b).contains(canonical(a))));
-        funcs.put(CONTAINS_KEY, ConditionFunc.of((a, b, args) -> asMap(a).containsKey(b)));
+        funcs.put(CONTAINS_KEY, ConditionFunc.of((a, b, args) -> hasKey(asMap(a), b)));
         funcs.put(HAS_SIZE, ConditionFunc.of((a, b, args) -> sizeOf(a) == OperandUtils.size(b)));
         funcs.put(HAS_SIZE_GREATER_THAN, ConditionFunc.of((a, b, args) -> sizeOf(a) > OperandUtils.size(b)));
         funcs.put(
@@ -215,6 +220,18 @@ public final class JsonConditionResolverRule extends AbstractConditionResolverRu
         };
     }
 
+    /**
+     * Whether a mapping has a key that reads as {@code key} does.
+     *
+     * @param map the mapping, whose keys are text when it came from JSON
+     * @param key the key as the author wrote it: text, or a number or boolean such as the {@code 1} of
+     *        {@code b: 1}, which stands for its text
+     * @return whether the mapping has that key
+     */
+    private static boolean hasKey(Map<?, ?> map, Object key) {
+        return map.containsKey(String.valueOf(key));
+    }
+
     private static Map<?, ?> asMap(Object value) {
         if (value instanceof Map<?, ?> map) {
             return map;
@@ -294,13 +311,30 @@ public final class JsonConditionResolverRule extends AbstractConditionResolverRu
      * Whether the elements are in order, which is vacuously true for fewer than two of them.
      */
     private static boolean isOrdered(List<?> values, boolean ascending) {
-        for (var i = 1; i < values.size(); i++) {
-            var comparison = compare(values.get(i - 1), values.get(i));
+        var ordered = asNumbersIfAllAre(values);
+        for (var i = 1; i < ordered.size(); i++) {
+            var comparison = compare(ordered.get(i - 1), ordered.get(i));
             if (ascending ? comparison > 0 : comparison < 0) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * The elements as numbers if every one is a number or numeric text, otherwise as they are. Decided for
+     * the whole sequence, since reading only some of its texts as numbers would mix two orders.
+     */
+    private static List<?> asNumbersIfAllAre(List<?> values) {
+        var numbers = new ArrayList<BigDecimal>(values.size());
+        for (var value : values) {
+            var number = decimalOrNull(String.valueOf(value));
+            if (number == null) {
+                return values;
+            }
+            numbers.add(number);
+        }
+        return numbers;
     }
 
     /**

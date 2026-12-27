@@ -31,8 +31,13 @@ class ConditionInterpolatorTest {
 
     @BeforeEach
     void setUp() {
-        Mockito.when(interpolation.outcome(Mockito.any(), Mockito.any()))
-                .thenAnswer(call -> new InterpolationOutcome(call.getArgument(0), call.getArgument(0)));
+        Mockito.when(interpolation.outcome(Mockito.any(), Mockito.any())).thenAnswer(call -> {
+            // A token resolves to "resolved"; plain text to itself, reported as itself.
+            String input = call.getArgument(0);
+            return input != null && input.contains("${")
+                    ? new InterpolationOutcome("resolved", input + " → resolved")
+                    : new InterpolationOutcome(input, String.valueOf(input));
+        });
     }
 
     @Test
@@ -106,16 +111,16 @@ class ConditionInterpolatorTest {
         // when
         var result = underTest.interpolated(condition, interpolation, runtimeData);
 
-        // then — the mock interpolation echoes its input, proving the leaf was passed through it
-        assertThat((Map<Object, Object>) result.getB()).containsEntry("name", "${vars.name}");
+        // then
+        assertThat((Map<Object, Object>) result.getB()).containsEntry("name", "resolved");
         assertThat(result.getOutcomes()).containsKey("b.name");
     }
 
     @Test
     void interpolated_keysNestedAndIndexedLeavesByPath() {
         // given
-        var nested = Map.of("address", Map.of("street", "Main St"));
-        var condition = new Condition("isEqualTo", List.of("first", "second"), nested);
+        var nested = Map.of("address", Map.of("street", "${vars.street}"));
+        var condition = new Condition("isEqualTo", List.of("${vars.first}", "${vars.second}"), nested);
 
         // when
         var result = underTest.interpolated(condition, interpolation, runtimeData);
@@ -135,5 +140,18 @@ class ConditionInterpolatorTest {
 
         // then
         assertThat((List<Object>) result.getA()).containsExactly("one", "two", "three");
+    }
+
+    @Test
+    void interpolated_keepsTheTypesOfAuthoredLiterals() {
+        // given
+        var condition = new Condition("isEqualTo", 42, Map.of("age", 30, "active", true));
+
+        // when
+        var result = underTest.interpolated(condition, interpolation, runtimeData);
+
+        // then
+        assertThat(result.getA()).isEqualTo(42);
+        assertThat(result.getB()).isEqualTo(Map.of("age", 30, "active", true));
     }
 }

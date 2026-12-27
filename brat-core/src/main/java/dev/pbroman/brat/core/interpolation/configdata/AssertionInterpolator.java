@@ -19,6 +19,8 @@ import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.exception.BratException;
 
+import static dev.pbroman.brat.core.data.Condition.OUTCOME_A;
+import static dev.pbroman.brat.core.data.Condition.OUTCOME_B;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.checkNotInterpolated;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.interpolateArgs;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.interpolateDisplayText;
@@ -59,7 +61,9 @@ public final class AssertionInterpolator implements ConfigDataInterpolator<Asser
      * the authored text, {@code ${…}} expressions and all.
      * <p>
      * Outcome keys are {@code a}, {@code b}, {@code args.<name>} and {@code message}, in that order —
-     * the same keys {@code ConditionInterpolator} produces plus {@code message}. A link's own
+     * the same keys {@code ConditionInterpolator} produces plus {@code message}. An operand that is a mapping or
+     * a sequence has no key of its own: only the values in it that interpolation changed are recorded, by path
+     * ({@code b.name}, {@code b[0]}), so one made of literals records nothing. A link's own
      * outcomes stay on that link and are <em>not</em> merged into this map, so an assertion's outcome
      * keys do not depend on how long its chain is.
      *
@@ -78,8 +82,8 @@ public final class AssertionInterpolator implements ConfigDataInterpolator<Asser
         checkNotInterpolated(target);
 
         var outcomes = new LinkedHashMap<String, InterpolationOutcome>();
-        var aValue = interpolateStructure(interpolation, runtimeData, outcomes, "a", target.getA());
-        var bValue = interpolateStructure(interpolation, runtimeData, outcomes, "b", target.getB());
+        var aValue = interpolateStructure(interpolation, runtimeData, outcomes, OUTCOME_A, target.getA());
+        var bValue = interpolateStructure(interpolation, runtimeData, outcomes, OUTCOME_B, target.getB());
         var argsValues = interpolateArgs(target.getArgs(), interpolation, runtimeData, outcomes);
         var messageValue = interpolateDisplayText(interpolation, runtimeData, outcomes, "message", target.getMessage());
 

@@ -85,10 +85,10 @@ public final class NumberConditionResolverRule extends AbstractConditionResolver
     }
 
     /**
-     * Parses as an exact decimal rather than a binary double. Every value reaches BRAT as text, so
-     * there is no precision to recover by going through {@code double} — and plenty to lose: as
-     * doubles {@code |0.51 - 0.5|} is {@code 0.010000000000000009}, which would make
-     * {@code isCloseTo} with a {@code 0.01} offset reject the very comparison it was written for.
+     * Parses as an exact decimal rather than a binary double. A value is read from its text, so there is no
+     * precision to recover by going through {@code double} — and plenty to lose: as doubles
+     * {@code |0.51 - 0.5|} is {@code 0.010000000000000009}, which would make {@code isCloseTo} with a
+     * {@code 0.01} offset reject the very comparison it was written for.
      * <p>
      * Comparison is always {@link BigDecimal#compareTo}, never {@link BigDecimal#equals}, so
      * {@code 1.50} and {@code 1.5} are equal despite differing in scale.

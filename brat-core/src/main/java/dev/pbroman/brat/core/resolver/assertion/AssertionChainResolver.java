@@ -25,6 +25,7 @@ import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.FailureMessages;
 
+import static dev.pbroman.brat.core.data.Condition.OUTCOME_A;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.checkNotInterpolated;
 
 /**
@@ -139,7 +140,8 @@ public final class AssertionChainResolver implements AssertionResolver {
      * <p>
      * Both arguments are interpolated copies, so neither outcome map can be {@code null}. The
      * assertion's {@code a} outcomes are optional: none when its own {@code a} was {@code null},
-     * one keyed {@code a} for a scalar, one per leaf ({@code a.x}, {@code a[0]}) for a structure.
+     * one keyed {@code a} for a scalar, one per string interpolation changed ({@code a.x}, {@code a[0]}) for a
+     * structure.
      *
      * @param assertion the interpolated assertion the link hangs off
      * @param link the interpolated chain link
@@ -158,6 +160,8 @@ public final class AssertionChainResolver implements AssertionResolver {
     }
 
     private static boolean isOperandA(String outcomeKey) {
-        return outcomeKey.equals("a") || outcomeKey.startsWith("a.") || outcomeKey.startsWith("a[");
+        return outcomeKey.equals(OUTCOME_A)
+                || outcomeKey.startsWith(OUTCOME_A + ".")
+                || outcomeKey.startsWith(OUTCOME_A + "[");
     }
 }

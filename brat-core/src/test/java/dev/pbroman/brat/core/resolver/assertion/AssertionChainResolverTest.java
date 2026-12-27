@@ -244,10 +244,10 @@ class AssertionChainResolverTest {
 
     @Test
     void resolve_carriesEveryLeafOutcomeOfAStructuredSubjectOntoEachLink() {
-        // given - a structured a records one outcome per leaf and none keyed plain "a"
+        // given - a structured a records its leaves by path and none keyed plain "a"
         var chain = List.of(new ChainedCondition("isNotEmpty", null));
-        var assertion =
-                new Assertion("isNotNull", Map.of("user", "${secrets.user}", "roles", List.of("admin")), null, chain);
+        var assertion = new Assertion(
+                "isNotNull", Map.of("user", "${secrets.user}", "roles", List.of("${vars.role}")), null, chain);
         when(conditionResolver.resolve(any())).thenReturn(true);
 
         // when
