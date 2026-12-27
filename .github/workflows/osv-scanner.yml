@@ -1,0 +1,43 @@
+name: osv-scanner
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  # A vulnerability is often published for a version that has been in use for months, so the scan
+  # also runs when nothing has changed.
+  schedule:
+    - cron: '30 5 * * 1'
+  workflow_dispatch:
+
+# Least privilege: the scan reads the repo and writes nothing back.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # A workflow of its own rather than part of `build`: a vulnerability published overnight should be
+  # seen, not make every build fail.
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # `native` reads Maven Central. The default source, deps.dev, cannot resolve one module's
+      # dependency on another, since those are published nowhere, and the scan fails.
+      #
+      # A finding that does not affect BRAT goes into an osv-scanner.toml beside the POM it is
+      # reported for, under [[IgnoredVulns]], with a reason and an expiry date.
+      - name: Scan dependencies for known vulnerabilities
+        uses: google/osv-scanner-action/osv-scanner-action@v2.8.1
+        with:
+          scan-args: |-
+            --data-source=native
+            --recursive
+            ./
