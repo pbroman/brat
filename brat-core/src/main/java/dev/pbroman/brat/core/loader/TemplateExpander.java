@@ -115,6 +115,23 @@ final class TemplateExpander {
     }
 
     /**
+     * Returns {@code document} with every template call in it expanded, its templates including no files: as
+     * {@link #expand(YamlDocument, TemplateSource, IncludeSource, String, Consumer)} does with
+     * {@link IncludeSource#NONE}.
+     *
+     * @param document the composed suite document; must not be {@code null}
+     * @param templates where templates are found; must not be {@code null}
+     * @param origin what to call the document in an error, or {@code null}
+     * @param warnings what each warning is passed to; must not be {@code null}
+     * @return the document with its template calls expanded; never {@code null}
+     * @throws BratException in every case the longer form does
+     */
+    static YamlDocument expand(
+            YamlDocument document, TemplateSource templates, String origin, Consumer<String> warnings) {
+        return expand(document, templates, IncludeSource.NONE, origin, warnings);
+    }
+
+    /**
      * Returns {@code document} with every template call in it expanded.
      * <p>
      * <strong>What a call is.</strong> An item that is a mapping holding the key {@code template}, in a list
@@ -129,11 +146,11 @@ final class TemplateExpander {
      * <strong>Finding the template.</strong> The name is looked up in {@code templates}, at most once per
      * call of this method however many calls use it, at whatever depth, and the origin it was found at is
      * logged at DEBUG. The template document is composed by {@link YamlComposer} within
-     * {@link YamlLimits#TEMPLATE}, and must be a mapping whose keys are among {@code args} and the kinds
-     * {@value SuiteKeys#REQUESTS}, {@value SuiteKeys#ASSERTIONS}, {@value SuiteKeys#CASES} and
-     * {@value SuiteKeys#SUB_SUITES}, with exactly one kind. Its kind must be the list the call stands in —
-     * {@code requests} in a {@code requests} list, {@code subSuites} in a {@code subSuites} list,
-     * {@code assertions} in an {@code assertions} list — and hold a list, which may be empty.
+     * {@link YamlLimits#TEMPLATE}, its {@code !include}s read by {@code includes}, and must be a mapping whose keys
+     * are among {@code args} and the kinds {@value SuiteKeys#REQUESTS}, {@value SuiteKeys#ASSERTIONS},
+     * {@value SuiteKeys#CASES} and {@value SuiteKeys#SUB_SUITES}, with exactly one kind. Its kind must be the list
+     * the call stands in — {@code requests} in a {@code requests} list, {@code subSuites} in a {@code subSuites}
+     * list, {@code assertions} in an {@code assertions} list — and hold a list, which may be empty.
      * <p>
      * <strong>Declaring args.</strong> A template's {@code args}, when present, is a mapping from each arg's
      * name — matching {@link Placeholders#NAME} — to its default. An entry left empty ({@code user:})
@@ -292,6 +309,7 @@ final class TemplateExpander {
      *
      * @param document the composed suite document; must not be {@code null}
      * @param templates where templates are found; must not be {@code null}
+     * @param includes what reads the files a template includes; must not be {@code null}
      * @param origin what to call the document in an error, or {@code null}
      * @param warnings what each warning is passed to; must not be {@code null}
      * @return the document with its template calls expanded; never {@code null}
@@ -356,7 +374,11 @@ final class TemplateExpander {
      *         throws propagates as it is
      */
     static YamlDocument expand(
-            YamlDocument document, TemplateSource templates, String origin, Consumer<String> warnings) {
+            YamlDocument document,
+            TemplateSource templates,
+            IncludeSource includes,
+            String origin,
+            Consumer<String> warnings) {
         if (document.root() instanceof Map<?, ?> root && root.containsKey(SuiteKeys.CASES)) {
             throw LoaderErrors.at(
                     origin,
@@ -371,7 +393,7 @@ final class TemplateExpander {
         if (!callsTemplate(document.root())) {
             return document;
         }
-        return new Walk(templates, origin, warnings).suiteDocument(document);
+        return new Walk(templates, includes, origin, warnings).suiteDocument(document);
     }
 
     /**
@@ -557,14 +579,16 @@ final class TemplateExpander {
     private static final class Walk {
 
         private final TemplateSource templates;
+        private final IncludeSource includes;
         private final String origin;
         private final Consumer<String> warnings;
         private final Map<String, Template> found = new HashMap<>();
         /** How many values the substitutions so far have produced. */
         private int producedValues;
 
-        Walk(TemplateSource templates, String origin, Consumer<String> warnings) {
+        Walk(TemplateSource templates, IncludeSource includes, String origin, Consumer<String> warnings) {
             this.templates = templates;
+            this.includes = includes;
             this.origin = origin;
             this.warnings = warnings;
         }
@@ -1573,7 +1597,7 @@ final class TemplateExpander {
             var callPosition = scope.document().positions().at(callPointer);
             YamlDocument composed;
             try {
-                composed = YamlComposer.compose(source.content(), YamlLimits.TEMPLATE);
+                composed = YamlComposer.compose(source.content(), YamlLimits.TEMPLATE, source.origin(), includes);
             } catch (BratException e) {
                 var usedAt = callPosition
                         .map(position -> ", " + USED + " at " + position.render(origin, source.origin()))
@@ -1901,9 +1925,9 @@ final class TemplateExpander {
     }
 
     /**
-     * {@code position}, in the template at {@code templateOrigin}, used at {@code call}: one step
-     * {@value #USED} at the call itself, then the steps of the call's own chain, so a call that stands in a
-     * template adds each call around it, innermost first.
+     * {@code position}, in the template at {@code templateOrigin} or in the file it names, used at {@code call}:
+     * one step {@value #USED} at the call itself, then the steps of the call's own chain, so a call that stands in
+     * a template adds each call around it, innermost first.
      */
     static SourcePosition placed(SourcePosition position, String templateOrigin, Optional<SourcePosition> call) {
         return placed(position, templateOrigin, USED, call);
@@ -1916,7 +1940,7 @@ final class TemplateExpander {
      */
     static SourcePosition placed(
             SourcePosition position, String templateOrigin, String relation, Optional<SourcePosition> call) {
-        var inFile = position.inFile(templateOrigin);
+        var inFile = position.file() == null ? position.inFile(templateOrigin) : position;
         if (call.isEmpty()) {
             return inFile;
         }

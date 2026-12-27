@@ -17,7 +17,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import dev.pbroman.brat.core.exception.BratException;
-import dev.pbroman.brat.core.loader.TemplateDocument;
+import dev.pbroman.brat.core.loader.SourceDocument;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -87,7 +87,7 @@ class TemplateSearchPathTest {
         var result = underTest.find("temp-user");
 
         // then
-        assertThat(result).map(TemplateDocument::origin).contains("classpath:templates/temp-user.brat-template.yaml");
+        assertThat(result).map(SourceDocument::origin).contains("classpath:templates/temp-user.brat-template.yaml");
     }
 
     @Test
@@ -149,7 +149,7 @@ class TemplateSearchPathTest {
         var result = underTest.find("temp-user");
 
         // then
-        assertThat(result).contains(new TemplateDocument(TEMPLATE, "file:" + file));
+        assertThat(result).contains(new SourceDocument(TEMPLATE, "file:" + file));
     }
 
     @Test
@@ -162,7 +162,7 @@ class TemplateSearchPathTest {
         var result = underTest.find("temp-user");
 
         // then
-        assertThat(result).contains(new TemplateDocument(TEMPLATE, "file:" + file));
+        assertThat(result).contains(new SourceDocument(TEMPLATE, "file:" + file));
     }
 
     @Test
@@ -176,7 +176,7 @@ class TemplateSearchPathTest {
         var result = underTest.find("acme/problem-json");
 
         // then
-        assertThat(result).map(TemplateDocument::origin).contains("file:" + file);
+        assertThat(result).map(SourceDocument::origin).contains("file:" + file);
     }
 
     @Test
@@ -193,7 +193,7 @@ class TemplateSearchPathTest {
         var result = underTest.find("temp-user");
 
         // then
-        assertThat(result).map(TemplateDocument::origin).contains("file:" + beside);
+        assertThat(result).map(SourceDocument::origin).contains("file:" + beside);
     }
 
     @Test
@@ -208,7 +208,7 @@ class TemplateSearchPathTest {
         var result = underTest.find("temp-user");
 
         // then
-        assertThat(result).map(TemplateDocument::origin).contains("file:" + shared);
+        assertThat(result).map(SourceDocument::origin).contains("file:" + shared);
     }
 
     @Test
@@ -229,7 +229,7 @@ class TemplateSearchPathTest {
         var result = underTest.find("temp-user");
 
         // then
-        assertThat(result).map(TemplateDocument::origin).contains("file:" + second);
+        assertThat(result).map(SourceDocument::origin).contains("file:" + second);
     }
 
     @Test
@@ -243,8 +243,8 @@ class TemplateSearchPathTest {
 
         // then
         assertThat(result)
-                .contains(new TemplateDocument(
-                        TEMPLATE, "classpath:brat/templates/acme/problem-json.brat-template.yaml"));
+                .contains(
+                        new SourceDocument(TEMPLATE, "classpath:brat/templates/acme/problem-json.brat-template.yaml"));
     }
 
     @Test
@@ -258,7 +258,7 @@ class TemplateSearchPathTest {
 
         // then
         assertThat(result)
-                .map(TemplateDocument::origin)
+                .map(SourceDocument::origin)
                 .contains("classpath:suites/templates/temp-user.brat-template.yaml");
     }
 
@@ -272,7 +272,7 @@ class TemplateSearchPathTest {
         var result = underTest.find("temp-user");
 
         // then
-        assertThat(result).map(TemplateDocument::origin).contains("classpath:company/temp-user.brat-template.yaml");
+        assertThat(result).map(SourceDocument::origin).contains("classpath:company/temp-user.brat-template.yaml");
     }
 
     @Test
@@ -314,7 +314,7 @@ class TemplateSearchPathTest {
         var result = underTest.find("temp-user");
 
         // then
-        assertThat(result).map(TemplateDocument::origin).contains("file:" + shared);
+        assertThat(result).map(SourceDocument::origin).contains("file:" + shared);
     }
 
     @Test

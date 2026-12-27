@@ -79,7 +79,8 @@ public final class LaunchReader {
      *         resolved location, so a bare path in the suite — a body file, say — resolves next to
      *         the suite file, in the same medium.</li>
      * </ol>
-     * Nothing is run, and no file a suite names is read here.
+     * Nothing is run. Of the files a suite names, those it includes are read here, by an
+     * {@link IncludeReader}; a body file is not.
      *
      * @param launch the launch to read; must not be {@code null}
      * @return the suite and its environment, joined
@@ -102,7 +103,7 @@ public final class LaunchReader {
         Require.nonNull(launch, "The launch to read must not be null");
         var location = suiteLocation(launch.suite());
         var templates = templatesOf(location, launch);
-        var suite = loader.load(ResourceReader.readFileToString(location), location, templates);
+        var suite = loader.load(ResourceReader.readFileToString(location), location, templates, includes());
         Environment environment;
         if (launch.environment() != null) {
             environment = environmentReader.read(environmentBeside(location, launch.environment()), launch.params());
@@ -130,7 +131,7 @@ public final class LaunchReader {
         Require.nonNull(launch, "The launch to expand must not be null");
         var location = suiteLocation(launch.suite());
         var templates = templatesOf(location, launch);
-        return loader.expand(ResourceReader.readFileToString(location), location, templates);
+        return loader.expand(ResourceReader.readFileToString(location), location, templates, includes());
     }
 
     /**
@@ -254,5 +255,10 @@ public final class LaunchReader {
     private static boolean isSuiteFile(Path file) {
         var name = fileName(file);
         return SUITE_EXTENSIONS.stream().anyMatch(name::endsWith);
+    }
+
+    /** What reads the files a launched suite includes, with the class loader its templates are found with. */
+    private static IncludeReader includes() {
+        return new IncludeReader(ResourceReader.class.getClassLoader());
     }
 }

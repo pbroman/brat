@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Optional;
 
 import dev.pbroman.brat.core.exception.BratException;
-import dev.pbroman.brat.core.loader.TemplateDocument;
+import dev.pbroman.brat.core.loader.SourceDocument;
 import dev.pbroman.brat.core.loader.TemplateSource;
 import dev.pbroman.brat.core.util.Require;
 import dev.pbroman.brat.core.util.ResourceReader;
@@ -107,7 +107,7 @@ public final class TemplateSearchPath implements TemplateSource {
      *         remove one; or if the file found cannot be read, naming it
      */
     @Override
-    public Optional<TemplateDocument> find(String name) {
+    public Optional<SourceDocument> find(String name) {
         for (String place : places) {
             var origins = new ArrayList<String>();
             for (String extension : TEMPLATE_EXTENSIONS) {
@@ -124,7 +124,7 @@ public final class TemplateSearchPath implements TemplateSource {
             if (!origins.isEmpty()) {
                 var origin = origins.getFirst();
                 var template = ResourceReader.readFileToString(origin, classLoader);
-                return Optional.of(new TemplateDocument(template, origin));
+                return Optional.of(new SourceDocument(template, origin));
             }
         }
         return Optional.empty();

@@ -372,4 +372,32 @@ class ResourceReaderTest {
     private ClassLoader isolatedLoader() throws IOException {
         return new URLClassLoader(new URL[] {tempDir.toUri().toURL()}, null);
     }
+
+    // --- resolve: dot segments ---
+
+    @Test
+    void resolve_takesDotSegmentsOutOnTheClasspath() {
+        // when / then
+        assertThat(ResourceReader.resolve("../shared/./user.json", "classpath:suites/users.yaml"))
+                .isEqualTo("classpath:shared/user.json");
+        assertThat(ResourceReader.resolve("../shared/user.json", "suites/users.yaml"))
+                .isEqualTo("shared/user.json");
+        assertThat(ResourceReader.resolve("classpath:a/../user.json", null)).isEqualTo("classpath:user.json");
+        assertThat(ResourceReader.resolve("../templates/", "classpath:suites/users.yaml"))
+                .isEqualTo("classpath:templates/");
+    }
+
+    @Test
+    void resolve_keepsAParentSegmentThatLeavesTheClasspath() {
+        // when / then
+        assertThat(ResourceReader.resolve("../../user.json", "classpath:suites/users.yaml"))
+                .isEqualTo("classpath:../user.json");
+    }
+
+    @Test
+    void resolve_leavesDotSegmentsToTheFilesystem() {
+        // when / then
+        assertThat(ResourceReader.resolve("../shared/user.json", "file:/srv/suites/users.yaml"))
+                .isEqualTo("file:/srv/suites/../shared/user.json");
+    }
 }

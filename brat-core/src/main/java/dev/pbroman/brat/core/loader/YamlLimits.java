@@ -27,6 +27,9 @@ public record YamlLimits(String documentName, int maxMegabytes, int maxAliases) 
     /** The limits a template file is read within: those of a suite, under its own name. */
     public static final YamlLimits TEMPLATE = new YamlLimits("The template document", 3, 50);
 
+    /** The limits an included file is read within: those of a suite, under its own name. */
+    public static final YamlLimits INCLUDED = new YamlLimits("The included document", 3, 50);
+
     /**
      * Checks the limits.
      *

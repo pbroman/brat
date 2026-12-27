@@ -281,6 +281,16 @@ class InterpolatorUtilsTest {
     }
 
     @Test
+    void interpolatedBodyFile_mayLeaveTheSuitesDirectoryOnTheClasspath() {
+        // when
+        var outcome = InterpolatorUtils.interpolatedBodyFile(
+                "../resource-reader/greeting-latin1.txt", interpolation, withSuiteAt("classpath:suites/orders.yaml"));
+
+        // then
+        assertThat(outcome.reportingString()).startsWith("classpath:resource-reader/greeting-latin1.txt");
+    }
+
+    @Test
     void interpolatedBodyFile_yieldsEmptyContentForAnEmptyFile() throws IOException {
         // given
         var file = bodyDir.resolve("empty.json");

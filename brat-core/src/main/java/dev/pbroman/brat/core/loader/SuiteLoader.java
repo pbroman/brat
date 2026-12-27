@@ -44,9 +44,9 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
  * value may hold {@code ${...}} and is not knowable until the request that uses it.
  * <p>
  * Content is the primary input. A future UI editing a suite in memory has no file to point at, so
- * {@link #load(String, String, TemplateSource)} is the real entry point and anything file-shaped is a
- * wrapper over it. The templates a suite uses are content too, found through the {@link TemplateSource}
- * the caller passes.
+ * {@link #load(String, String, TemplateSource, IncludeSource)} is the real entry point and anything
+ * file-shaped is a wrapper over it. The templates a suite uses and the files it includes are content too, got
+ * through the {@link TemplateSource} and the {@link IncludeSource} the caller passes.
  * <p>
  * Seven steps. The first five are the expansion stage, {@link SuiteExpander}, which yields the tree
  * binding sees; the first two of those are {@link YamlComposer}'s — Jackson cannot resolve anchors and does
@@ -54,7 +54,8 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
  * <ol>
  *   <li><strong>compose</strong> the text with snakeyaml, keeping the source marks;</li>
  *   <li><strong>convert</strong> that node tree into plain maps and lists, indexing where each value
- *       sat and rejecting a key written twice — both of which are only possible here;</li>
+ *       sat, rejecting a key written twice — both of which are only possible here — and putting each file
+ *       {@code !include} names in its place;</li>
  *   <li><strong>expand templates</strong>, splicing each template a {@code requests} or {@code assertions}
  *       list calls in where it is called, after substituting the args the call gives for the template's
  *       placeholders, expanding the calls inside it, and merging the call's other keys over it; the index
@@ -128,6 +129,21 @@ public final class SuiteLoader {
     }
 
     /**
+     * Loads a suite that includes no files: as {@link #load(String, String, TemplateSource, IncludeSource)} with
+     * {@link IncludeSource#NONE}.
+     *
+     * @param yaml the document content
+     * @param origin what to call this document in an error, or {@code null}
+     * @param templates where the templates the document uses are found; must not be {@code null}
+     * @return as the longer form returns
+     * @throws BratException in every case the longer form does, and at any {@code !include} in the document or a
+     *         template it uses
+     */
+    public Suite load(String yaml, String origin, TemplateSource templates) {
+        return load(yaml, origin, templates, IncludeSource.NONE);
+    }
+
+    /**
      * Loads a suite from document content, finding the templates it uses in {@code templates}.
      *
      * @param yaml the document content
@@ -136,6 +152,8 @@ public final class SuiteLoader {
      *        errors carry a position but no name
      * @param templates where the templates the document uses are found; must not be {@code null}.
      *        {@link TemplateSource#NONE} for a document that may use none
+     * @param includes what reads the files the document and its templates include; must not be {@code null}.
+     *        {@link IncludeSource#NONE} for a document that may include none
      * @return the bound suite, guaranteed <em>addressable</em>: every node has a name, sibling names
      *         are unique, no name holds a {@code /}, and no two requests share an authored {@code id}.
      *         Every {@code auth} has a type, and one without {@code ${...}} is a type this loader knows
@@ -163,41 +181,66 @@ public final class SuiteLoader {
      *         anything the template source throws.
      *         An error about a value written in a template names the template's file, then where it was
      *         used. An unquoted placeholder ({@code b: {{status}}}) left in the suite, outside any template,
-     *         saying the file is not a template. Also if {@code templates} is {@code null}
+     *         saying the file is not a template. An {@code !include} without a path, or with <code>${</code> or
+     *         <code>{{</code> in it; one whose file {@code includes} cannot read; and a file that is not valid
+     *         YAML, is empty, too large or holds a tag, naming the file and where it was included. Also if
+     *         {@code templates} or {@code includes} is {@code null}
      */
-    public Suite load(String yaml, String origin, TemplateSource templates) {
+    public Suite load(String yaml, String origin, TemplateSource templates, IncludeSource includes) {
+        Require.nonNull(includes, "The source of included files must not be null");
         Require.nonNull(templates, "The template source must not be null");
-        var document = SuiteExpander.expand(yaml, origin, templates, protocols);
+        var document = SuiteExpander.expand(yaml, origin, templates, includes, protocols);
         var suite = bind(document, origin);
         SuiteChecks.check(suite, document, origin, authTypes);
         return suite;
     }
 
     /**
+     * Expands and prints a suite that includes no files: as {@link #expand(String, String, TemplateSource,
+     * IncludeSource)} with {@link IncludeSource#NONE}.
+     *
+     * @param yaml the document content
+     * @param origin what to call this document in an error, or {@code null}
+     * @param templates where the templates the document uses are found; must not be {@code null}
+     * @return as the longer form returns
+     * @throws BratException in every case the longer form does, and at any {@code !include} in the document or a
+     *         template it uses
+     */
+    public String expand(String yaml, String origin, TemplateSource templates) {
+        return expand(yaml, origin, templates, IncludeSource.NONE);
+    }
+
+    /**
      * Expands a suite document — its templates, its cases and its {@code defaults:} — and prints the result
      * as YAML, without binding it.
      * <p>
-     * The expansion is the one {@link #load(String, String, TemplateSource)} binds: the same templates found
-     * in {@code templates}, the same values, the same errors up to binding. Nothing is bound and no rule of a
-     * bound suite is checked, so a document that expands but would not load is printed. The text is YAML a
-     * suite author can read and save: a header comment naming the document, then the expanded tree in block
-     * style, with a comment line above each value that came from somewhere other than the value holding it —
-     * a template, a case, a {@code defaults:} block — saying where it was written, as a load error would.
-     * Loaded with no template source, the text gives the same suite; expanded again, the same values.
+     * The expansion is the one {@link #load(String, String, TemplateSource, IncludeSource)} binds: the same
+     * templates found in {@code templates}, the same values, the same errors up to binding. Nothing is bound and no
+     * rule of a bound suite is checked, so a document that expands but would not load is printed. The text is YAML
+     * a suite author can read and save: a header comment naming the document, then the expanded tree in block
+     * style, with a comment line above each value that came from somewhere other than the value holding it — a
+     * template, a case, a {@code defaults:} block — saying where it was written, as a load error would. Loaded with
+     * no template source and no include source, the text gives the same suite; expanded again, the same values.
      *
      * @param yaml the document content
      * @param origin what to call this document in the header and in an error, or {@code null}
      * @param templates where the templates the document uses are found; must not be {@code null}.
      *        {@link TemplateSource#NONE} for a document that may use none
+     * @param includes what reads the files the document and its templates include; must not be {@code null}.
+     *        {@link IncludeSource#NONE} for a document that may include none
      * @return the expanded document as YAML; never {@code null}
-     * @throws BratException for everything {@link #load(String, String, TemplateSource)} rejects before
+     * @throws BratException for everything {@link #load(String, String, TemplateSource, IncludeSource)} rejects before
      *         binding: the document itself, {@code defaults:}, {@code !remove}, a template call and the
      *         template it uses, cases, an unquoted placeholder left in the suite, and anything the template
-     *         source throws, each as described there. Also if {@code templates} is {@code null}
+     *         source throws, each as described there. An {@code !include} without a path, or with <code>${</code>
+     *         or <code>{{</code> in it; one whose file {@code includes} cannot read; and a file that is not valid
+     *         YAML, is empty, too large or holds a tag, naming the file and where it was included. Also if
+     *         {@code templates} or {@code includes} is {@code null}
      */
-    public String expand(String yaml, String origin, TemplateSource templates) {
+    public String expand(String yaml, String origin, TemplateSource templates, IncludeSource includes) {
+        Require.nonNull(includes, "The source of included files must not be null");
         Require.nonNull(templates, "The template source must not be null");
-        return ExpandedSuitePrinter.print(SuiteExpander.expand(yaml, origin, templates, protocols), origin);
+        return ExpandedSuitePrinter.print(SuiteExpander.expand(yaml, origin, templates, includes, protocols), origin);
     }
 
     /**
@@ -347,7 +390,7 @@ public final class SuiteLoader {
     }
 
     /**
-     * Equivalent to {@link #load(String, String, TemplateSource)} with {@link TemplateSource#NONE}: a
+     * Equivalent to {@link #load(String, String, TemplateSource, IncludeSource)} with {@link TemplateSource#NONE}: a
      * document that uses a template fails, saying it was loaded without a template source.
      *
      * @param yaml the document content
@@ -359,7 +402,7 @@ public final class SuiteLoader {
     }
 
     /**
-     * Equivalent to {@link #load(String, String, TemplateSource)} with no origin and
+     * Equivalent to {@link #load(String, String, TemplateSource, IncludeSource)} with no origin and
      * {@link TemplateSource#NONE}.
      *
      * @param yaml the document content

@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.JacksonUtils;
@@ -29,6 +30,8 @@ import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
 import org.snakeyaml.engine.v2.nodes.*;
 import org.snakeyaml.engine.v2.resolver.ScalarResolver;
 import org.snakeyaml.engine.v2.schema.CoreSchema;
+
+import static dev.pbroman.brat.core.util.Constants.TOKEN_PREFIX;
 
 /**
  * Turns YAML text into plain values — maps, lists, text, numbers, booleans and nulls — that Jackson
@@ -52,8 +55,30 @@ public final class YamlComposer {
     /** How YAML 1.2's core schema reads a plain scalar with no tag, as the documents are composed. */
     private static final ScalarResolver RESOLVER = new CoreSchema().getScalarResolver();
 
+    /** The tag a suite or a template includes a file with. */
+    static final String INCLUDE_TAG = "!include";
+
+    /** The step of an included value's position to where it was included. */
+    static final String INCLUDED = "included";
+
+    /** The most values the files one document includes may hold together. */
+    static final int MAX_INCLUDED_VALUES = 1_000_000;
+
     private YamlComposer() {
         // utility class
+    }
+
+    /**
+     * Composes a document that includes no files: {@link #compose(String, YamlLimits, String, IncludeSource)}
+     * with no origin and {@link IncludeSource#NONE}.
+     *
+     * @param yaml the document content
+     * @param limits the limits to read it within, and its name in messages; must not be {@code null}
+     * @return the converted document and its position index
+     * @throws BratException in every case the longer form does, and at any {@code !include}
+     */
+    static YamlDocument compose(String yaml, YamlLimits limits) {
+        return compose(yaml, limits, null, IncludeSource.NONE);
     }
 
     /**
@@ -70,7 +95,15 @@ public final class YamlComposer {
      * document is a plausible accident and an unexplained parser error is not a useful thing to hand
      * its author. Recursive keys are never allowed.
      * <p>
-     * <strong>{@code !remove}</strong>, the suite grammar's one tag, becomes {@link RemoveMarker} wherever
+     * <strong>{@code !include <path>}</strong>, as a value anywhere, becomes the content of that file, as if it
+     * had been written in place. {@code includes} reads the file; it is JSON or YAML and composed as this
+     * document is, within {@link YamlLimits#INCLUDED}, so any value may come of it, {@code null} included. It
+     * takes no tags of its own, so an included file includes none. Its values are indexed
+     * under the pointers they have here, each placed in the file and {@value #INCLUDED} at the
+     * {@code !include}: {@code file:/work/expected/user.json line 3, column 5, included at line 9, column 12}.
+     * So is the value as a whole, rather than at its key.
+     * <p>
+     * <strong>{@code !remove}</strong> becomes {@link RemoveMarker} wherever
      * it is written with nothing after it ({@code key: !remove}). Whether it is allowed there is for the
      * merges that consume it to decide; this only recognises it.
      * <p>
@@ -78,7 +111,7 @@ public final class YamlComposer {
      * tag ({@code !remvoe}, {@code !secret x}), and a core tag that changes what the value is ({@code !!str 5},
      * {@code !!bool maybe}, {@code !!int abc}). A core tag naming what YAML gives the value untagged anyway
      * ({@code !!str "x"}, {@code !!int 5}, {@code !!map {a: 1}}) cannot be told from no tag, and is accepted.
-     * {@code !remove} is refused on a key: it removes a value, and a key is none.
+     * {@code !remove} and {@code !include} are refused on a key.
      * <p>
      * <strong>An unquoted placeholder</strong> written as a value — {@code b: {{status}}}, which YAML reads
      * as a mapping whose one key is a mapping — becomes an {@link UnquotedPlaceholder} holding what was
@@ -94,6 +127,8 @@ public final class YamlComposer {
      *
      * @param yaml the document content
      * @param limits the limits to read it within, and its name in messages; must not be {@code null}
+     * @param origin the document's location, which an included path is relative to, or {@code null}
+     * @param includes what reads an included file; must not be {@code null}
      * @return the converted document and its position index
      * @throws BratException if the document is empty ({@code <documentName> is empty}); if it is not
      *         valid YAML ({@code <documentName> is not valid YAML: <the engine's reason> at line L, column
@@ -103,34 +138,70 @@ public final class YamlComposer {
      *         {@code !remove} — a value, even {@code ""}, a mapping or a list — saying that it takes no
      *         value, and where it sat; or if a key is a mapping or a list, where it sat — for an unquoted
      *         placeholder ({@code {{user}}: …}) saying it must be quoted to be a key in a template and
-     *         that a suite takes no placeholders, otherwise that a key must be text; or at a tag other than
-     *         {@code !remove}, naming the tag as written and where it sat, saying {@code !remove} is the only
-     *         tag a suite or a template takes and that a value is made text by quoting it; or at {@code !remove} on a
-     *         key, saying it is written after the key
+     *         that a suite takes no placeholders, otherwise that a key must be text; or at any other tag, naming the
+     *         tag as written and where it sat, saying which tags a suite or a template takes and that a value is
+     *         made text by quoting it; or at {@code !remove} or {@code !include} on a key, saying it is written
+     *         after the key.
+     *         <p>
+     *         At an {@code !include}, each naming where it sat: if it is written on anything but a path — on a
+     *         mapping or a list, or with nothing after it; if the path holds <code>${</code>, saying the file is
+     *         read before that has a value; if it holds <code>{{</code>, saying to include the file in the call's
+     *         {@code args} instead; if {@code includes} throws, naming the path as written and its reason; if the
+     *         files this document includes hold more than {@value #MAX_INCLUDED_VALUES} values together, naming
+     *         the limit; or if the file is refused for any reason above, or holds a tag, naming its origin before
+     *         the reason: {@code Cannot include '<path>' at line L, column C: <origin>: <reason>}. Also if
+     *         {@code limits} or {@code includes} is {@code null}
      */
-    static YamlDocument compose(String yaml, YamlLimits limits) {
-        return compose(yaml, limits, true);
+    static YamlDocument compose(String yaml, YamlLimits limits, String origin, IncludeSource includes) {
+        Require.nonNull(includes, "The source of included files must not be null");
+        return compose(yaml, limits, Grammar.SUITE, new Including(origin, includes, new AtomicInteger()));
     }
 
-    private static YamlDocument compose(String yaml, YamlLimits limits, boolean suiteGrammar) {
+    private static YamlDocument compose(String yaml, YamlLimits limits, Grammar grammar, Including including) {
         var node = composeNode(yaml, limits);
-        var context = new Context(new LinkedHashMap<>(), new LinkedHashSet<>(), suiteGrammar);
+        var context = new Context(new LinkedHashMap<>(), new LinkedHashSet<>(), grammar, including);
         var root = convert(node, "", context);
         return new YamlDocument(root, new SourceIndex(context.positions()), Set.copyOf(context.writtenNulls()));
     }
+
+    /** What a document may hold beyond plain YAML. */
+    private enum Grammar {
+        /** Nothing: local tags are ignored. */
+        PLAIN,
+        /** What a suite or a template may: {@code !include}, {@code !remove}, unquoted placeholders. */
+        SUITE,
+        /** What an included file may: unquoted placeholders, and no tags. */
+        INCLUDED
+    }
+
+    /**
+     * What a document's {@code !include}s need.
+     *
+     * @param origin the document's location, or {@code null}
+     * @param source what reads the files
+     * @param values how many values the files included so far hold, added to
+     */
+    private record Including(String origin, IncludeSource source, AtomicInteger values) {}
 
     /**
      * What one conversion builds and how it reads the document.
      *
      * @param positions the index being built, added to
      * @param writtenNulls the pointers of the nulls written out, added to
-     * @param suiteGrammar whether the suite grammar — {@code !remove}, unquoted placeholders — is recognised
+     * @param grammar what is recognised beyond plain YAML
+     * @param including what its {@code !include}s need; {@code null} for any grammar but {@link Grammar#SUITE}
      */
-    private record Context(Map<String, SourcePosition> positions, Set<String> writtenNulls, boolean suiteGrammar) {
+    private record Context(
+            Map<String, SourcePosition> positions, Set<String> writtenNulls, Grammar grammar, Including including) {
+
+        /** Whether the document is a suite, a template, or part of one. */
+        boolean suiteGrammar() {
+            return grammar != Grammar.PLAIN;
+        }
 
         /** A context for converting a key: what it records is thrown away, and no grammar is recognised. */
         static Context forKey() {
-            return new Context(new LinkedHashMap<>(), new LinkedHashSet<>(), false);
+            return new Context(new LinkedHashMap<>(), new LinkedHashSet<>(), Grammar.PLAIN, null);
         }
     }
 
@@ -138,8 +209,8 @@ public final class YamlComposer {
      * Composes {@code yaml} and converts it, as {@link #compose(String, YamlLimits)} does, returning
      * only the value: for a reader that needs the document but not where each part of it sat.
      * <p>
-     * It is for documents that are not suites, so {@code !remove} means nothing here: like any local tag
-     * ({@code !x}), it is ignored, and the scalar it is written on converts as it would without it. Nor is
+     * It is for documents that are not suites, so {@code !remove} and {@code !include} mean nothing here: like
+     * any local tag ({@code !x}), they are ignored, and what they are written on converts as it would without. Nor is
      * an unquoted placeholder recognised: written as a value, it is a mapping whose key is a mapping, refused
      * as any such key is.
      *
@@ -150,7 +221,7 @@ public final class YamlComposer {
      * @throws BratException in every case {@link #compose(String, YamlLimits)} does, its tags aside
      */
     public static Object tree(String yaml, YamlLimits limits) {
-        return compose(yaml, limits, false).root();
+        return compose(yaml, limits, Grammar.PLAIN, null).root();
     }
 
     /**
@@ -252,11 +323,14 @@ public final class YamlComposer {
         node.getStartMark()
                 .map(YamlComposer::positionOf)
                 .ifPresent(p -> context.positions().put(pointer, p));
-        if (context.suiteGrammar() && RemoveMarker.TAG.equals(node.getTag().getValue())) {
+        if (context.grammar() == Grammar.SUITE && hasTag(node, INCLUDE_TAG)) {
+            return convertInclude(node, pointer, context);
+        }
+        if (context.grammar() == Grammar.SUITE && hasTag(node, RemoveMarker.TAG)) {
             return convertRemoveTag(node);
         }
         if (context.suiteGrammar()) {
-            rejectTag(node);
+            rejectTag(node, context.grammar());
         }
         if (context.suiteGrammar() && node instanceof MappingNode mapping && keyedByAMapping(mapping)) {
             var placeholder = unquotedPlaceholder(mapping);
@@ -295,7 +369,7 @@ public final class YamlComposer {
                 throw keyNotText(tuple.getKeyNode());
             }
             if (context.suiteGrammar()) {
-                rejectKeyTag(tuple.getKeyNode());
+                rejectKeyTag(tuple.getKeyNode(), context.grammar());
             }
             // A key is converted into an index of its own: recorded under the mapping's pointer, each key
             // would overwrite where the mapping itself begins.
@@ -308,7 +382,11 @@ public final class YamlComposer {
             result.put(key, convert(tuple.getValueNode(), entryPointer, context));
             // An entry begins at its key, and that is where an author looks when told a key is
             // unknown, duplicated or missing. Recorded after the recursion so it wins over the value's
-            // own position, which for a nested block is the line below.
+            // own position, which for a nested block is the line below. An included value keeps its own: it
+            // sits in another file, and names this line as where it was included.
+            if (context.grammar() == Grammar.SUITE && hasTag(tuple.getValueNode(), INCLUDE_TAG)) {
+                continue;
+            }
             tuple.getKeyNode()
                     .getStartMark()
                     .map(YamlComposer::positionOf)
@@ -334,38 +412,134 @@ public final class YamlComposer {
         return result;
     }
 
+    /** Whether {@code tag} is written on {@code node}. */
+    private static boolean hasTag(Node node, String tag) {
+        return tag.equals(node.getTag().getValue());
+    }
+
     /**
-     * Rejects a node whose tag is not the one YAML gives it untagged, {@code !remove} aside: a tag written
-     * on it that changes, or could change, what it is.
+     * Reads the file an {@code !include} names, and converts it as the value it stands for: checks the path,
+     * adds the file's values to those counted, and indexes them and its written nulls under {@code pointer}.
      *
-     * @param node a node of a suite or a template document
+     * @param node the node tagged {@code !include}
+     * @param pointer its JSON Pointer
+     * @param context what is built, and how the document is read
+     * @return the file's root value
+     * @throws BratException at an {@code !include}, as {@link #compose(String, YamlLimits, String, IncludeSource)}
+     *         says
+     */
+    private static Object convertInclude(Node node, String pointer, Context context) {
+        var path = includedPath(node);
+        var including = context.including();
+        SourceDocument file;
+        YamlDocument document;
+        try {
+            file = including.source().read(path, including.origin());
+            document = composeIncluded(file);
+        } catch (BratException e) {
+            throw new BratException("Cannot include '" + path + "'" + at(node) + ": " + e.getMessage(), e);
+        }
+        var includedAt = positionOf(node.getStartMark().orElseThrow()).inFile(including.origin());
+        var positions = document.positions().asMap();
+        if (including.values().addAndGet(positions.size()) > MAX_INCLUDED_VALUES) {
+            throw new BratException("The files this document includes hold more than " + MAX_INCLUDED_VALUES
+                    + " values together, reached with '" + path + "'" + at(node));
+        }
+        for (var entry : positions.entrySet()) {
+            context.positions()
+                    .put(
+                            pointer + entry.getKey(),
+                            entry.getValue().inFile(file.origin()).via(INCLUDED, includedAt));
+        }
+        for (var writtenNull : document.writtenNulls()) {
+            context.writtenNulls().add(pointer + writtenNull);
+        }
+        return document.root();
+    }
+
+    /**
+     * Composes an included file.
+     *
+     * @param file the file
+     * @return the document, its positions not placed in the file yet
+     * @throws BratException if the file is refused, its origin before the reason
+     */
+    private static YamlDocument composeIncluded(SourceDocument file) {
+        try {
+            return compose(file.content(), YamlLimits.INCLUDED, Grammar.INCLUDED, null);
+        } catch (BratException e) {
+            throw new BratException(file.origin() + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * The path an {@code !include} names.
+     *
+     * @param node the node tagged {@code !include}
+     * @return the path as written; never blank
+     * @throws BratException if the node is no scalar or a blank one, or its path holds <code>${</code> or
+     *         <code>{{</code>
+     */
+    private static String includedPath(Node node) {
+        if (!(node instanceof ScalarNode scalar) || scalar.getValue().isBlank()) {
+            throw new BratException("'" + INCLUDE_TAG + "' takes the path of a file" + at(node) + ", as in 'b: "
+                    + INCLUDE_TAG + " expected/user.json'");
+        }
+        var path = scalar.getValue();
+        if (path.contains(TOKEN_PREFIX)) {
+            throw new BratException("'" + INCLUDE_TAG + "' with '" + TOKEN_PREFIX + "' in its path" + at(node)
+                    + ": the file is read when the suite loads, before that has a value");
+        }
+        if (path.contains(Placeholders.OPENING)) {
+            throw new BratException("'" + INCLUDE_TAG + "' with '" + Placeholders.OPENING + "' in its path" + at(node)
+                    + ": the file is read before the template is filled in. Include the file in the call's '"
+                    + SuiteKeys.ARGS + "' instead, and pass it on as an arg");
+        }
+        return path;
+    }
+
+    /**
+     * Rejects a node whose tag is not the one YAML gives it untagged: a tag written on it that changes, or
+     * could change, what it is.
+     *
+     * @param node a node of a suite, a template or an included file, its own tags handled already
+     * @param grammar what the document may hold
      * @throws BratException naming the tag as written and where it sat
      */
-    private static void rejectTag(Node node) {
+    private static void rejectTag(Node node, Grammar grammar) {
         var tag = node.getTag();
-        if (RemoveMarker.TAG.equals(tag.getValue()) || tag.equals(untagged(node))) {
+        if (tag.equals(untagged(node))) {
             return;
         }
         var written = tag.getValue().startsWith(Tag.PREFIX)
                 ? "!!" + tag.getValue().substring(Tag.PREFIX.length())
                 : tag.getValue();
-        throw new BratException("Unknown tag '" + written + "'" + at(node) + ". '" + RemoveMarker.TAG
-                + "' is the only tag a suite or a template takes; to make a value text, quote it");
+        if (grammar == Grammar.INCLUDED) {
+            throw new BratException("The tag '" + written + "'" + at(node)
+                    + ". An included file takes no tags; to make a value text, quote it");
+        }
+        throw new BratException("Unknown tag '" + written + "'" + at(node) + ". A suite or a template takes '"
+                + INCLUDE_TAG + "' and '" + RemoveMarker.TAG + "'; to make a value text, quote it");
     }
 
     /**
-     * Rejects a key holding any tag {@link #rejectTag} rejects, and {@code !remove} too: a key is not a value
-     * that can be removed.
+     * Rejects a key holding any tag {@link #rejectTag} rejects, saying of {@code !remove} and {@code !include}
+     * in a suite or a template that they are written after the key.
      *
-     * @param key a key of a suite or a template document
+     * @param key a key of a suite, a template or an included file
+     * @param grammar what the document may hold
      * @throws BratException naming the tag and where it sat
      */
-    private static void rejectKeyTag(Node key) {
-        if (RemoveMarker.TAG.equals(key.getTag().getValue())) {
+    private static void rejectKeyTag(Node key, Grammar grammar) {
+        if (grammar == Grammar.SUITE && hasTag(key, INCLUDE_TAG)) {
+            throw new BratException("'" + INCLUDE_TAG + "' on a key" + at(key) + ". It stands for a value: write it"
+                    + " after the key, as in 'b: " + INCLUDE_TAG + " expected/user.json'");
+        }
+        if (grammar == Grammar.SUITE && hasTag(key, RemoveMarker.TAG)) {
             throw new BratException("'" + RemoveMarker.TAG + "' on a key" + at(key) + ". It removes a value: write it"
                     + " after the key, as in 'name: " + RemoveMarker.TAG + "'");
         }
-        rejectTag(key);
+        rejectTag(key, grammar);
     }
 
     /** The tag YAML gives {@code node} when nothing is written on it. */

@@ -15,6 +15,7 @@ import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 
 import dev.pbroman.brat.core.exception.BratException;
 
@@ -37,6 +38,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 public final class ResourceReader {
 
     /** The class loader a method given none resolves classpath locations with. */
+    private static final String PARENT_SEGMENT = "..";
+
     private static final ClassLoader OWN_CLASS_LOADER = ResourceReader.class.getClassLoader();
 
     private ResourceReader() {}
@@ -106,7 +109,7 @@ public final class ResourceReader {
      * Resolves {@code location} against the location of the suite document that named it.
      * <p>
      * A location carrying a {@code file:} or {@code classpath:} prefix is already absolute in its own
-     * medium and is returned unchanged. A <strong>bare</strong> location is relative to
+     * medium. A <strong>bare</strong> location is relative to
      * {@code suiteLocation}: everything up to and including its last {@code /} is kept and
      * {@code location} appended, so the result stays in the same medium the suite itself was loaded
      * from. A suite location naming no directory contributes its prefix alone, so
@@ -114,27 +117,57 @@ public final class ResourceReader {
      * suite location, carrying no prefix either, yields {@code location} unchanged.
      * <p>
      * A bare location is <em>always</em> relative, a leading {@code /} included — there is no bare
-     * spelling for an absolute path, and {@code file:} is how one is written. No normalisation is
-     * performed: a {@code ..} segment is passed to the underlying lookup as written, which the
-     * filesystem honours and the classloader does not.
+     * spelling for an absolute path, and {@code file:} is how one is written.
+     * <p>
+     * In a result on the classpath, {@code ..} and {@code .} segments are taken out, since a classloader need
+     * not know them: {@code ../shared/user.json} beside {@code classpath:suites/users.yaml} is
+     * {@code classpath:shared/user.json}. A {@code ..} with nothing before it stays, and names no resource. On
+     * the filesystem they are left as written, for the filesystem to follow.
      *
      * @param location the location as authored, after interpolation; must not be {@code null} or blank
      * @param suiteLocation the location the suite document was loaded from, prefix and all, or
      *        {@code null} when the suite came from no location — a document held in memory
-     * @return {@code location} unchanged if it carries a prefix; otherwise {@code suiteLocation}'s
-     *         own prefix and directory with {@code location} appended, either of which may be empty
+     * @return {@code location} if it carries a prefix; otherwise {@code suiteLocation}'s own prefix and
+     *         directory with {@code location} appended, either of which may be empty. On the classpath, without
+     *         the segments named above
      * @throws BratException if {@code location} is {@code null} or blank; or if {@code location} is
      *         bare and {@code suiteLocation} is {@code null}, since there is then nothing to resolve
      *         against — the message says so rather than guessing a working directory
      */
     public static String resolve(String location, String suiteLocation) {
         Require.nonBlank(location, "The location may not be blank");
-        if (location.startsWith(FILE_PREFIX) || location.startsWith(CLASSPATH_PREFIX)) {
-            return location;
+        if (prefixLength(location) > 0) {
+            return withoutDotSegments(location);
         }
         Require.nonNull(suiteLocation, String.format("The suiteLocation may not be null for location '%s'", location));
         var directoryEnd = suiteLocation.lastIndexOf('/') + 1;
-        return suiteLocation.substring(0, Math.max(prefixLength(suiteLocation), directoryEnd)) + location;
+        return withoutDotSegments(
+                suiteLocation.substring(0, Math.max(prefixLength(suiteLocation), directoryEnd)) + location);
+    }
+
+    /**
+     * A classpath {@code location} without its {@code .} segments, and without each {@code ..} and the segment
+     * before it. Any other segment is kept, an empty one included, so a directory keeps its last {@code /}.
+     *
+     * @param location the location, prefixed or bare
+     * @return the location; unchanged if it carries the {@code file:} prefix
+     */
+    private static String withoutDotSegments(String location) {
+        if (location.startsWith(FILE_PREFIX)) {
+            return location;
+        }
+        var prefix = location.substring(0, prefixLength(location));
+        var kept = new ArrayDeque<String>();
+        for (var segment : resourcePath(location).split("/", -1)) {
+            if (segment.equals(PARENT_SEGMENT)
+                    && !kept.isEmpty()
+                    && !kept.getLast().equals(PARENT_SEGMENT)) {
+                kept.removeLast();
+            } else if (!segment.equals(".")) {
+                kept.add(segment);
+            }
+        }
+        return prefix + String.join("/", kept);
     }
 
     /**

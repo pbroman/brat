@@ -529,8 +529,8 @@ class ExpandedSuitePrinterTest {
     private static YamlDocument expanded(String yaml, Map<String, String> templates) {
         TemplateSource source = name -> Optional.ofNullable(templates.get(name))
                 .map(content ->
-                        new TemplateDocument(content, "file:/work/api/templates/" + name + ".brat-template.yaml"));
-        return SuiteExpander.expand(yaml, ORIGIN, source, Set.of("http"), warning -> {});
+                        new SourceDocument(content, "file:/work/api/templates/" + name + ".brat-template.yaml"));
+        return SuiteExpander.expand(yaml, ORIGIN, source, IncludeSource.NONE, Set.of("http"), warning -> {});
     }
 
     /**
