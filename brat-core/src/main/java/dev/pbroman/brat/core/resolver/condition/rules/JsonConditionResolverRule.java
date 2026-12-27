@@ -18,11 +18,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
+import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
 
 import static dev.pbroman.brat.core.util.Constants.ARG_IGNORE;
+import static dev.pbroman.brat.core.util.Constants.ARG_MAX;
+import static dev.pbroman.brat.core.util.Constants.ARG_MIN;
 import static dev.pbroman.brat.core.util.Constants.CONTAINS;
 import static dev.pbroman.brat.core.util.Constants.CONTAINS_ANY_OF;
 import static dev.pbroman.brat.core.util.Constants.CONTAINS_EXACTLY;
@@ -48,8 +50,10 @@ import static java.util.stream.Collectors.toSet;
  * It answers only when {@code a} is a {@link Map} or a {@link List}, which is what lets it share func
  * names with the string rule: {@code contains} on text is the string rule's, {@code contains} on a
  * sequence is this one's, and the operand decides. Its priority sits above the string rule so it is
- * offered those conditions first. The one exception is {@code isOneOf}, which only this rule answers
- * and which it accepts for any {@code a}.
+ * offered those conditions first. There are two exceptions: {@code isOneOf}, which only this rule answers
+ * and which it accepts for any {@code a}, and {@code isEqualTo}, which it also accepts when only {@code b} is
+ * a mapping or a sequence. A scalar never equals either, so {@code isEqualTo} is then {@code false}, whatever
+ * its {@code ignore} names.
  * <p>
  * <strong>Comparison is by value.</strong> A mapping ignores key order, a sequence does not, and two
  * scalars are equal when they read the same: a number equals any number or numeric text of the same
@@ -79,45 +83,53 @@ import static java.util.stream.Collectors.toSet;
 public final class JsonConditionResolverRule extends AbstractConditionResolverRule {
 
     /**
-     * Constructs the JSON condition rule with its predicates.
+     * Constructs the JSON condition rule with its funcs.
      */
     public JsonConditionResolverRule() {
-        super(predicates());
+        super(coreFuncs());
     }
 
-    private static Map<String, ConditionPredicate> predicates() {
-        var predicates = new HashMap<String, ConditionPredicate>();
-        predicates.put(EQUAL_TO, (a, b, args) -> {
-            rejectUnknownArgs(args, JSON_CONDITION, EQUAL_TO, ARG_IGNORE);
-            var ignored = ignoredKeys(args);
-            return Objects.equals(canonical(withoutIgnored(a, ignored)), canonical(withoutIgnored(b, ignored)));
-        });
-        predicates.put(CONTAINS, (a, b, args) -> elements(a).containsAll(elements(b)));
-        predicates.put(CONTAINS_ONLY, (a, b, args) -> new HashSet<>(elements(a)).equals(new HashSet<>(elements(b))));
-        predicates.put(CONTAINS_ANY_OF, (a, b, args) -> elements(a).stream().anyMatch(elements(b)::contains));
-        predicates.put(CONTAINS_EXACTLY, (a, b, args) -> elements(a).equals(elements(b)));
-        predicates.put(CONTAINS_EXACTLY_IN_ANY_ORDER, (a, b, args) -> sameElements(elements(a), elements(b)));
-        predicates.put(ONE_OF, (a, b, args) -> {
-            rejectUnknownArgs(args, JSON_CONDITION, ONE_OF);
-            return elements(b).contains(canonical(a));
-        });
-        predicates.put(CONTAINS_KEY, (a, b, args) -> asMap(a).containsKey(b));
-        predicates.put(HAS_SIZE, (a, b, args) -> sizeOf(a) == OperandUtils.size(b));
-        predicates.put(HAS_SIZE_GREATER_THAN, (a, b, args) -> sizeOf(a) > OperandUtils.size(b));
-        predicates.put(
+    private static Map<String, ConditionFunc> coreFuncs() {
+        var funcs = new HashMap<String, ConditionFunc>();
+        funcs.put(
+                EQUAL_TO,
+                ConditionFunc.of(
+                        (a, b, args) -> {
+                            var ignored = ignoredKeys(args);
+                            return Objects.equals(
+                                    canonical(withoutIgnored(a, ignored)), canonical(withoutIgnored(b, ignored)));
+                        },
+                        ARG_IGNORE));
+        funcs.put(CONTAINS, ConditionFunc.of((a, b, args) -> elements(a).containsAll(elements(b))));
+        funcs.put(
+                CONTAINS_ONLY,
+                ConditionFunc.of((a, b, args) -> new HashSet<>(elements(a)).equals(new HashSet<>(elements(b)))));
+        funcs.put(
+                CONTAINS_ANY_OF,
+                ConditionFunc.of((a, b, args) -> elements(a).stream().anyMatch(elements(b)::contains)));
+        funcs.put(CONTAINS_EXACTLY, ConditionFunc.of((a, b, args) -> elements(a).equals(elements(b))));
+        funcs.put(
+                CONTAINS_EXACTLY_IN_ANY_ORDER,
+                ConditionFunc.of((a, b, args) -> sameElements(elements(a), elements(b))));
+        funcs.put(ONE_OF, ConditionFunc.of((a, b, args) -> elements(b).contains(canonical(a))));
+        funcs.put(CONTAINS_KEY, ConditionFunc.of((a, b, args) -> asMap(a).containsKey(b)));
+        funcs.put(HAS_SIZE, ConditionFunc.of((a, b, args) -> sizeOf(a) == OperandUtils.size(b)));
+        funcs.put(HAS_SIZE_GREATER_THAN, ConditionFunc.of((a, b, args) -> sizeOf(a) > OperandUtils.size(b)));
+        funcs.put(
                 HAS_SIZE_BETWEEN,
-                (a, b, args) -> OperandUtils.sizeBetween(sizeOf(a), args, subject(JSON_CONDITION, HAS_SIZE_BETWEEN)));
-        predicates.put(DOES_NOT_HAVE_DUPLICATES, (a, b, args) -> {
+                ConditionFunc.of(
+                        (a, b, args) ->
+                                OperandUtils.sizeBetween(sizeOf(a), args, subject(JSON_CONDITION, HAS_SIZE_BETWEEN)),
+                        ARG_MIN,
+                        ARG_MAX));
+        funcs.put(DOES_NOT_HAVE_DUPLICATES, ConditionFunc.of((a, b, args) -> {
             var elements = elements(a);
             return new HashSet<>(elements).size() == elements.size();
-        });
-        predicates.put(IS_EMPTY, (a, b, args) -> {
-            rejectUnknownArgs(args, JSON_CONDITION, IS_EMPTY);
-            return sizeOf(a) == 0;
-        });
-        predicates.put(SORTED, (a, b, args) -> isOrdered(asList(a), true));
-        predicates.put(SORTED_DESCENDING, (a, b, args) -> isOrdered(asList(a), false));
-        return predicates;
+        }));
+        funcs.put(IS_EMPTY, ConditionFunc.of((a, b, args) -> sizeOf(a) == 0));
+        funcs.put(SORTED, ConditionFunc.of((a, b, args) -> isOrdered(asList(a), true)));
+        funcs.put(SORTED_DESCENDING, ConditionFunc.of((a, b, args) -> isOrdered(asList(a), false)));
+        return funcs;
     }
 
     /**
@@ -332,11 +344,18 @@ public final class JsonConditionResolverRule extends AbstractConditionResolverRu
 
     /**
      * Only structures are this rule's: {@code contains} on a {@link String} belongs to the string
-     * rule, and declining is what routes it there.
+     * rule, and declining is what routes it there. For {@code isEqualTo} a structure on either side will do,
+     * so a response that is not the structure expected is unequal to it rather than compared as text.
      */
     @Override
     protected boolean accepts(Condition condition, String function) {
-        return ONE_OF.equals(function) || condition.getA() instanceof Map || condition.getA() instanceof List;
+        return ONE_OF.equals(function)
+                || isStructure(condition.getA())
+                || EQUAL_TO.equals(function) && isStructure(condition.getB());
+    }
+
+    private static boolean isStructure(Object value) {
+        return value instanceof Map || value instanceof List;
     }
 
     /**

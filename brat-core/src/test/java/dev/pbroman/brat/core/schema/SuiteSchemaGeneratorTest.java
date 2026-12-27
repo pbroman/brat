@@ -15,7 +15,7 @@ import com.networknt.schema.Error;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
-import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
+import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.resolver.condition.rules.AbstractConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.StringConditionResolverRule;
 import org.junit.jupiter.api.Test;
@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SuiteSchemaGeneratorTest {
 
-    private static final ConditionPredicate ANY = (a, b, args) -> true;
+    private static final ConditionFunc ANY = ConditionFunc.of((a, b, args) -> true);
 
     private static final YAMLMapper YAML = new YAMLMapper();
 

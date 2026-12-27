@@ -66,11 +66,10 @@ final class OperandUtils {
      * @param args the func's arguments; must not be {@code null}
      * @param subject the func as a message names it
      * @return {@code true} if {@code min <= size <= max}
-     * @throws BratException if {@code args} holds a key other than {@code min} and {@code max}, lacks
-     *         either of them, or either is not a whole number
+     * @throws BratException if {@code args} lacks {@code min} or {@code max}, or either is not a whole
+     *         number
      */
     static boolean sizeBetween(int size, Map<String, String> args, String subject) {
-        ArgsUtils.rejectUnknownArgs(args, subject, ARG_MIN, ARG_MAX);
         return size >= size(ArgsUtils.requiredArg(args, subject, ARG_MIN))
                 && size <= size(ArgsUtils.requiredArg(args, subject, ARG_MAX));
     }

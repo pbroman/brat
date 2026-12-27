@@ -93,14 +93,6 @@ class OperandUtilsTest {
     }
 
     @Test
-    void sizeBetween_throwsForAnUnknownArgument() {
-        // when / then
-        assertThatThrownBy(() -> OperandUtils.sizeBetween(3, Map.of("min", "1", "max", "4", "mix", "2"), SUBJECT))
-                .isInstanceOf(BratException.class)
-                .hasMessageContaining("mix");
-    }
-
-    @Test
     void sizeBetween_throwsForAMissingBound() {
         // when / then
         assertThatThrownBy(() -> OperandUtils.sizeBetween(3, Map.of("min", "1"), SUBJECT))

@@ -167,7 +167,7 @@ class ConditionResolverIntegrationTest {
     void resolve_masksASecretWhenNoRuleResolvesTheCondition() {
         // given
         var interpolated = new Condition(
-                "isNoSuchFunc",
+                "isBetween",
                 "s3cr3t",
                 null,
                 null,

@@ -280,6 +280,26 @@ class JsonConditionResolverRuleTest extends AbstractConditionResolverRuleTest {
     }
 
     @Test
+    void resolve_ignoresTheNamedFieldsOfObjectsInAList() {
+        // given
+        var actual = List.of(Map.of("id", "x", "name", "John"), Map.of("id", "y", "name", "Jane"));
+
+        // when / then
+        assertThat(resolver.resolve(withArgs(
+                        "isEqualTo",
+                        actual,
+                        List.of(Map.of("name", "John"), Map.of("name", "Jane")),
+                        Map.of("ignore", "id"))))
+                .contains(true);
+        assertThat(resolver.resolve(withArgs(
+                        "isEqualTo",
+                        actual,
+                        List.of(Map.of("name", "John"), Map.of("name", "Joan")),
+                        Map.of("ignore", "id"))))
+                .contains(false);
+    }
+
+    @Test
     void resolve_ignoresSeveralNamedFields() {
         // given
         var actual = Map.of("id", "x", "createdAt", "now", "name", "John");

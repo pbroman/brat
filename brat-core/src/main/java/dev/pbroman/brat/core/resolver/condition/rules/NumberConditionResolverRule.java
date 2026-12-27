@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
 import dev.pbroman.brat.core.data.Condition;
 
@@ -38,43 +39,49 @@ import static dev.pbroman.brat.core.util.Constants.SYMBOL_LESS_THAN_OR_EQUAL_TO;
 public final class NumberConditionResolverRule extends AbstractConditionResolverRule {
 
     /**
-     * Constructs the number condition rule with its predicates.
+     * Constructs the number condition rule with its funcs.
      */
     public NumberConditionResolverRule() {
-        super(predicates());
+        super(coreFuncs());
     }
 
-    private static Map<String, ConditionPredicate> predicates() {
-        var predicates = new HashMap<String, ConditionPredicate>();
+    private static Map<String, ConditionFunc> coreFuncs() {
+        var funcs = new HashMap<String, ConditionFunc>();
         ConditionPredicate equalTo = (a, b, args) -> parse(a).compareTo(parse(b)) == 0;
         ConditionPredicate greaterThan = (a, b, args) -> parse(a).compareTo(parse(b)) > 0;
         ConditionPredicate lessThan = (a, b, args) -> parse(a).compareTo(parse(b)) < 0;
         ConditionPredicate greaterOrEqual = (a, b, args) -> parse(a).compareTo(parse(b)) >= 0;
         ConditionPredicate lessOrEqual = (a, b, args) -> parse(a).compareTo(parse(b)) <= 0;
-        predicates.put(EQUAL_TO, equalTo);
-        predicates.put(SYMBOL_EQUAL_TO, equalTo);
-        predicates.put(GREATER_THAN, greaterThan);
-        predicates.put(SYMBOL_GREATER_THAN, greaterThan);
-        predicates.put(LESS_THAN, lessThan);
-        predicates.put(SYMBOL_LESS_THAN, lessThan);
-        predicates.put(GREATER_THAN_OR_EQUAL_TO, greaterOrEqual);
-        predicates.put(SYMBOL_GREATER_THAN_OR_EQUAL_TO, greaterOrEqual);
-        predicates.put(LESS_THAN_OR_EQUAL_TO, lessOrEqual);
-        predicates.put(SYMBOL_LESS_THAN_OR_EQUAL_TO, lessOrEqual);
-        predicates.put(BETWEEN, (a, b, args) -> {
-            rejectUnknownArgs(args, NUMBER_CONDITION, BETWEEN, ARG_MIN, ARG_MAX);
-            var value = parse(a);
-            return value.compareTo(parse(requiredArg(args, NUMBER_CONDITION, BETWEEN, ARG_MIN))) >= 0
-                    && value.compareTo(parse(requiredArg(args, NUMBER_CONDITION, BETWEEN, ARG_MAX))) <= 0;
-        });
-        predicates.put(CLOSE_TO, (a, b, args) -> {
-            rejectUnknownArgs(args, NUMBER_CONDITION, CLOSE_TO, ARG_OFFSET);
-            return parse(a).subtract(parse(b))
-                            .abs()
-                            .compareTo(parse(requiredArg(args, NUMBER_CONDITION, CLOSE_TO, ARG_OFFSET)))
-                    <= 0;
-        });
-        return predicates;
+        funcs.put(EQUAL_TO, ConditionFunc.of(equalTo));
+        funcs.put(SYMBOL_EQUAL_TO, ConditionFunc.of(equalTo));
+        funcs.put(GREATER_THAN, ConditionFunc.of(greaterThan));
+        funcs.put(SYMBOL_GREATER_THAN, ConditionFunc.of(greaterThan));
+        funcs.put(LESS_THAN, ConditionFunc.of(lessThan));
+        funcs.put(SYMBOL_LESS_THAN, ConditionFunc.of(lessThan));
+        funcs.put(GREATER_THAN_OR_EQUAL_TO, ConditionFunc.of(greaterOrEqual));
+        funcs.put(SYMBOL_GREATER_THAN_OR_EQUAL_TO, ConditionFunc.of(greaterOrEqual));
+        funcs.put(LESS_THAN_OR_EQUAL_TO, ConditionFunc.of(lessOrEqual));
+        funcs.put(SYMBOL_LESS_THAN_OR_EQUAL_TO, ConditionFunc.of(lessOrEqual));
+        funcs.put(
+                BETWEEN,
+                ConditionFunc.of(
+                        (a, b, args) -> {
+                            var value = parse(a);
+                            return value.compareTo(parse(requiredArg(args, NUMBER_CONDITION, BETWEEN, ARG_MIN))) >= 0
+                                    && value.compareTo(parse(requiredArg(args, NUMBER_CONDITION, BETWEEN, ARG_MAX)))
+                                            <= 0;
+                        },
+                        ARG_MIN,
+                        ARG_MAX));
+        funcs.put(
+                CLOSE_TO,
+                ConditionFunc.of(
+                        (a, b, args) -> parse(a).subtract(parse(b))
+                                        .abs()
+                                        .compareTo(parse(requiredArg(args, NUMBER_CONDITION, CLOSE_TO, ARG_OFFSET)))
+                                <= 0,
+                        ARG_OFFSET));
+        return funcs;
     }
 
     /**

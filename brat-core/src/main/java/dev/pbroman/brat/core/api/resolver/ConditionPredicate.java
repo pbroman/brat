@@ -30,11 +30,10 @@ public interface ConditionPredicate {
      *
      * @param a the first operand, already interpolated
      * @param b the second operand, already interpolated, or {@code null} for a unary func
-     * @param args the func's arguments, already interpolated; never {@code null}, empty when the
-     *        author declared none
+     * @param args the func's arguments, already interpolated, holding only keys its {@link ConditionFunc}
+     *        declares; never {@code null}, empty when the author declared none
      * @return whether the condition holds
-     * @throws BratException if an argument this func requires is missing or unusable, or if the
-     *         arguments hold a key this func does not know
+     * @throws BratException if an argument this func requires is missing or unusable
      */
     boolean test(Object a, Object b, Map<String, String> args);
 }

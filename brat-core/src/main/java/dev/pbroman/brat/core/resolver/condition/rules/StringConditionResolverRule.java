@@ -11,11 +11,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.HttpHeaderUtils;
 import org.apache.commons.lang3.Strings;
 
+import static dev.pbroman.brat.core.util.Constants.ARG_MAX;
+import static dev.pbroman.brat.core.util.Constants.ARG_MIN;
 import static dev.pbroman.brat.core.util.Constants.CONTAINS;
 import static dev.pbroman.brat.core.util.Constants.CONTAINS_IGNORING_CASE;
 import static dev.pbroman.brat.core.util.Constants.ENDS_WITH;
@@ -60,41 +63,45 @@ import static dev.pbroman.brat.core.util.Constants.STRING_CONDITION;
 public final class StringConditionResolverRule extends AbstractConditionResolverRule {
 
     /**
-     * Constructs the string condition rule with its predicates.
+     * Constructs the string condition rule with its funcs.
      */
     public StringConditionResolverRule() {
-        super(predicates());
+        super(coreFuncs());
     }
 
-    private static Map<String, ConditionPredicate> predicates() {
-        var predicates = new HashMap<String, ConditionPredicate>();
-        predicates.put(IS_NULL, (a, b, args) -> NULL.equals(parse(a)));
+    private static Map<String, ConditionFunc> coreFuncs() {
+        var funcs = new HashMap<String, ConditionFunc>();
+        funcs.put(IS_NULL, ConditionFunc.of((a, b, args) -> NULL.equals(parse(a))));
         ConditionPredicate equalTo = (a, b, args) -> parse(a).equals(parse(b));
         ConditionPredicate equalToIgnoringCase = (a, b, args) -> parse(a).equalsIgnoreCase(parse(b));
-        predicates.put(EQUAL_TO, equalTo);
-        predicates.put(EQUALS, equalTo);
-        predicates.put(EQUAL_TO_IGNORING_CASE, equalToIgnoringCase);
-        predicates.put(EQUALS_IGNORE_CASE, equalToIgnoringCase);
-        predicates.put(IS_BLANK, (a, b, args) -> parse(a).isBlank());
-        predicates.put(IS_EMPTY, (a, b, args) -> parse(a).isEmpty());
-        predicates.put(CONTAINS, (a, b, args) -> parse(a).contains(parse(b)));
-        predicates.put(CONTAINS_IGNORING_CASE, (a, b, args) -> Strings.CI.contains(parse(a), parse(b)));
-        predicates.put(
+        funcs.put(EQUAL_TO, ConditionFunc.of(equalTo));
+        funcs.put(EQUALS, ConditionFunc.of(equalTo));
+        funcs.put(EQUAL_TO_IGNORING_CASE, ConditionFunc.of(equalToIgnoringCase));
+        funcs.put(EQUALS_IGNORE_CASE, ConditionFunc.of(equalToIgnoringCase));
+        funcs.put(IS_BLANK, ConditionFunc.of((a, b, args) -> parse(a).isBlank()));
+        funcs.put(IS_EMPTY, ConditionFunc.of((a, b, args) -> parse(a).isEmpty()));
+        funcs.put(CONTAINS, ConditionFunc.of((a, b, args) -> parse(a).contains(parse(b))));
+        funcs.put(CONTAINS_IGNORING_CASE, ConditionFunc.of((a, b, args) -> Strings.CI.contains(parse(a), parse(b))));
+        funcs.put(
                 MEDIA_TYPE,
-                (a, b, args) -> HttpHeaderUtils.mediaType(parse(a)).equals(HttpHeaderUtils.mediaType(parse(b))));
-        predicates.put(STARTS_WITH, (a, b, args) -> parse(a).startsWith(parse(b)));
-        predicates.put(ENDS_WITH, (a, b, args) -> parse(a).endsWith(parse(b)));
-        predicates.put(MATCHES, (a, b, args) -> parse(a).matches(parse(b)));
-        predicates.put(HAS_SIZE, (a, b, args) -> textSize(a) == OperandUtils.size(b));
-        predicates.put(HAS_SIZE_GREATER_THAN, (a, b, args) -> textSize(a) > OperandUtils.size(b));
-        predicates.put(
+                ConditionFunc.of((a, b, args) ->
+                        HttpHeaderUtils.mediaType(parse(a)).equals(HttpHeaderUtils.mediaType(parse(b)))));
+        funcs.put(STARTS_WITH, ConditionFunc.of((a, b, args) -> parse(a).startsWith(parse(b))));
+        funcs.put(ENDS_WITH, ConditionFunc.of((a, b, args) -> parse(a).endsWith(parse(b))));
+        funcs.put(MATCHES, ConditionFunc.of((a, b, args) -> parse(a).matches(parse(b))));
+        funcs.put(HAS_SIZE, ConditionFunc.of((a, b, args) -> textSize(a) == OperandUtils.size(b)));
+        funcs.put(HAS_SIZE_GREATER_THAN, ConditionFunc.of((a, b, args) -> textSize(a) > OperandUtils.size(b)));
+        funcs.put(
                 HAS_SIZE_BETWEEN,
-                (a, b, args) ->
-                        OperandUtils.sizeBetween(textSize(a), args, subject(STRING_CONDITION, HAS_SIZE_BETWEEN)));
+                ConditionFunc.of(
+                        (a, b, args) -> OperandUtils.sizeBetween(
+                                textSize(a), args, subject(STRING_CONDITION, HAS_SIZE_BETWEEN)),
+                        ARG_MIN,
+                        ARG_MAX));
 
-        predicates.replaceAll(
-                (function, predicate) -> IS_NULL.equals(function) ? predicate : textOnly(function, predicate));
-        return predicates;
+        funcs.replaceAll((name, func) ->
+                IS_NULL.equals(name) ? func : new ConditionFunc(textOnly(name, func.predicate()), func.argKeys()));
+        return funcs;
     }
 
     /**

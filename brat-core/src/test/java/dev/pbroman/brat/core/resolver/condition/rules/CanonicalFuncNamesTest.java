@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
+import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
@@ -29,15 +29,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class CanonicalFuncNamesTest {
 
-    private static final ConditionPredicate A_EQUALS_B =
-            (a, b, args) -> String.valueOf(a).equals(b);
+    private static final ConditionFunc A_EQUALS_B =
+            ConditionFunc.of((a, b, args) -> String.valueOf(a).equals(b));
 
     /** A rule that records which name its hooks were called with. */
     private static final class RecordingRule extends AbstractConditionResolverRule {
 
         private final List<String> accepted = new ArrayList<>();
 
-        RecordingRule(Map<String, ConditionPredicate> predicates) {
+        RecordingRule(Map<String, ConditionFunc> predicates) {
             super(predicates);
         }
 
@@ -160,7 +160,7 @@ class CanonicalFuncNamesTest {
     @Test
     void constructor_ignoreBNullCheckMatchesCanonicalNames() {
         // given
-        var rule = new RecordingRule(Map.of("isAlone", (a, b, args) -> true));
+        var rule = new RecordingRule(Map.of("isAlone", ConditionFunc.of((a, b, args) -> true)));
 
         // when
         var result = rule.resolve(new Condition("alone", "x", null));
@@ -183,7 +183,7 @@ class CanonicalFuncNamesTest {
     @Test
     void constructor_throwsIfTwoKeysNormaliseAlike() {
         // given
-        var predicates = new LinkedHashMap<String, ConditionPredicate>();
+        var predicates = new LinkedHashMap<String, ConditionFunc>();
         predicates.put("isWithin", A_EQUALS_B);
         predicates.put("within", A_EQUALS_B);
 

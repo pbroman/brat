@@ -99,11 +99,32 @@ class ConditionTypeCoverageTest {
         assertThatThrownBy(() -> dispatcher.resolve(new Condition(func, a, b))).isInstanceOf(BratException.class);
     }
 
+    static Stream<Arguments> scalarAgainstAStructure() {
+        return Stream.of(
+                Arguments.of("Service unavailable", Map.of("name", "John")),
+                Arguments.of(42, Map.of("name", "John")),
+                Arguments.of(true, List.of("true")),
+                Arguments.of("[a]", List.of("a")));
+    }
+
+    @ParameterizedTest(name = "a={0} b={1}")
+    @MethodSource("scalarAgainstAStructure")
+    void resolve_aScalarIsUnequalToAStructureWhateverIgnoreNames(Object a, Object b) {
+        // given
+        var args = Map.of("ignore", "id");
+
+        // when / then
+        assertThat(dispatcher.resolve(new Condition("isEqualTo", a, b))).isFalse();
+        assertThat(dispatcher.resolve(new Condition("isEqualTo", a, b, args))).isFalse();
+        assertThat(dispatcher.resolve(new Condition("isNotEqualTo", a, b, args)))
+                .isTrue();
+    }
+
     @Test
     void resolve_refusesATypoOnANullAAsUnresolvable() {
         // when / then — no rule knows the name, so it is not even reported as a null
         assertThatThrownBy(() -> dispatcher.resolve(new Condition("isNotEqulTo", null, "x")))
                 .isInstanceOf(BratException.class)
-                .hasMessageContaining("could not be resolved");
+                .hasMessageContaining("no func named 'isNotEqulTo'");
     }
 }

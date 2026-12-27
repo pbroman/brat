@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
+import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
@@ -40,10 +40,10 @@ class NullOperandTest {
                     "isWithin", record("predicate")));
         }
 
-        private static ConditionPredicate record(String what) {
-            return (a, b, args) -> {
+        private static ConditionFunc record(String what) {
+            return ConditionFunc.of((a, b, args) -> {
                 throw new AssertionError("the " + what + " must not see a null a");
-            };
+            });
         }
 
         @Override
