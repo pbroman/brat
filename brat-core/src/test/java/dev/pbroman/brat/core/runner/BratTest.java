@@ -34,6 +34,7 @@ import dev.pbroman.brat.core.api.listener.RunEvent;
 import dev.pbroman.brat.core.api.listener.RunListener;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
 import dev.pbroman.brat.core.api.resolver.ConditionResolverRule;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.api.secrets.SecretsProvider;
 import dev.pbroman.brat.core.api.secrets.SecretsProviderFactory;
 import dev.pbroman.brat.core.data.Auth;
@@ -1437,8 +1438,8 @@ class BratTest {
     private static final class AlwaysTrueConditionResolverRule implements ConditionResolverRule {
 
         @Override
-        public Optional<Boolean> resolve(Condition condition) {
-            return "isAlwaysTrue".equals(condition.getFunc()) ? Optional.of(true) : Optional.empty();
+        public Optional<ConditionResult> resolve(Condition condition) {
+            return "isAlwaysTrue".equals(condition.getFunc()) ? Optional.of(ConditionResult.holds()) : Optional.empty();
         }
     }
 

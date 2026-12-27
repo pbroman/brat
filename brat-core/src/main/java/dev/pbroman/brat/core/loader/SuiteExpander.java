@@ -27,18 +27,21 @@ final class SuiteExpander {
     }
 
     /**
-     * Expands {@code yaml} as {@link #expand(String, String, TemplateSource, Set, Consumer)} does, logging each
-     * warning at WARN.
+     * Expands {@code yaml} as {@link #expand(String, String, TemplateSource, IncludeSource, Set, Consumer)} does,
+     * logging each warning at WARN.
      *
      * @param yaml the suite document's content; must not be {@code null}
      * @param origin what to call the document in an error, or {@code null}
      * @param templates where the templates the document uses are found; must not be {@code null}
+     * @param includes what reads the files the document and its templates include; must not be {@code null}
      * @param protocols the protocols a {@code defaults:} key may name; must not be {@code null}
      * @return the expanded document; never {@code null}
-     * @throws BratException in every case {@link #expand(String, String, TemplateSource, Set, Consumer)} does
+     * @throws BratException in every case {@link #expand(String, String, TemplateSource, IncludeSource, Set,
+     *         Consumer)} does
      */
-    static YamlDocument expand(String yaml, String origin, TemplateSource templates, Set<String> protocols) {
-        return expand(yaml, origin, templates, protocols, log::warn);
+    static YamlDocument expand(
+            String yaml, String origin, TemplateSource templates, IncludeSource includes, Set<String> protocols) {
+        return expand(yaml, origin, templates, includes, protocols, log::warn);
     }
 
     /**
@@ -59,6 +62,7 @@ final class SuiteExpander {
      * @param yaml the suite document's content; must not be {@code null}
      * @param origin what to call the document in an error, or {@code null}
      * @param templates where the templates the document uses are found; must not be {@code null}
+     * @param includes what reads the files the document and its templates include; must not be {@code null}
      * @param protocols the protocols a {@code defaults:} key may name; must not be {@code null}
      * @param warnings what each of {@link TemplateExpander#expand}'s warnings is passed to; must not be
      *        {@code null}
@@ -70,12 +74,17 @@ final class SuiteExpander {
      *         placeholder and this file is not a template
      */
     static YamlDocument expand(
-            String yaml, String origin, TemplateSource templates, Set<String> protocols, Consumer<String> warnings) {
-        var composed = YamlComposer.compose(yaml, YamlLimits.SUITE);
+            String yaml,
+            String origin,
+            TemplateSource templates,
+            IncludeSource includes,
+            Set<String> protocols,
+            Consumer<String> warnings) {
+        var composed = YamlComposer.compose(yaml, YamlLimits.SUITE, origin, includes);
         if (!(composed.root() instanceof Map)) {
             throw LoaderErrors.at(origin, composed, "", "A suite document must be a mapping");
         }
-        var expanded = TemplateExpander.expand(composed, templates, origin, warnings);
+        var expanded = TemplateExpander.expand(composed, templates, includes, origin, warnings);
         var document = SuiteDefaults.apply(expanded, protocols, origin);
         var unconsumed = MergePatchUtils.firstRemove(document.root());
         if (unconsumed.isPresent()) {

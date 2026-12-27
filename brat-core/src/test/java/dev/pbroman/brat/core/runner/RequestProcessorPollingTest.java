@@ -22,6 +22,7 @@ import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.api.listener.AttemptFinished;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
 import dev.pbroman.brat.core.api.resolver.ConditionResolver;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.auth.AuthHandlerRegistry;
 import dev.pbroman.brat.core.auth.BearerAuthHandler;
 import dev.pbroman.brat.core.auth.NoneAuthHandler;
@@ -152,7 +153,7 @@ class RequestProcessorPollingTest {
     void process_givesUpWhenTheAttemptsAreExhaustedWithResponses() {
         // given
         when(requestHandler.performRequest(any(), any())).thenReturn(response(202));
-        when(conditionResolver.resolve(any())).thenReturn(false);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(false));
 
         // when
         var result = underTest.process(
@@ -173,7 +174,7 @@ class RequestProcessorPollingTest {
     void process_generatesAGiveUpMessageWhenTheAuthorDeclaredNone() {
         // given
         when(requestHandler.performRequest(any(), any())).thenReturn(response(202));
-        when(conditionResolver.resolve(any())).thenReturn(false);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(false));
 
         // when
         var result = underTest.process(polling("2", "0", null), OPTIONS, coordinates, runtimeData, requestHandler);
@@ -220,7 +221,7 @@ class RequestProcessorPollingTest {
     void process_runsResponseActionsOnAGiveUp() {
         // given - there is a response, and "gave up and the status was 500" says more than either
         when(requestHandler.performRequest(any(), any())).thenReturn(response(500));
-        when(conditionResolver.resolve(any())).thenReturn(false);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(false));
         var repeatUntil = new RepeatUntil(pollCondition, "2", "0", "gave up");
         var flowControl = new FlowControl(null, repeatUntil);
         when(flowControlInterpolator.interpolated(any(), any(), any())).thenReturn(flowControl);
@@ -250,7 +251,7 @@ class RequestProcessorPollingTest {
     void process_runsResponseActionsWhenTheConditionHolds() {
         // given - the other half of "response actions run on Completed and on GaveUp"
         when(requestHandler.performRequest(any(), any())).thenReturn(response(200));
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
         var request = pollingWithResponseActions("3", null);
 
         // when
@@ -266,7 +267,7 @@ class RequestProcessorPollingTest {
         // given - ResponseHandler is an extension point, so core cannot assume an implementation
         // keeps its own failures in; a plugin that throws must not abort the run
         when(requestHandler.performRequest(any(), any())).thenReturn(response(500));
-        when(conditionResolver.resolve(any())).thenReturn(false);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(false));
         when(responseHandler.handleResponse(any(), any())).thenThrow(new IllegalStateException("a plugin broke"));
         var request = pollingWithResponseActions("2", "gave up");
 
@@ -312,7 +313,8 @@ class RequestProcessorPollingTest {
     void process_appliesTheCredentialsOncePerAttempt() {
         // given
         when(requestHandler.performRequest(any(), any())).thenReturn(response(202));
-        when(conditionResolver.resolve(any())).thenReturn(false, false, true);
+        when(conditionResolver.resolve(any()))
+                .thenReturn(ConditionResult.of(false), ConditionResult.of(false), ConditionResult.of(true));
 
         // when
         underTest.process(

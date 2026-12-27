@@ -45,7 +45,7 @@ class SuiteExpanderTest {
     @Test
     void expand_expandsTemplatesThenAppliesDefaultsToWhatTheyGive() {
         // when
-        var result = SuiteExpander.expand(SUITE, ORIGIN, only("temp-user", TEMP_USER), PROTOCOLS);
+        var result = SuiteExpander.expand(SUITE, ORIGIN, only("temp-user", TEMP_USER), IncludeSource.NONE, PROTOCOLS);
 
         // then
         assertThat(result.root())
@@ -63,7 +63,7 @@ class SuiteExpanderTest {
     @Test
     void expand_placesEveryValueWhereItWasWritten() {
         // when
-        var result = SuiteExpander.expand(SUITE, ORIGIN, only("temp-user", TEMP_USER), PROTOCOLS);
+        var result = SuiteExpander.expand(SUITE, ORIGIN, only("temp-user", TEMP_USER), IncludeSource.NONE, PROTOCOLS);
 
         // then - the template's url in its file, the inherited header in the suite's defaults
         var call = new SourcePosition(7, 5);
@@ -89,7 +89,7 @@ class SuiteExpanderTest {
                 """;
 
         // when
-        var result = SuiteExpander.expand(yaml, ORIGIN, TemplateSource.NONE, PROTOCOLS);
+        var result = SuiteExpander.expand(yaml, ORIGIN, TemplateSource.NONE, IncludeSource.NONE, PROTOCOLS);
 
         // then
         assertThat(result.root())
@@ -102,7 +102,8 @@ class SuiteExpanderTest {
         var warnings = new ArrayList<String>();
 
         // when
-        SuiteExpander.expand("name: \"{{users}}\"\n", ORIGIN, TemplateSource.NONE, PROTOCOLS, warnings::add);
+        SuiteExpander.expand(
+                "name: \"{{users}}\"\n", ORIGIN, TemplateSource.NONE, IncludeSource.NONE, PROTOCOLS, warnings::add);
 
         // then
         assertThat(warnings)
@@ -114,7 +115,7 @@ class SuiteExpanderTest {
     @Test
     void expand_rejectsWhatTheComposerRejectsWithinTheSuitesLimits() {
         // when / then
-        assertThatThrownBy(() -> SuiteExpander.expand("", ORIGIN, TemplateSource.NONE, PROTOCOLS))
+        assertThatThrownBy(() -> SuiteExpander.expand("", ORIGIN, TemplateSource.NONE, IncludeSource.NONE, PROTOCOLS))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("The suite document is empty");
     }
@@ -122,7 +123,8 @@ class SuiteExpanderTest {
     @Test
     void expand_rejectsADocumentThatIsNotAMapping() {
         // when / then
-        assertThatThrownBy(() -> SuiteExpander.expand("- name: users\n", ORIGIN, TemplateSource.NONE, PROTOCOLS))
+        assertThatThrownBy(() -> SuiteExpander.expand(
+                        "- name: users\n", ORIGIN, TemplateSource.NONE, IncludeSource.NONE, PROTOCOLS))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("A suite document must be a mapping");
     }
@@ -131,7 +133,11 @@ class SuiteExpanderTest {
     void expand_rejectsWhatTheTemplateExpanderRejects() {
         // when / then
         assertThatThrownBy(() -> SuiteExpander.expand(
-                        "name: users\nrequests:\n  - template: temp-user\n", ORIGIN, TemplateSource.NONE, PROTOCOLS))
+                        "name: users\nrequests:\n  - template: temp-user\n",
+                        ORIGIN,
+                        TemplateSource.NONE,
+                        IncludeSource.NONE,
+                        PROTOCOLS))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("without a template source");
     }
@@ -140,7 +146,11 @@ class SuiteExpanderTest {
     void expand_rejectsWhatApplyingDefaultsRejects() {
         // when / then
         assertThatThrownBy(() -> SuiteExpander.expand(
-                        "name: users\ndefaults:\n  ftp: {}\n", ORIGIN, TemplateSource.NONE, PROTOCOLS))
+                        "name: users\ndefaults:\n  ftp: {}\n",
+                        ORIGIN,
+                        TemplateSource.NONE,
+                        IncludeSource.NONE,
+                        PROTOCOLS))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'ftp' under 'defaults' is not a protocol this loader knows");
     }
@@ -149,7 +159,11 @@ class SuiteExpanderTest {
     void expand_rejectsARemoveNoMergeConsumedAtIt() {
         // when / then
         assertThatThrownBy(() -> SuiteExpander.expand(
-                        "name: users\ndescription: !remove\n", ORIGIN, TemplateSource.NONE, PROTOCOLS))
+                        "name: users\ndescription: !remove\n",
+                        ORIGIN,
+                        TemplateSource.NONE,
+                        IncludeSource.NONE,
+                        PROTOCOLS))
                 .isInstanceOf(BratException.class)
                 .hasMessageStartingWith(ORIGIN + ": ")
                 .hasMessageContaining("'!remove' found nothing to remove")
@@ -160,7 +174,11 @@ class SuiteExpanderTest {
     void expand_rejectsAnUnquotedPlaceholderLeftInTheSuiteAtIt() {
         // when / then
         assertThatThrownBy(() -> SuiteExpander.expand(
-                        "name: users\ndescription: {{text}}\n", ORIGIN, TemplateSource.NONE, PROTOCOLS))
+                        "name: users\ndescription: {{text}}\n",
+                        ORIGIN,
+                        TemplateSource.NONE,
+                        IncludeSource.NONE,
+                        PROTOCOLS))
                 .isInstanceOf(BratException.class)
                 .hasMessageStartingWith(ORIGIN + ": ")
                 .hasMessageContaining("this file is not a template")
@@ -176,6 +194,124 @@ class SuiteExpanderTest {
      */
     private static TemplateSource only(String name, String content) {
         return asked ->
-                asked.equals(name) ? Optional.of(new TemplateDocument(content, TEMPLATE_ORIGIN)) : Optional.empty();
+                asked.equals(name) ? Optional.of(new SourceDocument(content, TEMPLATE_ORIGIN)) : Optional.empty();
+    }
+
+    private static final String USER_ORIGIN = "file:/work/api/templates/user.json";
+
+    @Test
+    void expand_readsWhatATemplateIncludesRelativeToTheTemplate() {
+        // given
+        var template = """
+                args:
+                  user:
+                requests:
+                  - name: create user
+                    requestDefinition:
+                      url: http://x/users
+                      body:
+                        json: !include user.json
+                """;
+        var askedFrom = new ArrayList<String>();
+        IncludeSource includes = (path, from) -> {
+            askedFrom.add(from);
+            return new SourceDocument("{\n  \"name\": \"{{user}}\",\n  \"role\": \"admin\"}", USER_ORIGIN);
+        };
+        var suite = "name: users\nrequests:\n  - template: temp-user\n    args:\n      user: alice\n";
+
+        // when
+        var result = SuiteExpander.expand(suite, ORIGIN, only("temp-user", template), includes, PROTOCOLS);
+
+        // then - its placeholders are the template's, and its position tells the whole way
+        assertThat(askedFrom).containsExactly(TEMPLATE_ORIGIN);
+        assertThat(YamlTreeUtils.first(result.root(), "alice"::equals))
+                .map(YamlTreeUtils.Match::pointer)
+                .contains("/requests/0/requestDefinition/body/json/name");
+        assertThat(result.positions().at("/requests/0/requestDefinition/body/json/role"))
+                .contains(new SourcePosition(3, 3)
+                        .inFile(USER_ORIGIN)
+                        .via(YamlComposer.INCLUDED, new SourcePosition(8, 15).inFile(TEMPLATE_ORIGIN))
+                        .via(TemplateExpander.USED, new SourcePosition(3, 5)));
+    }
+
+    @Test
+    void expand_passesAnIncludedFileToATemplateAsAnArg() {
+        // given
+        var template = """
+                args:
+                  expected:
+                assertions:
+                  - a: "${response.json.$}"
+                    func: isEqualTo
+                    b: "{{expected}}"
+                """;
+        var suite = """
+                name: users
+                requests:
+                  - name: read
+                    responseActions:
+                      assertions:
+                        - template: matches
+                          args:
+                            expected: !include user.json
+                """;
+
+        // when
+        var result = SuiteExpander.expand(
+                suite,
+                ORIGIN,
+                only("matches", template),
+                (path, from) -> new SourceDocument("{\"name\": \"Jane\"}", USER_ORIGIN),
+                PROTOCOLS);
+
+        // then
+        assertThat(YamlTreeUtils.first(result.root(), Map.of("name", "Jane")::equals))
+                .map(YamlTreeUtils.Match::pointer)
+                .contains("/requests/0/responseActions/assertions/0/b");
+    }
+
+    @Test
+    void expand_namesATemplatesIncludedFileThatCannotBeRead() {
+        // given
+        var template = "requests:\n  - name: a\n    requestDefinition: !include gone.json\n";
+        IncludeSource includes = (path, from) -> {
+            throw new BratException("nothing at file:/gone.json");
+        };
+
+        // when / then
+        assertThatThrownBy(() -> SuiteExpander.expand(SUITE, ORIGIN, only("temp-user", template), includes, PROTOCOLS))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(TEMPLATE_ORIGIN + ": ")
+                .hasMessageContaining("'gone.json'")
+                .hasMessageContaining("nothing at file:/gone.json")
+                .hasMessageContaining("used at");
+    }
+
+    @Test
+    void expand_placesAPlaceholderNoArgDeclaresInTheIncludedFile() {
+        // given
+        var template = "requests:\n  - name: a\n    requestDefinition: !include request.yaml\n";
+        IncludeSource includes = (path, from) -> new SourceDocument("method: GET\nurl: \"{{uri}}\"\n", USER_ORIGIN);
+
+        // when / then
+        assertThatThrownBy(() -> SuiteExpander.expand(SUITE, ORIGIN, only("temp-user", template), includes, PROTOCOLS))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(USER_ORIGIN + ": ")
+                .hasMessageContaining("uri")
+                .hasMessageContaining("line 2, column 1, included at " + TEMPLATE_ORIGIN + " line 3, column 24");
+    }
+
+    @Test
+    void expand_leadsWithTheTemplateWhenAFileItIncludesIsRefused() {
+        // given
+        var template = "requests:\n  - name: a\n    requestDefinition: !include user.json\n";
+        IncludeSource includes = (path, from) -> new SourceDocument("!thing 1", USER_ORIGIN);
+
+        // when / then
+        assertThatThrownBy(() -> SuiteExpander.expand(SUITE, ORIGIN, only("temp-user", template), includes, PROTOCOLS))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(TEMPLATE_ORIGIN + ": Cannot include 'user.json' at line 3, column 24: "
+                        + USER_ORIGIN + ": The tag '!thing' at line 1, column 1")
+                .hasMessageContaining("used at");
     }
 }

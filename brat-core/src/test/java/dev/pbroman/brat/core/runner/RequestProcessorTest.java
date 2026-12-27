@@ -20,6 +20,7 @@ import dev.pbroman.brat.core.api.interpolation.Interpolation;
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
 import dev.pbroman.brat.core.api.resolver.ConditionResolver;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.auth.AuthHandlerRegistry;
 import dev.pbroman.brat.core.auth.BearerAuthHandler;
 import dev.pbroman.brat.core.auth.NoneAuthHandler;
@@ -261,7 +262,7 @@ class RequestProcessorTest {
         // given
         var skipCondition = new Condition("isTrue", "${vars.skip}");
         when(conditionInterpolator.interpolated(any(), any(), any())).thenReturn(skipCondition);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result =
@@ -285,7 +286,7 @@ class RequestProcessorTest {
                 null,
                 Map.of("a", new InterpolationOutcome("s3cr3t", "${secrets.flag} → ***", true)));
         when(conditionInterpolator.interpolated(any(), any(), any())).thenReturn(interpolatedSkip);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result =
@@ -305,7 +306,7 @@ class RequestProcessorTest {
         // given
         var skipCondition = new Condition("isTrue", "${vars.skip}");
         when(conditionInterpolator.interpolated(any(), any(), any())).thenReturn(skipCondition);
-        when(conditionResolver.resolve(any())).thenReturn(false);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(false));
 
         // when
         var result =
@@ -453,7 +454,7 @@ class RequestProcessorTest {
         // given
         var skipCondition = new Condition("isTrue", "${vars.skip}");
         when(conditionInterpolator.interpolated(any(), any(), any())).thenReturn(skipCondition);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         underTest.process(requestWith(skipCondition, null), OPTIONS, coordinates, runtimeData, requestHandler);
@@ -676,7 +677,7 @@ class RequestProcessorTest {
         // given - a skipped request never reaches its flow control
         var skipCondition = new Condition("isTrue", "${vars.skip}");
         when(conditionInterpolator.interpolated(any(), any(), any())).thenReturn(skipCondition);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result = underTest.process(
@@ -839,7 +840,7 @@ class RequestProcessorTest {
         // given
         var skipCondition = new Condition("isTrue", "${vars.skip}");
         when(conditionInterpolator.interpolated(any(), any(), any())).thenReturn(skipCondition);
-        when(conditionResolver.resolve(any())).thenReturn(true);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(true));
 
         // when
         var result =

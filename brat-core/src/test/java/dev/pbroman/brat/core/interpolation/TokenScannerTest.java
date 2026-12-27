@@ -11,6 +11,8 @@ import java.util.List;
 
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -298,5 +300,91 @@ class TokenScannerTest {
     void isToken_acceptsAnEmptyTokenAsSyntacticallyOne() {
         // when / then — well-formed but nameless; resolvability is not this method's question
         assertThat(TokenScanner.isToken("${}")).isTrue();
+    }
+
+    // --- the escape ---
+
+    @ParameterizedTest
+    @CsvSource({
+        "$${name}, ''",
+        "$$${vars.price}, ${vars.price}",
+        "$$$${name}, ''",
+        "$$$$${vars.price}, ${vars.price}",
+        "$${a ${vars.b}}, ${vars.b}",
+        "$${a}${vars.b}, ${vars.b}",
+        "${vars.a}$${b}, ${vars.a}",
+        "$$ ${vars.a}, ${vars.a}"
+    })
+    void tokensIn_readsEachPairOfDollarsBeforeABraceAsALiteral(String input, String token) {
+        // when
+        var tokens = TokenScanner.tokensIn(input);
+
+        // then
+        assertThat(tokens)
+                .extracting(TokenScanner.Token::text)
+                .containsExactlyElementsOf(token.isEmpty() ? List.of() : List.of(token));
+    }
+
+    @Test
+    void tokensIn_startsATokenAtTheDollarThatIsLeftOver() {
+        // when / then
+        assertThat(TokenScanner.tokensIn("$$${a}")).containsExactly(new TokenScanner.Token(2, 6, "${a}"));
+    }
+
+    @Test
+    void tokensIn_countsAnEscapedBraceInsideAToken() {
+        // given
+        var call = "${__upper($${x})}";
+
+        // when / then
+        assertThat(TokenScanner.tokensIn(call + "!")).containsExactly(new TokenScanner.Token(0, call.length(), call));
+    }
+
+    @Test
+    void isToken_rejectsAnEscapedToken() {
+        // when / then
+        assertThat(TokenScanner.isToken("$${name}")).isFalse();
+        assertThat(TokenScanner.isToken("$$${name}")).isFalse();
+    }
+
+    @Test
+    void holdsNestedToken_countsAnEscapedOpener() {
+        // when / then
+        assertThat(TokenScanner.holdsNestedToken("${vars.a:-$${b}}")).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "$${name}, ${name}",
+        "$$$${name}, $${name}",
+        "a $${b} $${c}, a ${b} ${c}",
+        "$${, ${",
+        "$$${unclosed, $${unclosed",
+        "$$, $$",
+        "US$$ 5, US$$ 5",
+        "$$x{y}, $$x{y}",
+        "$ {x}, $ {x}",
+        "${unclosed, ${unclosed",
+        "'', ''"
+    })
+    void unescaped_halvesTheDollarsBeforeABraceAndNothingElse(String input, String expected) {
+        // when / then
+        assertThat(TokenScanner.unescaped(input, 0, input.length())).isEqualTo(expected);
+    }
+
+    @Test
+    void unescaped_looksBeyondTheStretch() {
+        // given
+        var input = "costs $$${vars.price} or $$5";
+
+        // when / then
+        assertThat(TokenScanner.unescaped(input, 0, 8)).isEqualTo("costs $");
+        assertThat(TokenScanner.unescaped(input, 21, input.length())).isEqualTo(" or $$5");
+    }
+
+    @Test
+    void unescaped_throwsForNull() {
+        // when / then
+        assertThatThrownBy(() -> TokenScanner.unescaped(null, 0, 0)).isInstanceOf(BratException.class);
     }
 }

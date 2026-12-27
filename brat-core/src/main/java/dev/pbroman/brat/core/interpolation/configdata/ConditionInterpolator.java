@@ -16,6 +16,8 @@ import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.exception.BratException;
 
+import static dev.pbroman.brat.core.data.Condition.OUTCOME_A;
+import static dev.pbroman.brat.core.data.Condition.OUTCOME_B;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.checkNotInterpolated;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.interpolateArgs;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.interpolateStructure;
@@ -30,15 +32,17 @@ public final class ConditionInterpolator implements ConfigDataInterpolator<Condi
      * <p>
      * {@code func} is a name, not a value, and is copied through uninterpolated.
      * <p>
-     * Outcome keys are {@code a}, {@code b} and {@code args.<name>}.
+     * Outcome keys are {@code a}, {@code b} and {@code args.<name>}, in that order. An operand that is a mapping
+     * or a sequence has no key of its own: only the values in it that interpolation changed are recorded, by
+     * path ({@code b.name}, {@code b[0]}), so one made of literals records nothing.
      *
      * @param target the condition to interpolate
      * @param interpolation the interpolation implementation
      * @param runtimeData the runtime data
      * @return a new condition with {@code a}, {@code b} and every {@code args} value interpolated,
-     *         carrying one outcome per interpolated field in that order. A {@code null} {@code a} or
-     *         {@code b} yields no outcome for that field and stays {@code null} on the copy; an empty
-     *         {@code args} yields no {@code args.*} outcomes
+     *         carrying the outcomes above. A {@code null} {@code a} or {@code b} yields no outcome for
+     *         that field and stays {@code null} on the copy; an empty {@code args} yields no
+     *         {@code args.*} outcomes
      * @throws BratException if {@code target} is already an
      *         interpolated copy, or if an {@code args} entry has a {@code null} value
      */
@@ -47,8 +51,8 @@ public final class ConditionInterpolator implements ConfigDataInterpolator<Condi
         checkNotInterpolated(target);
 
         var outcomes = new LinkedHashMap<String, InterpolationOutcome>();
-        var aValue = interpolateStructure(interpolation, runtimeData, outcomes, "a", target.getA());
-        var bValue = interpolateStructure(interpolation, runtimeData, outcomes, "b", target.getB());
+        var aValue = interpolateStructure(interpolation, runtimeData, outcomes, OUTCOME_A, target.getA());
+        var bValue = interpolateStructure(interpolation, runtimeData, outcomes, OUTCOME_B, target.getB());
         var argsValues = interpolateArgs(target.getArgs(), interpolation, runtimeData, outcomes);
 
         return new Condition(target.getFunc(), aValue, bValue, argsValues, outcomes);

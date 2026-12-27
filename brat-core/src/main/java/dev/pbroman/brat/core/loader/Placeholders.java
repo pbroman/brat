@@ -7,6 +7,7 @@
  */
 package dev.pbroman.brat.core.loader;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 import dev.pbroman.brat.core.interpolation.TokenScanner;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * The grammar of a template placeholder, {@code {{name}}}, on one string: finding placeholders, telling a
@@ -38,6 +40,11 @@ final class Placeholders {
     /** A placeholder: <code>{{</code>, text holding no brace, <code>}}</code>; group 1 is the content. */
     private static final Pattern PLACEHOLDER =
             Pattern.compile(Pattern.quote(OPENING) + "([^{}]*)" + Pattern.quote(CLOSING));
+
+    private static final String DOLLAR = "$";
+
+    /** What makes a {@code $} before it part of an escape: a token opener, escaped or not. */
+    private static final Pattern OPENER_AHEAD = Pattern.compile("\\$+\\{");
 
     private Placeholders() {
         // static helpers only
@@ -120,6 +127,11 @@ final class Placeholders {
      * <p>
      * A placeholder naming nothing, or a name {@code values} does not hold, stays as written. Replaced text
      * is not scanned again, so a value holding {@code {{x}}} is inserted as it is.
+     * <p>
+     * <strong>A {@code $} a value ends in stays a literal {@code $}</strong>: directly before a {@code $} that
+     * leads to an opening brace, each is written twice, as {@link TokenScanner} reads a literal one. So with
+     * {@code $} for {@code currency}, {@code {{currency}}${vars.price}} becomes {@code $$${vars.price}}, a dollar
+     * sign and the price, rather than an escaped token.
      *
      * @param text the string; must not be {@code null}
      * @param values the text for each name; must not be {@code null}
@@ -127,14 +139,38 @@ final class Placeholders {
      */
     static String replace(String text, Map<String, String> values) {
         var replaced = new StringBuilder();
+        var endingInDollar = new ArrayDeque<Inserted>();
         var index = 0;
         for (var placeholder : scan(text)) {
             if (placeholder.named() && values.containsKey(placeholder.content())) {
-                replaced.append(text, index, placeholder.start()).append(values.get(placeholder.content()));
+                var value = values.get(placeholder.content());
+                replaced.append(text, index, placeholder.start()).append(value);
+                if (value.endsWith(DOLLAR)) {
+                    endingInDollar.push(new Inserted(value, replaced.length()));
+                }
                 index = placeholder.end();
             }
         }
         replaced.append(text.substring(index));
+        // Last first, so that doubling one moves none of those still to come.
+        for (var inserted : endingInDollar) {
+            if (OPENER_AHEAD
+                    .matcher(replaced)
+                    .region(inserted.end(), replaced.length())
+                    .lookingAt()) {
+                var dollars = inserted.value().length()
+                        - StringUtils.stripEnd(inserted.value(), DOLLAR).length();
+                replaced.insert(inserted.end(), DOLLAR.repeat(dollars));
+            }
+        }
         return replaced.toString();
     }
+
+    /**
+     * A value put in place of a placeholder.
+     *
+     * @param value the value
+     * @param end the index after its last character in the text it was put into
+     */
+    private record Inserted(String value, int end) {}
 }

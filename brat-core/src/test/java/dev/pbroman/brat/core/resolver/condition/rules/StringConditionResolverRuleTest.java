@@ -45,7 +45,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition(func, a, b);
 
         // when
-        var result = resolver.resolve(condition);
+        var result = verdict(condition);
 
         // then
         assertThat(result).contains(true);
@@ -68,7 +68,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition(func, a, b);
 
         // when
-        var result = resolver.resolve(condition);
+        var result = verdict(condition);
 
         // then
         assertThat(result).contains(false);
@@ -88,7 +88,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition(func, a, b);
 
         // when
-        var result = resolver.resolve(condition);
+        var result = verdict(condition);
 
         // then
         assertThat(result).contains(true);
@@ -105,7 +105,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition(func, a, b);
 
         // when
-        var result = resolver.resolve(condition);
+        var result = verdict(condition);
 
         // then
         assertThat(result).contains(false);
@@ -118,7 +118,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition("matches", "abc", "[");
 
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(condition)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> verdict(condition)).isInstanceOf(BratException.class);
     }
 
     @Test
@@ -132,7 +132,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
                 Map.of("a", new InterpolationOutcome("s3cr3t", "${secrets.flag} → ***", true)));
 
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(interpolated))
+        assertThatThrownBy(() -> verdict(interpolated))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("***")
                 .hasMessageNotContaining("s3cr3t");
@@ -146,7 +146,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition("startsWith", List.of("a", "b"), "[a");
 
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(condition))
+        assertThatThrownBy(() -> verdict(condition))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'startsWith'")
                 .hasMessageContaining("sequence");
@@ -158,7 +158,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition("isBlank", Map.of("a", 1), null);
 
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(condition))
+        assertThatThrownBy(() -> verdict(condition))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'isBlank'")
                 .hasMessageContaining("mapping");
@@ -170,7 +170,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition("isNotEmpty", List.of(), null);
 
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(condition))
+        assertThatThrownBy(() -> verdict(condition))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("sequence");
     }
@@ -181,7 +181,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition("matches", List.of("s3cr3t"), ".*");
 
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(condition))
+        assertThatThrownBy(() -> verdict(condition))
                 .isInstanceOf(BratException.class)
                 .hasMessageNotContaining("s3cr3t");
     }
@@ -189,8 +189,8 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     @Test
     void resolve_isNullIsFalseForAStructure() {
         // when / then — a structure is never null
-        assertThat(resolver.resolve(new Condition("isNull", List.of(), null))).contains(false);
-        assertThat(resolver.resolve(new Condition("isNotNull", Map.of(), null))).contains(true);
+        assertThat(verdict(new Condition("isNull", List.of(), null))).contains(false);
+        assertThat(verdict(new Condition("isNotNull", Map.of(), null))).contains(true);
     }
 
     @Test
@@ -199,7 +199,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition("contains", "a [x] b", List.of("x"));
 
         // when / then
-        assertThat(resolver.resolve(condition)).contains(true);
+        assertThat(verdict(condition)).contains(true);
     }
 
     // --- size funcs on text ---
@@ -208,7 +208,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     @CsvSource({"abc,3", "'',0", "a b,3"})
     void resolve_hasSizeCountsTheCharacters(String a, String size) {
         // when
-        var result = resolver.resolve(new Condition("hasSize", a, size));
+        var result = verdict(new Condition("hasSize", a, size));
 
         // then
         assertThat(result).contains(true);
@@ -220,7 +220,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var a = "\uD83D\uDE00";
 
         // when
-        var result = resolver.resolve(new Condition("hasSize", a, "1"));
+        var result = verdict(new Condition("hasSize", a, "1"));
 
         // then
         assertThat(result).contains(true);
@@ -229,7 +229,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     @Test
     void resolve_hasSizeIsFalseForAnotherCount() {
         // when
-        var result = resolver.resolve(new Condition("hasSize", "abc", 4));
+        var result = verdict(new Condition("hasSize", "abc", 4));
 
         // then
         assertThat(result).contains(false);
@@ -238,25 +238,23 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     @Test
     void resolve_hasSizeGreaterThanIsStrict() {
         // when / then
-        assertThat(resolver.resolve(new Condition("hasSizeGreaterThan", "abc", "2")))
-                .contains(true);
-        assertThat(resolver.resolve(new Condition("hasSizeGreaterThan", "abc", "3")))
-                .contains(false);
+        assertThat(verdict(new Condition("hasSizeGreaterThan", "abc", "2"))).contains(true);
+        assertThat(verdict(new Condition("hasSizeGreaterThan", "abc", "3"))).contains(false);
     }
 
     @Test
     void resolve_hasSizeBetweenTakesInclusiveBoundsAndNoB() {
         // when / then
-        assertThat(resolver.resolve(new Condition("hasSizeBetween", "abc", null, Map.of("min", "3", "max", "5"))))
+        assertThat(verdict(new Condition("hasSizeBetween", "abc", null, Map.of("min", "3", "max", "5"))))
                 .contains(true);
-        assertThat(resolver.resolve(new Condition("hasSizeBetween", "abcdef", null, Map.of("min", "3", "max", "5"))))
+        assertThat(verdict(new Condition("hasSizeBetween", "abcdef", null, Map.of("min", "3", "max", "5"))))
                 .contains(false);
     }
 
     @Test
     void resolve_hasSizeBetweenRejectsAnUnknownArgument() {
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(
+        assertThatThrownBy(() -> verdict(
                         new Condition("hasSizeBetween", "abc", null, Map.of("min", "1", "max", "5", "mx", "3"))))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("mx");
@@ -265,7 +263,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     @Test
     void resolve_hasSizeThrowsForASizeThatIsNotAWholeNumber() {
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(new Condition("hasSize", "abc", "three")))
+        assertThatThrownBy(() -> verdict(new Condition("hasSize", "abc", "three")))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("whole number");
     }
@@ -273,7 +271,7 @@ class StringConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     @Test
     void resolve_hasSizeNegates() {
         // when
-        var result = resolver.resolve(new Condition("notHasSize", "abc", "4"));
+        var result = verdict(new Condition("notHasSize", "abc", "4"));
 
         // then
         assertThat(result).contains(true);

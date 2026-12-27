@@ -18,11 +18,16 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
+import dev.pbroman.brat.core.api.resolver.ConditionFunc;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
+import dev.pbroman.brat.core.api.resolver.Difference;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.JsonPathUtils;
 
 import static dev.pbroman.brat.core.util.Constants.ARG_IGNORE;
+import static dev.pbroman.brat.core.util.Constants.ARG_MAX;
+import static dev.pbroman.brat.core.util.Constants.ARG_MIN;
 import static dev.pbroman.brat.core.util.Constants.CONTAINS;
 import static dev.pbroman.brat.core.util.Constants.CONTAINS_ANY_OF;
 import static dev.pbroman.brat.core.util.Constants.CONTAINS_EXACTLY;
@@ -48,22 +53,32 @@ import static java.util.stream.Collectors.toSet;
  * It answers only when {@code a} is a {@link Map} or a {@link List}, which is what lets it share func
  * names with the string rule: {@code contains} on text is the string rule's, {@code contains} on a
  * sequence is this one's, and the operand decides. Its priority sits above the string rule so it is
- * offered those conditions first. The one exception is {@code isOneOf}, which only this rule answers
- * and which it accepts for any {@code a}.
+ * offered those conditions first. There are two exceptions: {@code isOneOf}, which only this rule answers
+ * and which it accepts for any {@code a}, and {@code isEqualTo}, which it also accepts when only {@code b} is
+ * a mapping or a sequence. A scalar never equals either, so {@code isEqualTo} is then {@code false}, whatever
+ * its {@code ignore} names.
  * <p>
  * <strong>Comparison is by value.</strong> A mapping ignores key order, a sequence does not, and two
  * scalars are equal when they read the same: a number equals any number or numeric text of the same
  * value ({@code 42}, {@code "42"} and {@code 42.0} are equal), and anything else is compared by its
- * text ({@code true} equals {@code "true"}). This is what lets a {@code b} written in YAML — whose
- * scalars reach the rule as text — match the numbers and booleans a JSON response parsed into. Every
- * func here that compares elements uses this one notion of equality.
+ * text ({@code true} equals {@code "true"}). This is what lets a {@code b} holding text, such as a value
+ * taken from a header, match the numbers and booleans a JSON response parsed into. Every func here that
+ * compares elements uses this one notion of equality.
+ * <p>
+ * <strong>{@code isEqualTo} says where the two differ</strong>, comparing field by field and element by element
+ * from {@code $}, which is {@code a}. A field only {@code b} has is missing, one only {@code a} has is
+ * unexpected, and a field that holds {@code null} is there. Elements are compared by position, so those of the
+ * longer sequence beyond the shorter one's end are missing or unexpected. Values that are not both mappings or
+ * both sequences are compared as a whole: a mapping where text was expected is one difference. The order is
+ * that of {@code b}, each mapping's unexpected fields following in the order of {@code a}. A key named by
+ * {@code ignore} is never reported.
  * <p>
  * It follows that <strong>text that reads as a number compares as that number</strong>: {@code "007"}
  * equals {@code "7"}, and {@code "01234"} equals {@code 1234} — the same as a scalar {@code isEqualTo},
  * which the number rule resolves by value. Where the exact text matters, a single value is checked with
  * the string rule's {@code equals}; no func here compares a sequence's elements as exact text. Mapping
  * keys are the exception: they are compared as written, so a key {@code "01"} is not the key
- * {@code "1"}.
+ * {@code "1"}. {@code containsKey} takes the text of {@code b}, so {@code b: 1} finds the key {@code "1"}.
  * <p>
  * <strong>{@code isOneOf}</strong> holds when {@code a} equals one of the elements of {@code b}, by the
  * equality above — {@code containsAnyOf} with the operands' roles swapped. A {@code b} that is not a
@@ -72,6 +87,11 @@ import static java.util.stream.Collectors.toSet;
  * reported with the func the author wrote, so {@code isOneOf} never reads as a collection check on
  * {@code a}. {@code isNotOneOf} is its negation.
  * <p>
+ * <strong>{@code isSorted} and {@code isSortedDescending}</strong> order a sequence by value when every
+ * element is a number or numeric text, so {@code ["9", "10"]} and {@code [1, "2"]} are sorted. In any other
+ * sequence the elements must be comparable with each other: texts are ordered as text, and a number beside
+ * text that is not one is an error.
+ * <p>
  * <strong>{@code isEmpty}</strong> holds when {@code a} is a sequence with no elements or a mapping
  * with no entries; {@code isNotEmpty} is its negation. It needs no {@code b} and ignores one given, and
  * it takes no {@code args}. For text this rule declines, and the string rule answers.
@@ -79,45 +99,116 @@ import static java.util.stream.Collectors.toSet;
 public final class JsonConditionResolverRule extends AbstractConditionResolverRule {
 
     /**
-     * Constructs the JSON condition rule with its predicates.
+     * Constructs the JSON condition rule with its funcs.
      */
     public JsonConditionResolverRule() {
-        super(predicates());
+        super(coreFuncs());
     }
 
-    private static Map<String, ConditionPredicate> predicates() {
-        var predicates = new HashMap<String, ConditionPredicate>();
-        predicates.put(EQUAL_TO, (a, b, args) -> {
-            rejectUnknownArgs(args, JSON_CONDITION, EQUAL_TO, ARG_IGNORE);
-            var ignored = ignoredKeys(args);
-            return Objects.equals(canonical(withoutIgnored(a, ignored)), canonical(withoutIgnored(b, ignored)));
-        });
-        predicates.put(CONTAINS, (a, b, args) -> elements(a).containsAll(elements(b)));
-        predicates.put(CONTAINS_ONLY, (a, b, args) -> new HashSet<>(elements(a)).equals(new HashSet<>(elements(b))));
-        predicates.put(CONTAINS_ANY_OF, (a, b, args) -> elements(a).stream().anyMatch(elements(b)::contains));
-        predicates.put(CONTAINS_EXACTLY, (a, b, args) -> elements(a).equals(elements(b)));
-        predicates.put(CONTAINS_EXACTLY_IN_ANY_ORDER, (a, b, args) -> sameElements(elements(a), elements(b)));
-        predicates.put(ONE_OF, (a, b, args) -> {
-            rejectUnknownArgs(args, JSON_CONDITION, ONE_OF);
-            return elements(b).contains(canonical(a));
-        });
-        predicates.put(CONTAINS_KEY, (a, b, args) -> asMap(a).containsKey(b));
-        predicates.put(HAS_SIZE, (a, b, args) -> sizeOf(a) == OperandUtils.size(b));
-        predicates.put(HAS_SIZE_GREATER_THAN, (a, b, args) -> sizeOf(a) > OperandUtils.size(b));
-        predicates.put(
+    private static Map<String, ConditionFunc> coreFuncs() {
+        var funcs = new HashMap<String, ConditionFunc>();
+        funcs.put(
+                EQUAL_TO,
+                ConditionFunc.explaining(
+                        (a, b, args) -> {
+                            var ignored = ignoredKeys(args);
+                            var differences = differences(withoutIgnored(b, ignored), withoutIgnored(a, ignored));
+                            return new ConditionResult(differences.isEmpty(), differences);
+                        },
+                        ARG_IGNORE));
+        funcs.put(CONTAINS, ConditionFunc.of((a, b, args) -> elements(a).containsAll(elements(b))));
+        funcs.put(
+                CONTAINS_ONLY,
+                ConditionFunc.of((a, b, args) -> new HashSet<>(elements(a)).equals(new HashSet<>(elements(b)))));
+        funcs.put(
+                CONTAINS_ANY_OF,
+                ConditionFunc.of((a, b, args) -> elements(a).stream().anyMatch(elements(b)::contains)));
+        funcs.put(CONTAINS_EXACTLY, ConditionFunc.of((a, b, args) -> elements(a).equals(elements(b))));
+        funcs.put(
+                CONTAINS_EXACTLY_IN_ANY_ORDER,
+                ConditionFunc.of((a, b, args) -> sameElements(elements(a), elements(b))));
+        funcs.put(ONE_OF, ConditionFunc.of((a, b, args) -> elements(b).contains(canonical(a))));
+        funcs.put(CONTAINS_KEY, ConditionFunc.of((a, b, args) -> hasKey(asMap(a), b)));
+        funcs.put(HAS_SIZE, ConditionFunc.of((a, b, args) -> sizeOf(a) == OperandUtils.size(b)));
+        funcs.put(HAS_SIZE_GREATER_THAN, ConditionFunc.of((a, b, args) -> sizeOf(a) > OperandUtils.size(b)));
+        funcs.put(
                 HAS_SIZE_BETWEEN,
-                (a, b, args) -> OperandUtils.sizeBetween(sizeOf(a), args, subject(JSON_CONDITION, HAS_SIZE_BETWEEN)));
-        predicates.put(DOES_NOT_HAVE_DUPLICATES, (a, b, args) -> {
+                ConditionFunc.of(
+                        (a, b, args) ->
+                                OperandUtils.sizeBetween(sizeOf(a), args, subject(JSON_CONDITION, HAS_SIZE_BETWEEN)),
+                        ARG_MIN,
+                        ARG_MAX));
+        funcs.put(DOES_NOT_HAVE_DUPLICATES, ConditionFunc.of((a, b, args) -> {
             var elements = elements(a);
             return new HashSet<>(elements).size() == elements.size();
-        });
-        predicates.put(IS_EMPTY, (a, b, args) -> {
-            rejectUnknownArgs(args, JSON_CONDITION, IS_EMPTY);
-            return sizeOf(a) == 0;
-        });
-        predicates.put(SORTED, (a, b, args) -> isOrdered(asList(a), true));
-        predicates.put(SORTED_DESCENDING, (a, b, args) -> isOrdered(asList(a), false));
-        return predicates;
+        }));
+        funcs.put(IS_EMPTY, ConditionFunc.of((a, b, args) -> sizeOf(a) == 0));
+        funcs.put(SORTED, ConditionFunc.of((a, b, args) -> isOrdered(asList(a), true)));
+        funcs.put(SORTED_DESCENDING, ConditionFunc.of((a, b, args) -> isOrdered(asList(a), false)));
+        return funcs;
+    }
+
+    /**
+     * Compares two values by the equality the class documents, and says where they differ.
+     *
+     * @param expected the value expected, of any shape
+     * @param actual the value found, of any shape
+     * @return the differences, in the order the class documents; empty exactly when the two are equal
+     */
+    private static List<Difference> differences(Object expected, Object actual) {
+        var differences = new ArrayList<Difference>();
+        collectDifferences(JsonPathUtils.ROOT, expected, actual, differences);
+        return differences;
+    }
+
+    /**
+     * Adds the differences between two values, and between everything in them, to {@code differences}.
+     *
+     * @param path the path of both values
+     * @param expected the value expected
+     * @param actual the value found
+     * @param differences where to add them, mutated
+     */
+    private static void collectDifferences(String path, Object expected, Object actual, List<Difference> differences) {
+        if (expected instanceof Map<?, ?> expectedMap && actual instanceof Map<?, ?> actualMap) {
+            collectFieldDifferences(path, expectedMap, actualMap, differences);
+        } else if (expected instanceof List<?> expectedList && actual instanceof List<?> actualList) {
+            collectElementDifferences(path, expectedList, actualList, differences);
+        } else if (!Objects.equals(canonical(expected), canonical(actual))) {
+            differences.add(new Difference.NotEqual(path, expected, actual));
+        }
+    }
+
+    private static void collectFieldDifferences(
+            String path, Map<?, ?> expected, Map<?, ?> actual, List<Difference> differences) {
+        for (var entry : expected.entrySet()) {
+            var key = entry.getKey();
+            var fieldPath = JsonPathUtils.field(path, String.valueOf(key));
+            if (actual.containsKey(key)) {
+                collectDifferences(fieldPath, entry.getValue(), actual.get(key), differences);
+            } else {
+                differences.add(new Difference.Missing(fieldPath));
+            }
+        }
+        for (var key : actual.keySet()) {
+            if (!expected.containsKey(key)) {
+                differences.add(new Difference.Unexpected(JsonPathUtils.field(path, String.valueOf(key))));
+            }
+        }
+    }
+
+    private static void collectElementDifferences(
+            String path, List<?> expected, List<?> actual, List<Difference> differences) {
+        var inBoth = Math.min(expected.size(), actual.size());
+        for (var i = 0; i < inBoth; i++) {
+            collectDifferences(JsonPathUtils.element(path, i), expected.get(i), actual.get(i), differences);
+        }
+        for (var i = inBoth; i < expected.size(); i++) {
+            differences.add(new Difference.Missing(JsonPathUtils.element(path, i)));
+        }
+        for (var i = inBoth; i < actual.size(); i++) {
+            differences.add(new Difference.Unexpected(JsonPathUtils.element(path, i)));
+        }
     }
 
     /**
@@ -203,6 +294,18 @@ public final class JsonConditionResolverRule extends AbstractConditionResolverRu
         };
     }
 
+    /**
+     * Whether a mapping has a key that reads as {@code key} does.
+     *
+     * @param map the mapping, whose keys are text when it came from JSON
+     * @param key the key as the author wrote it: text, or a number or boolean such as the {@code 1} of
+     *        {@code b: 1}, which stands for its text
+     * @return whether the mapping has that key
+     */
+    private static boolean hasKey(Map<?, ?> map, Object key) {
+        return map.containsKey(String.valueOf(key));
+    }
+
     private static Map<?, ?> asMap(Object value) {
         if (value instanceof Map<?, ?> map) {
             return map;
@@ -282,13 +385,30 @@ public final class JsonConditionResolverRule extends AbstractConditionResolverRu
      * Whether the elements are in order, which is vacuously true for fewer than two of them.
      */
     private static boolean isOrdered(List<?> values, boolean ascending) {
-        for (var i = 1; i < values.size(); i++) {
-            var comparison = compare(values.get(i - 1), values.get(i));
+        var ordered = asNumbersIfAllAre(values);
+        for (var i = 1; i < ordered.size(); i++) {
+            var comparison = compare(ordered.get(i - 1), ordered.get(i));
             if (ascending ? comparison > 0 : comparison < 0) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * The elements as numbers if every one is a number or numeric text, otherwise as they are. Decided for
+     * the whole sequence, since reading only some of its texts as numbers would mix two orders.
+     */
+    private static List<?> asNumbersIfAllAre(List<?> values) {
+        var numbers = new ArrayList<BigDecimal>(values.size());
+        for (var value : values) {
+            var number = decimalOrNull(String.valueOf(value));
+            if (number == null) {
+                return values;
+            }
+            numbers.add(number);
+        }
+        return numbers;
     }
 
     /**
@@ -332,11 +452,18 @@ public final class JsonConditionResolverRule extends AbstractConditionResolverRu
 
     /**
      * Only structures are this rule's: {@code contains} on a {@link String} belongs to the string
-     * rule, and declining is what routes it there.
+     * rule, and declining is what routes it there. For {@code isEqualTo} a structure on either side will do,
+     * so a response that is not the structure expected is unequal to it rather than compared as text.
      */
     @Override
     protected boolean accepts(Condition condition, String function) {
-        return ONE_OF.equals(function) || condition.getA() instanceof Map || condition.getA() instanceof List;
+        return ONE_OF.equals(function)
+                || isStructure(condition.getA())
+                || EQUAL_TO.equals(function) && isStructure(condition.getB());
+    }
+
+    private static boolean isStructure(Object value) {
+        return value instanceof Map || value instanceof List;
     }
 
     /**

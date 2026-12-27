@@ -249,7 +249,7 @@ public final class HttpRequestDefinitionInterpolator implements RequestDefinitio
     }
 
     /**
-     * A json string value interpolated, or {@code null} when it holds no token and stays as written.
+     * A json string value interpolated, or {@code null} when it holds no token and no escape and stays as written.
      * <p>
      * A single token keeps its resolved value's type, {@code null} included; text around a token makes it
      * text, so a token resolving to {@code null} there fails.
@@ -257,12 +257,13 @@ public final class HttpRequestDefinitionInterpolator implements RequestDefinitio
      * @param text the string value as written
      * @param interpolation the interpolation implementation
      * @param runtimeData the runtime data
-     * @return its outcome, or {@code null} for a value without a token
+     * @return its outcome, or {@code null} for a value without a token or an escape
      * @throws BratException if a token inside text resolves to {@code null}
      */
     private static InterpolationOutcome interpolatedJsonString(
             String text, Interpolation interpolation, RuntimeData runtimeData) {
-        if (TokenScanner.tokensIn(text).isEmpty()) {
+        var holdsEscape = !TokenScanner.unescaped(text, 0, text.length()).equals(text);
+        if (!holdsEscape && TokenScanner.tokensIn(text).isEmpty()) {
             return null;
         }
         var outcome = interpolation.outcome(text, runtimeData);

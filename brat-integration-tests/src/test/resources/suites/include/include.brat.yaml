@@ -1,0 +1,21 @@
+# Files put into the suite when it loads. Each path is relative to this file.
+name: include
+description: sends an included payload, and compares the answer with an included file
+
+requests:
+  - name: create a user
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json: !include payloads/user.json
+    responseActions:
+      assertions:
+        - a: "${response.statusCode}"
+          func: isEqualTo
+          b: 201
+        - a: "${response.json.$}"
+          func: isEqualTo
+          b: !include expected/user.yaml
+          args:
+            ignore: id, createdAt       # the server's own

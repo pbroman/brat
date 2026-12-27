@@ -141,4 +141,13 @@ class ReportTextTest {
             Locale.setDefault(before);
         }
     }
+
+    @Test
+    void cut_keepsTheStartWithoutHalfACharacter() {
+        // when / then
+        assertThat(ReportText.cut("abc", 3)).isEqualTo("abc");
+        assertThat(ReportText.cut("abcd", 3)).isEqualTo("abc");
+        assertThat(ReportText.cut("ab😀", 3)).isEqualTo("ab");
+        assertThat(ReportText.cut("ab😀", 4)).isEqualTo("ab😀");
+    }
 }

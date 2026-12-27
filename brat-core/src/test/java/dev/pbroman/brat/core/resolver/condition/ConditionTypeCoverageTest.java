@@ -9,6 +9,7 @@ package dev.pbroman.brat.core.resolver.condition;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import dev.pbroman.brat.core.data.Condition;
@@ -64,7 +65,7 @@ class ConditionTypeCoverageTest {
     @MethodSource("answered")
     void resolve_answers(String func, Object a, Object b, boolean expected) {
         // when
-        var result = dispatcher.resolve(new Condition(func, a, b));
+        var result = holds(new Condition(func, a, b));
 
         // then
         assertThat(result).isEqualTo(expected);
@@ -96,14 +97,79 @@ class ConditionTypeCoverageTest {
     @MethodSource("refused")
     void resolve_refuses(String func, Object a, Object b) {
         // when / then
-        assertThatThrownBy(() -> dispatcher.resolve(new Condition(func, a, b))).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> holds(new Condition(func, a, b))).isInstanceOf(BratException.class);
+    }
+
+    static Stream<Arguments> typedAndTextB() {
+        return Stream.of(
+                Arguments.of("isEqualTo", 200, 200),
+                Arguments.of("isEqualTo", true, true),
+                Arguments.of("isEqualTo", "200", 200),
+                Arguments.of("equals", "200", 200),
+                Arguments.of("=", 1.5, 1.5),
+                Arguments.of("isGreaterThan", 3, 2),
+                Arguments.of("contains", "abc1", 1),
+                Arguments.of("contains", List.of(1, 2), 2),
+                Arguments.of("contains", List.of(true), true),
+                Arguments.of("startsWith", "42nd", 42),
+                Arguments.of("matches", "7", 7),
+                Arguments.of("hasSize", "abc", 3),
+                Arguments.of("hasSize", List.of(1, 2), 2),
+                Arguments.of("hasSizeGreaterThan", List.of(1, 2), 1),
+                Arguments.of("isOneOf", 201, List.of(200, 201)),
+                Arguments.of("containsExactlyInAnyOrder", List.of(1, true), List.of(true, 1)),
+                Arguments.of("isEqualTo", Map.of("id", 1, "on", true), Map.of("id", 1, "on", true)),
+                Arguments.of("containsKey", Map.of("1", "x"), 1));
+    }
+
+    @ParameterizedTest(name = "a={1} {0} b={2}")
+    @MethodSource("typedAndTextB")
+    void resolve_aNumberOrBooleanInBAnswersLikeItsText(String func, Object a, Object b) {
+        // when / then
+        assertThat(holds(new Condition(func, a, b))).isTrue();
+        assertThat(holds(new Condition(func, a, asText(b)))).isTrue();
+    }
+
+    /** The value with every scalar in it as text. */
+    private static Object asText(Object value) {
+        return switch (value) {
+            case List<?> list ->
+                list.stream().map(ConditionTypeCoverageTest::asText).toList();
+            case Map<?, ?> map ->
+                map.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> asText(entry.getValue())));
+            default -> String.valueOf(value);
+        };
+    }
+
+    static Stream<Arguments> scalarAgainstAStructure() {
+        return Stream.of(
+                Arguments.of("Service unavailable", Map.of("name", "John")),
+                Arguments.of(42, Map.of("name", "John")),
+                Arguments.of(true, List.of("true")),
+                Arguments.of("[a]", List.of("a")));
+    }
+
+    @ParameterizedTest(name = "a={0} b={1}")
+    @MethodSource("scalarAgainstAStructure")
+    void resolve_aScalarIsUnequalToAStructureWhateverIgnoreNames(Object a, Object b) {
+        // given
+        var args = Map.of("ignore", "id");
+
+        // when / then
+        assertThat(holds(new Condition("isEqualTo", a, b))).isFalse();
+        assertThat(holds(new Condition("isEqualTo", a, b, args))).isFalse();
+        assertThat(holds(new Condition("isNotEqualTo", a, b, args))).isTrue();
     }
 
     @Test
     void resolve_refusesATypoOnANullAAsUnresolvable() {
         // when / then — no rule knows the name, so it is not even reported as a null
-        assertThatThrownBy(() -> dispatcher.resolve(new Condition("isNotEqulTo", null, "x")))
+        assertThatThrownBy(() -> holds(new Condition("isNotEqulTo", null, "x")))
                 .isInstanceOf(BratException.class)
-                .hasMessageContaining("could not be resolved");
+                .hasMessageContaining("no func named 'isNotEqulTo'");
+    }
+
+    private boolean holds(Condition condition) {
+        return dispatcher.resolve(condition).passed();
     }
 }

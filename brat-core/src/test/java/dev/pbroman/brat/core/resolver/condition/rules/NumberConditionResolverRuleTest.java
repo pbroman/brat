@@ -36,7 +36,7 @@ class NumberConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition(func, a, b);
 
         // when
-        var result = resolver.resolve(condition);
+        var result = verdict(condition);
 
         // then
         assertThat(result).contains(true);
@@ -51,7 +51,7 @@ class NumberConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition(func, a, b);
 
         // when
-        var result = resolver.resolve(condition);
+        var result = verdict(condition);
 
         // then
         assertThat(result).contains(false);
@@ -64,7 +64,7 @@ class NumberConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition(EQUAL_TO, 1, "noNumber");
 
         // when
-        var result = resolver.resolve(condition);
+        var result = verdict(condition);
 
         // then
         assertThat(result).isEmpty();
@@ -79,29 +79,29 @@ class NumberConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     @Test
     void resolve_isBetweenIsInclusiveOnBothBounds() {
         // when / then
-        assertThat(resolver.resolve(withArgs("isBetween", "10", null, Map.of("min", "10", "max", "100"))))
+        assertThat(verdict(withArgs("isBetween", "10", null, Map.of("min", "10", "max", "100"))))
                 .contains(true);
-        assertThat(resolver.resolve(withArgs("isBetween", "100", null, Map.of("min", "10", "max", "100"))))
+        assertThat(verdict(withArgs("isBetween", "100", null, Map.of("min", "10", "max", "100"))))
                 .contains(true);
-        assertThat(resolver.resolve(withArgs("isBetween", "55", null, Map.of("min", "10", "max", "100"))))
+        assertThat(verdict(withArgs("isBetween", "55", null, Map.of("min", "10", "max", "100"))))
                 .contains(true);
-        assertThat(resolver.resolve(withArgs("isBetween", "9", null, Map.of("min", "10", "max", "100"))))
+        assertThat(verdict(withArgs("isBetween", "9", null, Map.of("min", "10", "max", "100"))))
                 .contains(false);
     }
 
     @Test
     void resolve_isCloseToComparesWithinTheOffset() {
         // when / then
-        assertThat(resolver.resolve(withArgs("isCloseTo", "0.51", "0.5", Map.of("offset", "0.01"))))
+        assertThat(verdict(withArgs("isCloseTo", "0.51", "0.5", Map.of("offset", "0.01"))))
                 .contains(true);
-        assertThat(resolver.resolve(withArgs("isCloseTo", "0.52", "0.5", Map.of("offset", "0.01"))))
+        assertThat(verdict(withArgs("isCloseTo", "0.52", "0.5", Map.of("offset", "0.01"))))
                 .contains(false);
     }
 
     @Test
     void resolve_throwsWhenARequiredParameterIsMissing() {
         // when / then
-        assertThatThrownBy(() -> resolver.resolve(withArgs("isBetween", "10", null, Map.of("min", "1"))))
+        assertThatThrownBy(() -> verdict(withArgs("isBetween", "10", null, Map.of("min", "1"))))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("max");
     }
@@ -109,7 +109,7 @@ class NumberConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     @Test
     void resolve_throwsForAParameterTheFuncDoesNotKnow() {
         // when / then — the typo a typed field would have caught at load time
-        assertThatThrownBy(() -> resolver.resolve(withArgs("isCloseTo", "0.5", "0.5", Map.of("ofset", "0.01"))))
+        assertThatThrownBy(() -> verdict(withArgs("isCloseTo", "0.5", "0.5", Map.of("ofset", "0.01"))))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("ofset");
     }
@@ -119,8 +119,8 @@ class NumberConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
     @Test
     void resolve_comparesByValueNotByScale() {
         // when / then — BigDecimal.equals would call these different; compareTo does not
-        assertThat(resolver.resolve(new Condition("isEqualTo", "1.50", "1.5"))).contains(true);
-        assertThat(resolver.resolve(new Condition("isEqualTo", "1.500", "1.5"))).contains(true);
+        assertThat(verdict(new Condition("isEqualTo", "1.50", "1.5"))).contains(true);
+        assertThat(verdict(new Condition("isEqualTo", "1.500", "1.5"))).contains(true);
     }
 
     @Test
@@ -129,21 +129,20 @@ class NumberConditionResolverRuleTest extends AbstractConditionResolverRuleTest 
         var condition = new Condition("isGreaterThan", "0.3", "0.1");
 
         // when / then
-        assertThat(resolver.resolve(condition)).contains(true);
-        assertThat(resolver.resolve(new Condition("isEqualTo", "0.1", "0.10"))).contains(true);
+        assertThat(verdict(condition)).contains(true);
+        assertThat(verdict(new Condition("isEqualTo", "0.1", "0.10"))).contains(true);
     }
 
     @Test
     void resolve_declinesValuesThatAreNotDecimals() {
         // when / then — NaN and Infinity are doubles but not decimals, so this rule is not theirs
-        assertThat(resolver.resolve(new Condition("isEqualTo", "NaN", "NaN"))).isEmpty();
-        assertThat(resolver.resolve(new Condition("isGreaterThan", "Infinity", "1")))
-                .isEmpty();
+        assertThat(verdict(new Condition("isEqualTo", "NaN", "NaN"))).isEmpty();
+        assertThat(verdict(new Condition("isGreaterThan", "Infinity", "1"))).isEmpty();
     }
 
     @Test
     void resolve_toleratesSurroundingWhitespace() {
         // when / then
-        assertThat(resolver.resolve(new Condition("isEqualTo", " 1.5 ", "1.5"))).contains(true);
+        assertThat(verdict(new Condition("isEqualTo", " 1.5 ", "1.5"))).contains(true);
     }
 }

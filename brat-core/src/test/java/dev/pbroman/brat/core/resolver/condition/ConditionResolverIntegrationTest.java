@@ -68,13 +68,12 @@ class ConditionResolverIntegrationTest {
     @ParameterizedTest
     @MethodSource("happyPaths")
     void conditionIsTrue(Condition condition) {
-        assertThat(ruleDispatcher.resolve(condition)).isTrue();
+        assertThat(holds(condition)).isTrue();
     }
 
     @Test
     void functionNotFound() {
-        assertThatThrownBy(() -> ruleDispatcher.resolve(new Condition("bollocks", 1, 2)))
-                .isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> holds(new Condition("bollocks", 1, 2))).isInstanceOf(BratException.class);
     }
 
     private static Stream<Arguments> happyPaths() {
@@ -160,21 +159,21 @@ class ConditionResolverIntegrationTest {
     @Test
     void resolve_throwsForANullCondition() {
         // when / then — the dispatcher answers or throws; it never returns "no verdict"
-        assertThatThrownBy(() -> ruleDispatcher.resolve(null)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> holds(null)).isInstanceOf(BratException.class);
     }
 
     @Test
     void resolve_masksASecretWhenNoRuleResolvesTheCondition() {
         // given
         var interpolated = new Condition(
-                "isNoSuchFunc",
+                "isBetween",
                 "s3cr3t",
                 null,
                 null,
                 Map.of("a", new InterpolationOutcome("s3cr3t", "${secrets.flag} → ***", true)));
 
         // when / then
-        assertThatThrownBy(() -> ruleDispatcher.resolve(interpolated))
+        assertThatThrownBy(() -> holds(interpolated))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("***")
                 .hasMessageNotContaining("s3cr3t");
@@ -183,19 +182,16 @@ class ConditionResolverIntegrationTest {
     @Test
     void resolve_isEmptyOnAStructureIsAnsweredByTheJsonRule() {
         // when / then — the string rule would have read the text "[]" and answered false
-        assertThat(ruleDispatcher.resolve(new Condition("isEmpty", List.of(), null)))
-                .isTrue();
-        assertThat(ruleDispatcher.resolve(new Condition("isNotEmpty", List.of(), null)))
-                .isFalse();
-        assertThat(ruleDispatcher.resolve(new Condition("isEmpty", Map.of(), null)))
-                .isTrue();
+        assertThat(holds(new Condition("isEmpty", List.of(), null))).isTrue();
+        assertThat(holds(new Condition("isNotEmpty", List.of(), null))).isFalse();
+        assertThat(holds(new Condition("isEmpty", Map.of(), null))).isTrue();
     }
 
     @Test
     void resolve_isEmptyOnTextIsStillTheStringRules() {
         // when / then
-        assertThat(ruleDispatcher.resolve(new Condition("isEmpty", "", null))).isTrue();
-        assertThat(ruleDispatcher.resolve(new Condition("isEmpty", "[]", null))).isFalse();
+        assertThat(holds(new Condition("isEmpty", "", null))).isTrue();
+        assertThat(holds(new Condition("isEmpty", "[]", null))).isFalse();
     }
 
     @Test
@@ -204,8 +200,12 @@ class ConditionResolverIntegrationTest {
         var condition = new Condition("startsWith", List.of("a"), "[a");
 
         // when / then
-        assertThatThrownBy(() -> ruleDispatcher.resolve(condition))
+        assertThatThrownBy(() -> holds(condition))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("sequence");
+    }
+
+    private boolean holds(Condition condition) {
+        return ruleDispatcher.resolve(condition).passed();
     }
 }

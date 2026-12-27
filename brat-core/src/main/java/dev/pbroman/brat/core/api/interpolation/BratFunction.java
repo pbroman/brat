@@ -23,9 +23,9 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  * key, in a bean definition — does not survive registration paths that yield bare instances, and
  * {@code ServiceLoader} is exactly such a path.
  * <p>
- * Arguments arrive fully resolved: a nested token has already been interpolated, so an implementation
- * never sees a {@code ${…}} and must never try to resolve one itself — doing so would re-interpret
- * data as a template, which is the injection hole the single-pass design exists to avoid.
+ * Arguments arrive fully resolved: a nested token has already been interpolated. A {@code ${…}} still in an
+ * argument is therefore literal text, escaped by the author or part of a resolved value, and an implementation
+ * must never try to resolve it — doing so would re-interpret data as a template, which is an injection hole.
  * <p>
  * Arguments and results are text. A function that conceptually produces a number, a date or a
  * structure formats it: the caller is putting the result into a request body, a header or a URL, or

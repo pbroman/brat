@@ -13,35 +13,32 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
+import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.api.resolver.ConditionResolverRule;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.api.util.ArgsUtils;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.resolver.condition.FuncName;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.Strings;
 
 import static dev.pbroman.brat.core.util.Constants.IS_NULL;
-import static dev.pbroman.brat.core.util.Constants.IS_PREFIX;
-import static dev.pbroman.brat.core.util.Constants.NEGATION_PATTERN;
 import static dev.pbroman.brat.core.util.Require.nonNull;
 
 /**
- * Abstract implementation of the {@link ConditionResolverRule} providing basic functionality: func
- * names matched in every spelling, negation, the check that {@code b} is given, and the answer for a
- * null {@code a}.
+ * Abstract implementation of the {@link ConditionResolverRule} providing basic functionality: func names
+ * matched in every spelling, negation, the checks that {@code b} is given and that every argument is one the
+ * func declares, and the answer for a null {@code a}.
  */
 public abstract class AbstractConditionResolverRule implements ConditionResolverRule {
 
-    private final Map<String, ConditionPredicate> predicateMap;
-
-    private static final String IS_NOT_PREFIX = IS_PREFIX + "not";
+    private final Map<String, ConditionFunc> funcMap;
 
     /** The canonical name of each func, keyed by its normalised form. */
     private final Map<String, String> canonicalNames;
 
     /**
-     * Constructor receiving a predicate map from extending classes.
+     * Constructor receiving the funcs an extending class registers.
      * <p>
      * Each key is a func's <strong>canonical spelling</strong>, the one a suite author is offered:
      * {@code isEqualTo}, {@code containsKey}, {@code >=}. The rule then answers to every spelling that
@@ -49,35 +46,34 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
      * predicates, {@link #accepts}, {@link #ignoreBNullCheck()}, its messages — only ever sees the
      * canonical one.
      *
-     * @param predicates the predicate for each func this rule answers to, keyed by its canonical
-     *        spelling; must not be {@code null}, nor hold a {@code null} key or predicate
+     * @param funcs each func this rule answers to, keyed by its canonical spelling; must not be
+     *        {@code null}, nor hold a {@code null} key or func
      * @throws BratException if two keys normalise to the same func ({@code isEqualTo} and
      *         {@code equalTo}), so one of them could never be reached; or if a key normalises to a
      *         negation ({@code notarize}, read as {@code arize} negated), so the func it names could
      *         never be reached un-negated
      */
-    protected AbstractConditionResolverRule(Map<String, ConditionPredicate> predicates) {
+    protected AbstractConditionResolverRule(Map<String, ConditionFunc> funcs) {
         // Checked while the arguments are evaluated, before any object exists, so a rejected map never
         // leaves a partly constructed rule behind.
-        this(predicates, canonicalNames(predicates));
+        this(funcs, canonicalNames(funcs));
     }
 
-    private AbstractConditionResolverRule(
-            Map<String, ConditionPredicate> predicates, Map<String, String> canonicalNames) {
-        this.predicateMap = Map.copyOf(predicates);
+    private AbstractConditionResolverRule(Map<String, ConditionFunc> funcs, Map<String, String> canonicalNames) {
+        this.funcMap = Map.copyOf(funcs);
         this.canonicalNames = canonicalNames;
     }
 
     /** Maps each key's normalised form to the key, rejecting a key no spelling could reach. */
-    private static Map<String, String> canonicalNames(Map<String, ConditionPredicate> predicates) {
+    private static Map<String, String> canonicalNames(Map<String, ConditionFunc> funcs) {
         var names = new HashMap<String, String>();
-        for (var func : predicates.keySet()) {
-            var prepared = prepare(func);
-            if (prepared.negate()) {
-                throw new BratException("The func '" + func + "' reads as a negation of '" + prepared.function()
+        for (var func : funcs.keySet()) {
+            var prepared = FuncName.parse(func);
+            if (prepared.negated()) {
+                throw new BratException("The func '" + func + "' reads as a negation of '" + prepared.normalised()
                         + "', so it could never be reached un-negated. Name it without a leading 'not' or '!'");
             }
-            var clash = names.put(prepared.function(), func);
+            var clash = names.put(prepared.normalised(), func);
             if (clash != null) {
                 throw new BratException("The funcs '" + clash + "' and '" + func
                         + "' are the same func spelled two ways, so one of them could never be reached");
@@ -96,8 +92,9 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
      *
      * @return the canonical func names, unmodifiable, in no particular order; never {@code null}
      */
+    @Override
     public Set<String> funcs() {
-        return predicateMap.keySet();
+        return funcMap.keySet();
     }
 
     /**
@@ -109,31 +106,41 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
      * {@code isNull} is {@code true} and {@code isNotNull} {@code false}; every other func of this
      * rule's, negated or not, throws. A func this rule does not know is declined, null {@code a} or not,
      * so an unknown name is never answered here.
+     * <p>
+     * <strong>An argument the func does not declare is rejected</strong> before its predicate is called, once
+     * the rule has accepted the condition.
      *
      * @param condition the condition to resolve; never {@code null}
      * @return the verdict, or {@link Optional#empty()} if the func is not this rule's, or {@link #accepts}
-     *         declines the operands
+     *         declines the operands. The differences are those the func's check reported, and none for a
+     *         negated func
      * @throws BratException if {@code condition} is {@code null}; if {@code a} is null and the func is
      *         one of this rule's other than {@code isNull} — the message names the func, says {@code a}
      *         is null and points at {@code isNull}/{@code isNotNull}; if {@code a} is not null, the func
-     *         needs a {@code b} and none is given; or if the predicate fails
+     *         needs a {@code b} and none is given; if {@code args} holds a key the func does not declare — the
+     *         message names the key, the func and the keys it takes, never a value; or if the
+     *         predicate or check fails or returns {@code null}
      */
     @Override
-    public Optional<Boolean> resolve(Condition condition) {
+    public Optional<ConditionResult> resolve(Condition condition) {
         nonNull(condition, "The condition may not be null");
-        var prepared = prepare(condition.getFunc());
-        var func = canonicalNames.getOrDefault(prepared.function(), canonicalNames.get(prepared.unstripped()));
+        var prepared = FuncName.parse(condition.getFunc());
+        var func = canonicalNames.getOrDefault(prepared.normalised(), canonicalNames.get(prepared.unstripped()));
         if (func != null) {
             if (condition.getA() == null) {
-                return Optional.of(answerForNull(func, prepared.negate()));
+                var answer = answerForNull(func, prepared.negated());
+                rejectUndeclaredArgs(func, condition.getArgs());
+                return Optional.of(ConditionResult.of(answer));
             }
             if (!accepts(condition, func)) {
                 return Optional.empty();
             }
+            rejectUndeclaredArgs(func, condition.getArgs());
             nullCheckB(condition, func);
             try {
-                return Optional.of(prepared.negate()
-                        != predicateMap.get(func).test(condition.getA(), condition.getB(), condition.getArgs()));
+                var result = funcMap.get(func).check().check(condition.getA(), condition.getB(), condition.getArgs());
+                nonNull(result, StringUtils.capitalize(subject(category(), func)) + " returned no result");
+                return Optional.of(prepared.negated() ? result.negated() : result);
             } catch (BratException be) {
                 throw be;
             } catch (RuntimeException re) {
@@ -192,36 +199,6 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
         return true;
     }
 
-    /**
-     * Normalises a func name: lowercased and trimmed, the negation read off first — a leading
-     * {@code isNot} stands for {@code is} negated, a leading {@code not} or {@code !} for what follows
-     * it negated — and then one optional {@code is} stripped from what remains.
-     * <p>
-     * Reading the negation first is what keeps a func whose own name starts with {@code Is} reachable:
-     * {@code isNotIsoDateTime} is {@code isIsoDateTime} negated, normalised once to {@code isodatetime}.
-     * Its {@code is}-less spellings ({@code IsoDateTime}, {@code notIsoDateTime}) lose an {@code is}
-     * that was part of the name, which is why the lookup falls back to the unstripped form.
-     */
-    private static PreparedFunction prepare(String func) {
-        var f = func.toLowerCase().trim();
-        var negate = false;
-        if (f.startsWith(IS_NOT_PREFIX)) {
-            f = IS_PREFIX + f.substring(IS_NOT_PREFIX.length());
-            negate = true;
-        } else {
-            var matches = NEGATION_PATTERN.matcher(f);
-            if (matches.find()) {
-                f = matches.group(2);
-                negate = true;
-            }
-        }
-        return new PreparedFunction(stripIsPrefix(f), f, negate);
-    }
-
-    private static String stripIsPrefix(String func) {
-        return Strings.CI.startsWith(func, IS_PREFIX) ? StringUtils.substring(func, IS_PREFIX.length()) : func;
-    }
-
     private void nullCheckB(Condition condition, String function) {
         if (condition.getB() == null && !ignoreBNullCheck().contains(function)) {
             throw new BratException(String.format("b may not be null for %s function '%s'", category(), function));
@@ -229,18 +206,15 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
     }
 
     /**
-     * Rejects any argument {@code func} does not know, naming the func in the message.
+     * Rejects any argument the func does not declare, so a predicate only ever sees keys it knows.
      *
-     * @param args the func's arguments
-     * @param category this rule's category, since a predicate is built statically and cannot ask for
-     *        it
-     * @param func the func whose arguments these are
-     * @param legalKeys every key that func accepts
-     * @throws BratException if {@code args} holds a key that is not among {@code legalKeys}
+     * @param func the func's canonical name
+     * @param args the condition's arguments
+     * @throws BratException if {@code args} holds a key the func does not declare
      */
-    protected static void rejectUnknownArgs(
-            Map<String, String> args, String category, String func, String... legalKeys) {
-        ArgsUtils.rejectUnknownArgs(args, subject(category, func), legalKeys);
+    private void rejectUndeclaredArgs(String func, Map<String, String> args) {
+        var legalKeys = funcMap.get(func).argKeys().toArray(String[]::new);
+        ArgsUtils.rejectUnknownArgs(args, subject(category(), func), legalKeys);
     }
 
     /**
@@ -268,14 +242,4 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
     protected static String subject(String category, String func) {
         return "the " + category + " func '" + func + "'";
     }
-
-    /**
-     * A func name as the author wrote it, negation read off.
-     *
-     * @param function the normalised name, one {@code is} stripped — what a key normalises to
-     * @param unstripped the same before stripping {@code is}, tried when {@code function} matches no
-     *        key, so the {@code is}-less spelling of a name like {@code isIsoDateTime} is reached
-     * @param negate whether the author negated it
-     */
-    record PreparedFunction(String function, String unstripped, boolean negate) {}
 }

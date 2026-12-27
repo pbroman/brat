@@ -13,12 +13,12 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class TemplateDocumentTest {
+class SourceDocumentTest {
 
     @Test
     void constructor_keepsContentAndOrigin() {
         // when
-        var document = new TemplateDocument("requests: []\n", "classpath:brat/templates/x.brat-template.yaml");
+        var document = new SourceDocument("requests: []\n", "classpath:brat/templates/x.brat-template.yaml");
 
         // then
         assertThat(document.content()).isEqualTo("requests: []\n");
@@ -28,7 +28,7 @@ class TemplateDocumentTest {
     @Test
     void constructor_acceptsEmptyContent() {
         // when - an empty template is the loader's to report, naming the template
-        var document = new TemplateDocument("", "file:/t/x.brat-template.yaml");
+        var document = new SourceDocument("", "file:/t/x.brat-template.yaml");
 
         // then
         assertThat(document.content()).isEmpty();
@@ -37,14 +37,14 @@ class TemplateDocumentTest {
     @Test
     void constructor_throwsForNullContent() {
         // then
-        assertThatThrownBy(() -> new TemplateDocument(null, "file:/t/x.brat-template.yaml"))
+        assertThatThrownBy(() -> new SourceDocument(null, "file:/t/x.brat-template.yaml"))
                 .isInstanceOf(BratException.class);
     }
 
     @Test
     void constructor_throwsForANullOrBlankOrigin() {
         // then
-        assertThatThrownBy(() -> new TemplateDocument("requests: []\n", null)).isInstanceOf(BratException.class);
-        assertThatThrownBy(() -> new TemplateDocument("requests: []\n", " ")).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> new SourceDocument("requests: []\n", null)).isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> new SourceDocument("requests: []\n", " ")).isInstanceOf(BratException.class);
     }
 }

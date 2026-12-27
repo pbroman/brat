@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.api.resolver;
 
 import java.util.Optional;
+import java.util.Set;
 
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
@@ -47,11 +48,25 @@ public interface ConditionResolverRule {
      * genuinely failed, or the failure will be silently passed to the next rule.
      *
      * @param condition the condition to resolve; never {@code null}
-     * @return the verdict, or {@link Optional#empty()} if this rule declined the condition
+     * @return the verdict on the condition as written, negation included, or {@link Optional#empty()} if this
+     *         rule declined the condition. A negated func that does not hold reports no differences
      * @throws BratException if {@code condition} is {@code null}, or if the func is one this rule
      *         owns and resolving it fails for a reason other than the operands' category
      */
-    Optional<Boolean> resolve(Condition condition);
+    Optional<ConditionResult> resolve(Condition condition);
+
+    /**
+     * Returns the canonical name of every func this rule knows, such as {@code isEqualTo}.
+     * <p>
+     * It decides nothing about resolving. It is what an error lists when a suite names a func that does not
+     * exist, and what tells that apart from a func whose rules all declined. A rule that leaves this empty
+     * still resolves its funcs, but a condition it declines is reported as naming an unknown func.
+     *
+     * @return the canonical func names, un-negated; empty by default; never {@code null}
+     */
+    default Set<String> funcs() {
+        return Set.of();
+    }
 
     /**
      * Returns the priority of the resolver. Resolvers with higher priority are executed before ones with lower.

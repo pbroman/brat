@@ -621,4 +621,51 @@ class LaunchReaderTest {
         // then
         assertThatThrownBy(() -> underTest.expand(null)).isInstanceOf(BratException.class);
     }
+
+    // ---------- included files ----------
+
+    private static final String INCLUDES = """
+            name: orders
+            requests:
+              - name: list orders
+                requestDefinition: !include requests/list.yaml
+            """;
+
+    @Test
+    void read_readsAFileTheSuiteIncludes() throws IOException {
+        // given
+        write("api/requests/list.yaml", "url: http://x/orders\n");
+        var suite = write("api/orders.brat.yaml", INCLUDES);
+
+        // when
+        var result = underTest.read(Launch.of(suite.toString()));
+
+        // then
+        assertThat(result.suite().requests())
+                .singleElement()
+                .extracting("requestDefinition.url")
+                .isEqualTo("http://x/orders");
+    }
+
+    @Test
+    void expand_printsAFileTheSuiteIncludes() throws IOException {
+        // given
+        write("api/requests/list.yaml", "url: http://x/orders\n");
+        var suite = write("api/orders.brat.yaml", INCLUDES);
+
+        // when / then
+        assertThat(underTest.expand(Launch.of(suite.toString()))).contains("url: http://x/orders");
+    }
+
+    @Test
+    void read_namesAnIncludedFileThatIsNotThere() throws IOException {
+        // given
+        var suite = write("api/orders.brat.yaml", INCLUDES);
+
+        // when / then
+        assertThatThrownBy(() -> underTest.read(Launch.of(suite.toString())))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'requests/list.yaml'")
+                .hasMessageContaining("api/requests/list.yaml");
+    }
 }

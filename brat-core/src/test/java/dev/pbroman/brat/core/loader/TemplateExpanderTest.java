@@ -146,7 +146,7 @@ class TemplateExpanderTest {
         var asked = new HashMap<String, Integer>();
         TemplateSource counting = name -> {
             asked.merge(name, 1, Integer::sum);
-            return Optional.of(new TemplateDocument(TEMP_USER, TEMPLATE_ORIGIN));
+            return Optional.of(new SourceDocument(TEMP_USER, TEMPLATE_ORIGIN));
         };
 
         // when
@@ -358,7 +358,7 @@ class TemplateExpanderTest {
         var document = YamlComposer.compose(CALLS_TEMP_USER, YamlLimits.SUITE);
         var source = new TemplateSource() {
             @Override
-            public Optional<TemplateDocument> find(String name) {
+            public Optional<SourceDocument> find(String name) {
                 return Optional.empty();
             }
 
@@ -1209,6 +1209,62 @@ class TemplateExpanderTest {
 
         // then
         assertThat(request).containsEntry("name", "create ${vars.name}");
+    }
+
+    @Test
+    void expand_letsAnArgSupplyLiteralBraces() {
+        // given
+        var template = "args:\n  user:\n  open: \"{{\"\nrequests:\n  - name: \"{{open}}firstName}} from {{user}}\"\n";
+
+        // when
+        var request = firstRequest(expand(callWith("user: alice"), template));
+
+        // then
+        assertThat(request).containsEntry("name", "{{firstName}} from alice");
+    }
+
+    @Test
+    void expand_leavesAnEscapedTokenForTheRun() {
+        // given
+        var template = "args:\n  user:\nrequests:\n  - name: \"$${user} is {{user}}\"\n";
+
+        // when
+        var request = firstRequest(expand(callWith("user: alice"), template));
+
+        // then
+        assertThat(request).containsEntry("name", "$${user} is alice");
+    }
+
+    @Test
+    void expand_acceptsATokenInsideAnEscapedOne() {
+        // given
+        var template = "args:\n  user:\nrequests:\n  - name: \"$${a {{user}}}\"\n";
+
+        // when
+        var request = firstRequest(expand(callWith("user: \"${vars.name}\""), template));
+
+        // then
+        assertThat(request).containsEntry("name", "$${a ${vars.name}}");
+    }
+
+    @Test
+    void expand_doesNotWarnAboutAnEscapedFunctionCall() {
+        // given
+        var template = "args:\n  text:\nrequests:\n  - name: \"{{text}} {{text}}\"\n";
+        var document = YamlComposer.compose("""
+                name: users
+                requests:
+                  - template: twice
+                    args:
+                      text: "$${__uuid}"
+                """, YamlLimits.SUITE);
+        var warnings = new ArrayList<String>();
+
+        // when
+        TemplateExpander.expand(document, source(Map.of("twice", template)), SUITE_ORIGIN, warnings::add);
+
+        // then
+        assertThat(warnings).isEmpty();
     }
 
     @Test
@@ -2150,7 +2206,7 @@ class TemplateExpanderTest {
         // given - every name ending in 'a' is one file, as a symlink 'loop -> .' makes 'a', 'loop/a', …
         var body = "args:\n  p: \"\"\nrequests:\n  - template: \"{{p}}loop/a\"\n    args:\n      p: \"{{p}}loop/\"\n";
         TemplateSource aliasing = name ->
-                Optional.of(new TemplateDocument(body, "file:/work/api/templates/" + name + ".brat-template.yaml"));
+                Optional.of(new SourceDocument(body, "file:/work/api/templates/" + name + ".brat-template.yaml"));
         var document = YamlComposer.compose("name: users\nrequests:\n  - template: a\n", YamlLimits.SUITE);
 
         // then
@@ -4095,7 +4151,7 @@ class TemplateExpanderTest {
         var copy = new LinkedHashMap<>(templates);
         return name -> Optional.ofNullable(copy.get(name))
                 .map(content ->
-                        new TemplateDocument(content, "file:/work/api/templates/" + name + ".brat-template.yaml"));
+                        new SourceDocument(content, "file:/work/api/templates/" + name + ".brat-template.yaml"));
     }
 
     /**

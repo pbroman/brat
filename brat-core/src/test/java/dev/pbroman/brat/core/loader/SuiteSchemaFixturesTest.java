@@ -44,6 +44,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class SuiteSchemaFixturesTest {
 
+    /** An editor reads no included file: to a schema, {@code !include x} is the text {@code x}. */
+    private static final IncludeSource AS_TEXT = (path, from) -> new SourceDocument("\"" + path + "\"", path);
+
     /** Fixtures with a shape error, by path from the repository root, and where the schema must report it. */
     private static final Map<String, String> EXPECTED_TO_FAIL = Map.of(
             "brat-cli/src/test/resources/cli/broken.brat.yaml", "/requests/0",
@@ -107,7 +110,8 @@ class SuiteSchemaFixturesTest {
 
     private static List<String> errorLocations(String relativePath) throws IOException {
         var yaml = Files.readString(root().resolve(relativePath), StandardCharsets.UTF_8);
-        var tree = asAnEditorSeesIt(YamlComposer.compose(yaml, YamlLimits.SUITE).root());
+        var tree = asAnEditorSeesIt(YamlComposer.compose(yaml, YamlLimits.SUITE, relativePath, AS_TEXT)
+                .root());
         return schema.validate(tree).stream()
                 .map(error -> error.getInstanceLocation().toString())
                 .toList();

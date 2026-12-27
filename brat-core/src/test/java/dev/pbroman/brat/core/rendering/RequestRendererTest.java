@@ -15,6 +15,7 @@ import java.util.TreeMap;
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.api.reporting.ReportDetail;
 import dev.pbroman.brat.core.api.reporting.ValueMask;
+import dev.pbroman.brat.core.api.resolver.Difference;
 import dev.pbroman.brat.core.data.AssertionSeverity;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.data.HttpRequestDefinition;
@@ -403,5 +404,33 @@ class RequestRendererTest {
         // when / then
         assertThatThrownBy(() -> RequestRenderer.lines(result(failing()), all(), mask, null))
                 .isInstanceOf(BratException.class);
+    }
+
+    @Test
+    void lines_listsWhatDifferedAfterTheOutcomes() {
+        // given
+        var plain = failing();
+        var explained = new AssertionResult(
+                plain.condition(),
+                plain.message(),
+                false,
+                AssertionSeverity.FAIL,
+                List.of(new Difference.NotEqual("$.age", 30, 31), new Difference.Missing("$.zip")));
+
+        // when
+        var lines = lines(result(explained), detail(Map.of()));
+
+        // then
+        assertThat(lines)
+                .containsSubsequence("  differences in a:", "    $.age: expected 30, was 31", "    $.zip: missing")
+                .filteredOn(line -> line.contains("${response.json.$.name}"))
+                .hasSize(1);
+        assertThat(lines.indexOf("  differences in a:")).isGreaterThan(1);
+    }
+
+    @Test
+    void lines_saysNothingOfDifferencesWhereThereAreNone() {
+        // when / then
+        assertThat(lines(result(failing()), detail(Map.of()))).noneMatch(line -> line.contains("differences"));
     }
 }

@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
+import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import org.apache.commons.lang3.StringUtils;
 
 import static dev.pbroman.brat.core.util.Constants.FORMAT_CONDITION;
@@ -54,23 +54,26 @@ public final class FormatConditionResolverRule extends AbstractConditionResolver
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     /**
-     * Constructs the format condition rule with its predicates.
+     * Constructs the format condition rule with its funcs.
      */
     public FormatConditionResolverRule() {
-        super(predicates());
+        super(coreFuncs());
     }
 
-    private static Map<String, ConditionPredicate> predicates() {
-        var predicates = new HashMap<String, ConditionPredicate>();
-        predicates.put(
+    private static Map<String, ConditionFunc> coreFuncs() {
+        var funcs = new HashMap<String, ConditionFunc>();
+        funcs.put(
                 FORMAT_UUID,
-                (a, b, args) -> UUID_PATTERN.matcher(parse(a, FORMAT_UUID)).matches());
-        predicates.put(
+                ConditionFunc.of((a, b, args) ->
+                        UUID_PATTERN.matcher(parse(a, FORMAT_UUID)).matches()));
+        funcs.put(
                 FORMAT_EMAIL,
-                (a, b, args) -> EMAIL_PATTERN.matcher(parse(a, FORMAT_EMAIL)).matches());
-        predicates.put(FORMAT_ISO_DATE_TIME, (a, b, args) -> isIsoDateTime(parse(a, FORMAT_ISO_DATE_TIME)));
-        predicates.put(FORMAT_URL, (a, b, args) -> isUrl(parse(a, FORMAT_URL)));
-        return predicates;
+                ConditionFunc.of((a, b, args) ->
+                        EMAIL_PATTERN.matcher(parse(a, FORMAT_EMAIL)).matches()));
+        funcs.put(
+                FORMAT_ISO_DATE_TIME, ConditionFunc.of((a, b, args) -> isIsoDateTime(parse(a, FORMAT_ISO_DATE_TIME))));
+        funcs.put(FORMAT_URL, ConditionFunc.of((a, b, args) -> isUrl(parse(a, FORMAT_URL))));
+        return funcs;
     }
 
     private static String parse(Object value, String func) {

@@ -1,0 +1,12 @@
+{
+  "username": "${env.username}",
+  "email": "emma@example.com",
+  "age": 30,
+  "active": true,
+  "roles": ["admin", "dev"],
+  "address": {
+    "street": "Main Street 1",
+    "city": "Springfield",
+    "zip": "01234"
+  }
+}

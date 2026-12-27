@@ -2580,7 +2580,7 @@ class SuiteLoaderTest {
         TemplateSource source = name -> Optional.ofNullable(
                         Map.of("outer", outer, "inner", inner).get(name))
                 .map(content ->
-                        new TemplateDocument(content, "file:/work/api/templates/" + name + ".brat-template.yaml"));
+                        new SourceDocument(content, "file:/work/api/templates/" + name + ".brat-template.yaml"));
 
         // when
         var suite = underTest.load(yaml, "file:/work/api/users.brat.yaml", source);
@@ -2947,6 +2947,87 @@ class SuiteLoaderTest {
      */
     private static TemplateSource only(String name, String content) {
         return asked ->
-                asked.equals(name) ? Optional.of(new TemplateDocument(content, TEMPLATE_ORIGIN)) : Optional.empty();
+                asked.equals(name) ? Optional.of(new SourceDocument(content, TEMPLATE_ORIGIN)) : Optional.empty();
+    }
+
+    // ---------- !include ----------
+
+    private static final String INCLUDING = """
+            name: users
+            requests:
+              - name: create
+                requestDefinition: !include create.yaml
+            """;
+
+    @Test
+    void load_bindsWhatTheSuiteIncludes() {
+        // when
+        var suite = SuiteLoader.httpOnly()
+                .load(
+                        INCLUDING,
+                        "file:/work/users.brat.yaml",
+                        TemplateSource.NONE,
+                        (path, from) -> new SourceDocument("url: http://x\nmethod: POST\n", "file:/work/create.yaml"));
+
+        // then
+        assertThat(suite.requests().getFirst().requestDefinition())
+                .isInstanceOfSatisfying(
+                        HttpRequestDefinition.class,
+                        definition -> assertThat(definition.getMethod()).isEqualTo("POST"));
+    }
+
+    @Test
+    void load_placesABindingErrorInTheIncludedFile() {
+        // when / then
+        assertThatThrownBy(() -> SuiteLoader.httpOnly()
+                        .load(
+                                INCLUDING,
+                                "file:/work/users.brat.yaml",
+                                TemplateSource.NONE,
+                                (path, from) ->
+                                        new SourceDocument("url: http://x\nmehtod: POST\n", "file:/work/create.yaml")))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("file:/work/create.yaml: ")
+                .hasMessageContaining("'mehtod'")
+                .hasMessageContaining("line 2, column 1, included at file:/work/users.brat.yaml line 4, column 24");
+    }
+
+    @Test
+    void load_includesNothingWithoutASource() {
+        // when / then
+        assertThatThrownBy(() -> SuiteLoader.httpOnly().load(INCLUDING, null, TemplateSource.NONE))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'create.yaml'");
+    }
+
+    @Test
+    void loadAndExpand_throwForANullIncludeSource() {
+        // given
+        var loader = SuiteLoader.httpOnly();
+
+        // when / then
+        assertThatThrownBy(() -> loader.load("name: a\n", null, TemplateSource.NONE, null))
+                .isInstanceOf(BratException.class);
+        assertThatThrownBy(() -> loader.expand("name: a\n", null, TemplateSource.NONE, null))
+                .isInstanceOf(BratException.class);
+    }
+
+    @Test
+    void expand_printsWhatTheSuiteIncludesWithItsFile() {
+        // when
+        var printed = SuiteLoader.httpOnly()
+                .expand(
+                        INCLUDING,
+                        "file:/work/users.brat.yaml",
+                        TemplateSource.NONE,
+                        (path, from) -> new SourceDocument("url: http://x\nmethod: POST\n", "file:/work/create.yaml"));
+
+        // then - one comment for the included value, none for what it holds
+        assertThat(printed).contains("""
+                            # file:/work/create.yaml line 1, column 1, included at line 4, column 24
+                            requestDefinition:
+                              url: http://x
+                              method: POST
+                        """).doesNotContain("!include");
     }
 }

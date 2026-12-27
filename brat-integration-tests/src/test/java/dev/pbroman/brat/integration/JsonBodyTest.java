@@ -41,4 +41,17 @@ class JsonBodyTest extends EndToEndTestBase {
         assertThat(sent.getOutcomes().get("body.json/username").reportingString())
                 .isEqualTo("${env.username} → carol");
     }
+
+    @Test
+    void run_sendsAnEscapedTokenAsText() {
+        // when
+        var suite = suite("suites/literal-token.brat.yaml");
+        var result = run(suite, Map.of("username", "dora", "price", "5"));
+
+        // then
+        assertPassed(result, suite);
+        var sent = (HttpRequestDefinition) result.requestResults().getFirst().requestDefinition();
+        assertThat(sent.getOutcomes().get("body.json/roles/0").reportingString())
+                .isEqualTo("Dear $${firstName} → Dear ${firstName}");
+    }
 }

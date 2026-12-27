@@ -11,7 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
+import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.exception.BratException;
 import org.apache.commons.lang3.StringUtils;
 
@@ -31,17 +31,17 @@ import static dev.pbroman.brat.core.util.Constants.IS_TRUE;
 public final class BooleanConditionResolverRule extends AbstractConditionResolverRule {
 
     /**
-     * Constructs the boolean condition rule with its predicates.
+     * Constructs the boolean condition rule with its funcs.
      */
     public BooleanConditionResolverRule() {
-        super(predicates());
+        super(coreFuncs());
     }
 
-    private static Map<String, ConditionPredicate> predicates() {
-        var predicates = new HashMap<String, ConditionPredicate>();
-        predicates.put(IS_TRUE, (a, b, args) -> parse(a, IS_TRUE));
-        predicates.put(IS_FALSE, (a, b, args) -> !parse(a, IS_FALSE));
-        return predicates;
+    private static Map<String, ConditionFunc> coreFuncs() {
+        var funcs = new HashMap<String, ConditionFunc>();
+        funcs.put(IS_TRUE, ConditionFunc.of((a, b, args) -> parse(a, IS_TRUE)));
+        funcs.put(IS_FALSE, ConditionFunc.of((a, b, args) -> !parse(a, IS_FALSE)));
+        return funcs;
     }
 
     /**

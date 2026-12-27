@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.launch.IncludeReader;
 import dev.pbroman.brat.core.launch.TemplateSearchPath;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -32,6 +33,8 @@ import static org.assertj.core.api.Assertions.assertThatCode;
  * so that it does not expand is listed, and must fail to.
  */
 class ExpandedSuiteFixturesTest {
+
+    private static final IncludeReader INCLUDES = new IncludeReader(ExpandedSuiteFixturesTest.class.getClassLoader());
 
     /** Suites whose templates are found only through a directory given at launch, by path from the root. */
     private static final Map<String, String> LAUNCH_TEMPLATES = Map.of(
@@ -82,7 +85,8 @@ class ExpandedSuiteFixturesTest {
         var printed = ExpandedSuitePrinter.print(document, location(relativePath));
 
         // when
-        var again = SuiteExpander.expand(printed, "<printed>", TemplateSource.NONE, Set.of("http"), warning -> {});
+        var again = SuiteExpander.expand(
+                printed, "<printed>", TemplateSource.NONE, IncludeSource.NONE, Set.of("http"), warning -> {});
 
         // then
         assertSameTree(again.root(), document.root());
@@ -102,7 +106,12 @@ class ExpandedSuiteFixturesTest {
      */
     private static YamlDocument expanded(String relativePath) throws IOException {
         return SuiteExpander.expand(
-                read(relativePath), location(relativePath), templatesOf(relativePath), Set.of("http"), warning -> {});
+                read(relativePath),
+                location(relativePath),
+                templatesOf(relativePath),
+                INCLUDES,
+                Set.of("http"),
+                warning -> {});
     }
 
     /**
@@ -116,7 +125,7 @@ class ExpandedSuiteFixturesTest {
     private static boolean loads(String relativePath) throws IOException {
         var yaml = read(relativePath);
         try {
-            SuiteLoader.httpOnly().load(yaml, location(relativePath), templatesOf(relativePath));
+            SuiteLoader.httpOnly().load(yaml, location(relativePath), templatesOf(relativePath), INCLUDES);
             return true;
         } catch (BratException e) {
             return false;

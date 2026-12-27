@@ -34,9 +34,15 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  * text {@code ${secrets.apiKey}} is never treated as a token. Resolving a nested token is the
  * resolving rule's job, by passing the argument substring back through interpolation — recursion
  * over the template, not over data.
+ * <p>
+ * <strong>{@code $$} directly before an opening brace is one literal {@code $}</strong>, so {@code $${name}} is
+ * the text {@code ${name}} and no token. Of several {@code $} before the brace, each pair is one literal
+ * {@code $}, and one left over opens a token: {@code $$${vars.price}} is a {@code $} followed by the value.
+ * Anywhere else a {@code $$} is two characters like any others.
  */
 public final class TokenScanner {
 
+    private static final char DOLLAR = TOKEN_PREFIX.charAt(0);
     private static final char OPENING_BRACE = TOKEN_PREFIX.charAt(TOKEN_PREFIX.length() - 1);
     private static final char CLOSING_BRACE = TOKEN_SUFFIX.charAt(0);
 
@@ -87,6 +93,9 @@ public final class TokenScanner {
      * Tokens nested inside another are not returned separately; the outer token is returned whole
      * and its contents are the resolving rule's to interpret.
      * <p>
+     * An escaped opener, as the class describes, starts no token, and scanning goes on behind it: in
+     * {@code $${a ${vars.b}}} the token is {@code ${vars.b}}. Inside a token its brace is counted like any other.
+     * <p>
      * Text outside a token is ignored, including a stray closing brace. An unbalanced token start
      * — one with no closing brace before the end of the field — is <strong>not</strong> a token and
      * is left as literal text, because such a field is far more likely to be a body BRAT should
@@ -107,7 +116,7 @@ public final class TokenScanner {
         var tokens = new ArrayList<Token>();
         var index = 0;
         while (index < input.length() - 1) {
-            if (!input.startsWith(TOKEN_PREFIX, index)) {
+            if (!input.startsWith(TOKEN_PREFIX, index) || isEscaped(input, index)) {
                 index++;
                 continue;
             }
@@ -120,6 +129,56 @@ public final class TokenScanner {
             index = end;
         }
         return tokens;
+    }
+
+    /**
+     * Returns a stretch of the text around a field's tokens as it reads: each {@code $$} that escapes, as the
+     * class describes, replaced by one {@code $}, everything else unchanged.
+     * <p>
+     * What follows the stretch counts, so the {@code $$} before the token in {@code $$${vars.price}} becomes
+     * {@code $}. Meant for text outside tokens; {@link #tokensIn} says where those are.
+     *
+     * @param input the whole field; must not be {@code null}
+     * @param start where the stretch starts
+     * @param end just past where it ends
+     * @return the stretch as it reads; never {@code null}
+     * @throws BratException if {@code input} is {@code null}
+     */
+    public static String unescaped(String input, int start, int end) {
+        nonNull(input, "Cannot unescape a null input");
+        var unescaped = new StringBuilder(end - start);
+        var index = start;
+        while (index < end) {
+            var afterDollars = index;
+            while (afterDollars < input.length() && input.charAt(afterDollars) == DOLLAR) {
+                afterDollars++;
+            }
+            if (afterDollars == index) {
+                unescaped.append(input.charAt(index));
+                index++;
+                continue;
+            }
+            var stop = Math.min(afterDollars, end);
+            var dollars = stop - index;
+            var beforeBrace = afterDollars < input.length() && input.charAt(afterDollars) == OPENING_BRACE;
+            // One left over is the opener of an unclosed token, which stays as written.
+            var kept = beforeBrace ? (dollars + 1) / 2 : dollars;
+            unescaped.repeat(DOLLAR, kept);
+            index = stop;
+        }
+        return unescaped.toString();
+    }
+
+    /**
+     * Whether the token opener at {@code opener} is escaped: whether an odd number of {@code $} stands directly
+     * before it.
+     */
+    private static boolean isEscaped(String input, int opener) {
+        var first = opener;
+        while (first > 0 && input.charAt(first - 1) == DOLLAR) {
+            first--;
+        }
+        return (opener - first) % 2 != 0;
     }
 
     /**
@@ -140,10 +199,10 @@ public final class TokenScanner {
      * for it; whether any rule can resolve such a token is not this method's question.
      *
      * @param input the string to test, or {@code null}
-     * @return whether {@code input} is exactly one token. {@code false} for {@code null}, for empty
-     *         or blank text, for a token with anything around it, for two adjacent tokens, and for a
-     *         token opener with no closing brace. Never throws — a {@code null} is answered rather
-     *         than rejected, unlike {@link #tokensIn(String)}
+     * @return whether {@code input} is exactly one token. {@code false} for {@code null}, for empty or blank
+     *         text, for an escaped one ({@code $${name}}), for a token with anything around it, for two
+     *         adjacent tokens, and for a token opener with no closing brace. Never throws — a {@code null} is
+     *         answered rather than rejected, unlike {@link #tokensIn(String)}
      */
     public static boolean isToken(String input) {
         if (input == null || input.isBlank()) {
@@ -167,6 +226,8 @@ public final class TokenScanner {
      * no such recursion and no sub-expression position to descend into. This method therefore answers
      * {@code true} for {@code ${__upper(${vars.name})}} as well — correctly, and harmlessly, since a
      * call is routed to the evaluator and never reaches a rule.
+     * <p>
+     * An escaped opener counts as well: {@code ${vars.a:-$${b}}} is declined and stays as written.
      * <p>
      * <strong>A token opener, not a bare {@code $}.</strong> {@code ${response.json.$.id}} holds a
      * JSONPath, not a nested token, and must keep resolving.

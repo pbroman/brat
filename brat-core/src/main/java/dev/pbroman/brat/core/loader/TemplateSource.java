@@ -14,8 +14,11 @@ import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.Constants;
 
 /**
- * Finds a template by the name a suite calls it by: the one place a {@link SuiteLoader} reads anything beyond
- * the document it is given.
+ * Finds a template by the name a suite calls it by.
+ * <p>
+ * <strong>A name, not a path</strong>: a template is shared, and the suite calling it need not say where it
+ * lives. A source may look in several places, and a name means one template throughout a load, wherever it is
+ * written. A file one document means exactly is read by an {@link IncludeSource}, by its path.
  * <p>
  * The loader takes content, not files, so where templates come from is the caller's to say. A run gets its
  * source from the launch, which searches beside the suite, the locations named at launch and the classpath;
@@ -47,7 +50,7 @@ public interface TemplateSource {
      *         within this source — naming what was found. A source never throws for a template it simply
      *         does not hold
      */
-    Optional<TemplateDocument> find(String name);
+    Optional<SourceDocument> find(String name);
 
     /**
      * Where this source looks, in the order it looks, for an error saying a template was not found.

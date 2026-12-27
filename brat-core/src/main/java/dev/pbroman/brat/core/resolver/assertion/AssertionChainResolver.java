@@ -16,6 +16,7 @@ import dev.pbroman.brat.core.api.interpolation.Interpolation;
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.api.resolver.AssertionResolver;
 import dev.pbroman.brat.core.api.resolver.ConditionResolver;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.data.Assertion;
 import dev.pbroman.brat.core.data.AssertionSeverity;
 import dev.pbroman.brat.core.data.ChainedCondition;
@@ -25,6 +26,7 @@ import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.FailureMessages;
 
+import static dev.pbroman.brat.core.data.Condition.OUTCOME_A;
 import static dev.pbroman.brat.core.interpolation.configdata.InterpolatorUtils.checkNotInterpolated;
 
 /**
@@ -115,18 +117,18 @@ public final class AssertionChainResolver implements AssertionResolver {
      * @param condition the interpolated condition to resolve
      * @param message the message to report if it fails
      * @param severity the severity to record on the result
-     * @return the result of resolving {@code condition} — carrying the resolver's verdict under
-     *         {@code message}, or failed and naming the cause where resolving threw
+     * @return the result of resolving {@code condition} — carrying the resolver's verdict and differences
+     *         under {@code message}, or failed and naming the cause where resolving threw
      */
     private AssertionResult result(Condition condition, String message, AssertionSeverity severity) {
-        boolean passed;
+        ConditionResult result;
         try {
-            passed = conditionResolver.resolve(condition);
+            result = conditionResolver.resolve(condition);
         } catch (Exception e) {
             var failMessage = FailureMessages.causeOf(e, String.format("Resolving the assertion '%s'", message));
             return new AssertionResult(condition, failMessage, false, severity);
         }
-        return new AssertionResult(condition, message, passed, severity);
+        return new AssertionResult(condition, message, result.passed(), severity, result.differences());
     }
 
     /**
@@ -139,7 +141,8 @@ public final class AssertionChainResolver implements AssertionResolver {
      * <p>
      * Both arguments are interpolated copies, so neither outcome map can be {@code null}. The
      * assertion's {@code a} outcomes are optional: none when its own {@code a} was {@code null},
-     * one keyed {@code a} for a scalar, one per leaf ({@code a.x}, {@code a[0]}) for a structure.
+     * one keyed {@code a} for a scalar, one per string interpolation changed ({@code a.x}, {@code a[0]}) for a
+     * structure.
      *
      * @param assertion the interpolated assertion the link hangs off
      * @param link the interpolated chain link
@@ -158,6 +161,8 @@ public final class AssertionChainResolver implements AssertionResolver {
     }
 
     private static boolean isOperandA(String outcomeKey) {
-        return outcomeKey.equals("a") || outcomeKey.startsWith("a.") || outcomeKey.startsWith("a[");
+        return outcomeKey.equals(OUTCOME_A)
+                || outcomeKey.startsWith(OUTCOME_A + ".")
+                || outcomeKey.startsWith(OUTCOME_A + "[");
     }
 }

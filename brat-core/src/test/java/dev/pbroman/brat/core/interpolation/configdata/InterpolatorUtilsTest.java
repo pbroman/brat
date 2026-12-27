@@ -8,10 +8,13 @@
 package dev.pbroman.brat.core.interpolation.configdata;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import dev.pbroman.brat.core.api.interpolation.Interpolation;
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
@@ -20,6 +23,8 @@ import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -276,6 +281,16 @@ class InterpolatorUtilsTest {
     }
 
     @Test
+    void interpolatedBodyFile_mayLeaveTheSuitesDirectoryOnTheClasspath() {
+        // when
+        var outcome = InterpolatorUtils.interpolatedBodyFile(
+                "../resource-reader/greeting-latin1.txt", interpolation, withSuiteAt("classpath:suites/orders.yaml"));
+
+        // then
+        assertThat(outcome.reportingString()).startsWith("classpath:resource-reader/greeting-latin1.txt");
+    }
+
+    @Test
     void interpolatedBodyFile_yieldsEmptyContentForAnEmptyFile() throws IOException {
         // given
         var file = bodyDir.resolve("empty.json");
@@ -393,5 +408,136 @@ class InterpolatorUtilsTest {
         assertThatThrownBy(() -> InterpolatorUtils.interpolateDisplayText(
                         nullInterpolation, runtimeData, new LinkedHashMap<>(), "message", "${vars.none}"))
                 .isInstanceOf(BratException.class);
+    }
+
+    // --- interpolateStructure ---
+
+    /** Resolves a token to "resolved", a secret to "s3cr3t", and plain text to itself. */
+    private static final Interpolation TOKENS = (input, runtimeData) -> {
+        if (input.contains("${secrets.")) {
+            return new InterpolationOutcome("s3cr3t", input + " → ***", true);
+        }
+        return input.contains("${")
+                ? new InterpolationOutcome("resolved", input + " → resolved")
+                : new InterpolationOutcome(input, input);
+    };
+
+    private final Map<String, InterpolationOutcome> structureOutcomes = new LinkedHashMap<>();
+
+    private Object interpolateB(Object value) {
+        return InterpolatorUtils.interpolateStructure(TOKENS, runtimeData, structureOutcomes, "b", value);
+    }
+
+    static Stream<Object> literals() {
+        return Stream.of(42, 1.5, new BigDecimal("1.50"), true);
+    }
+
+    @ParameterizedTest
+    @MethodSource("literals")
+    void interpolateStructure_keepsALiteralOperandAndRecordsItsText(Object literal) {
+        // when
+        var result = interpolateB(literal);
+
+        // then
+        assertThat(result).isSameAs(literal);
+        assertThat(structureOutcomes)
+                .containsExactly(Map.entry("b", new InterpolationOutcome(literal, String.valueOf(literal))));
+    }
+
+    @Test
+    void interpolateStructure_recordsATextOperandWithOrWithoutAToken() {
+        // when
+        InterpolatorUtils.interpolateStructure(TOKENS, runtimeData, structureOutcomes, "a", "${vars.x}");
+        InterpolatorUtils.interpolateStructure(TOKENS, runtimeData, structureOutcomes, "b", "plain");
+
+        // then
+        assertThat(structureOutcomes)
+                .containsExactly(
+                        Map.entry("a", new InterpolationOutcome("resolved", "${vars.x} → resolved")),
+                        Map.entry("b", new InterpolationOutcome("plain", "plain")));
+    }
+
+    @Test
+    void interpolateStructure_returnsNullAndRecordsNothingForNull() {
+        // when / then
+        assertThat(interpolateB(null)).isNull();
+        assertThat(structureOutcomes).isEmpty();
+    }
+
+    @Test
+    void interpolateStructure_keepsTheTypesAndKeysInsideAStructure() {
+        // given
+        var value = new LinkedHashMap<Object, Object>();
+        value.put(1, "one");
+        value.put("price", 1.5);
+        value.put("tags", List.of(true, 2, "x"));
+        value.put("nickname", null);
+
+        // when
+        var result = interpolateB(value);
+
+        // then
+        assertThat(result).isEqualTo(value).isNotSameAs(value);
+    }
+
+    @Test
+    void interpolateStructure_recordsInsideAStructureOnlyWhatInterpolationChanged() {
+        // given
+        var value = new LinkedHashMap<String, Object>();
+        value.put("name", "John");
+        value.put("age", 30);
+        value.put("city", "${vars.city}");
+        value.put("tags", List.of("plain", "${secrets.tag}"));
+
+        // when
+        var result = interpolateB(value);
+
+        // then
+        assertThat(result)
+                .isEqualTo(Map.of("name", "John", "age", 30, "city", "resolved", "tags", List.of("plain", "s3cr3t")));
+        assertThat(structureOutcomes)
+                .containsExactly(
+                        Map.entry("b.city", new InterpolationOutcome("resolved", "${vars.city} → resolved")),
+                        Map.entry("b.tags[1]", new InterpolationOutcome("s3cr3t", "${secrets.tag} → ***", true)));
+    }
+
+    @Test
+    void interpolateStructure_recordsASecretThatEqualsTheTextAsWritten() {
+        // given - nothing changed to look at, but the text involved a secret
+        Interpolation secretive = (input, runtimeData) -> new InterpolationOutcome(input, input, true);
+
+        // when
+        InterpolatorUtils.interpolateStructure(
+                secretive, runtimeData, structureOutcomes, "b", Map.of("token", "s3cr3t"));
+
+        // then
+        assertThat(structureOutcomes).containsOnlyKeys("b.token");
+    }
+
+    @Test
+    void interpolateStructure_recordsAStringWhoseReportingStringAloneDiffers() {
+        // given - resolved to the very text that was written
+        var outcome = new InterpolationOutcome("John", "John → John");
+        Interpolation reporting = (input, runtimeData) -> outcome;
+
+        // when
+        InterpolatorUtils.interpolateStructure(reporting, runtimeData, structureOutcomes, "b", Map.of("name", "John"));
+
+        // then
+        assertThat(structureOutcomes).containsExactly(Map.entry("b.name", outcome));
+    }
+
+    @Test
+    void interpolateStructure_throwsIfATextCannotBeInterpolated() {
+        // given
+        Interpolation failing = (input, runtimeData) -> {
+            throw new BratException("no such variable");
+        };
+
+        // when / then
+        assertThatThrownBy(() -> InterpolatorUtils.interpolateStructure(
+                        failing, runtimeData, structureOutcomes, "b", List.of("${vars.x}")))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("no such variable");
     }
 }

@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class InterpolationScannerTest extends AbstractInterpolationTest {
@@ -243,5 +244,85 @@ class InterpolationScannerTest extends AbstractInterpolationTest {
 
         // then
         assertThat(result).isEqualTo("<A|B>");
+    }
+
+    // --- the escape ---
+
+    @Test
+    void outcome_readsAnEscapedTokenAsTextAndShowsBoth() {
+        // when
+        var outcome = scanner.outcome("Dear $${name}", runtimeData);
+
+        // then
+        assertThat(outcome.value()).isEqualTo("Dear ${name}");
+        assertThat(outcome.reportingString()).isEqualTo("Dear $${name} → Dear ${name}");
+        assertThat(outcome.containsSecret()).isFalse();
+    }
+
+    @Test
+    void outcome_neverHandsAnEscapedTokenToAResolver() {
+        // when
+        scanner.outcome("$${vars.a} $${__upper(a)}", runtimeData);
+
+        // then
+        verifyNoInteractions(mockRule);
+    }
+
+    @Test
+    void outcome_putsALiteralDollarBeforeAValueAndYieldsText() {
+        // given
+        when(mockRule.outcome(eq("${vars.price}"), any())).thenReturn(new InterpolationOutcome(5, "5"));
+
+        // when / then
+        assertThat(scanner.outcome("$$${vars.price}", runtimeData).value()).isEqualTo("$5");
+    }
+
+    @Test
+    void outcome_masksASecretBesideAnEscape() {
+        // given
+        when(mockRule.outcome(eq("${secrets.pw}"), any())).thenReturn(new InterpolationOutcome("hunter2", "***", true));
+
+        // when
+        var outcome = scanner.outcome("$${pw}: $$${secrets.pw}", runtimeData);
+
+        // then
+        assertThat(outcome.value()).isEqualTo("${pw}: $hunter2");
+        assertThat(outcome.reportingString()).isEqualTo("$${pw}: $$${secrets.pw} → ${pw}: $***");
+        assertThat(outcome.containsSecret()).isTrue();
+    }
+
+    @Test
+    void outcome_leavesDollarsThatEscapeNothing() {
+        // when / then
+        assertThat(scanner.outcome("US$$ 5 {a} $$", runtimeData))
+                .isEqualTo(new InterpolationOutcome("US$$ 5 {a} $$", "US$$ 5 {a} $$"));
+    }
+
+    @Test
+    void outcome_unescapesInsideAFunctionsArgumentOnce() {
+        // when / then
+        assertThat(scanner.interpolate("${__upper($${name})}", runtimeData)).isEqualTo("${NAME}");
+        assertThat(scanner.interpolate("${__upper('$${a, b}')}", runtimeData)).isEqualTo("${A, B}");
+        assertThat(scanner.interpolate("${__upper($$$${a})}", runtimeData)).isEqualTo("$${A}");
+    }
+
+    @Test
+    void outcome_neverUnescapesAResolvedValue() {
+        // given
+        when(mockRule.outcome(eq("${vars.a}"), any())).thenReturn(new InterpolationOutcome("$${b}", "$${b}"));
+
+        // when / then
+        assertThat(scanner.interpolate("${vars.a}", runtimeData)).isEqualTo("$${b}");
+        assertThat(scanner.interpolate("<${vars.a}>", runtimeData)).isEqualTo("<$${b}>");
+    }
+
+    @Test
+    void outcome_leavesATokenNoRuleClaimsAsWritten() {
+        // given
+        when(mockRule.outcome(eq("${HOME:-$${x}}"), any()))
+                .thenReturn(new InterpolationOutcome("${HOME:-$${x}}", "${HOME:-$${x}}"));
+
+        // when / then
+        assertThat(scanner.interpolate("at ${HOME:-$${x}}", runtimeData)).isEqualTo("at ${HOME:-$${x}}");
     }
 }

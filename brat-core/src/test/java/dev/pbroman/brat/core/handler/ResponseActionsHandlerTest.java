@@ -14,6 +14,7 @@ import java.util.Map;
 import dev.pbroman.brat.core.api.interpolation.Interpolation;
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.api.resolver.ConditionResolver;
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.data.Assertion;
 import dev.pbroman.brat.core.data.ResponseActions;
 import dev.pbroman.brat.core.data.runtime.RuntimeData;
@@ -43,6 +44,7 @@ class ResponseActionsHandlerTest {
         // This is just to avoid a NPE
         when(interpolation.outcome(any(), any())).thenReturn(new InterpolationOutcome("something", "something"));
         var conditionResolver = mock(ConditionResolver.class);
+        when(conditionResolver.resolve(any())).thenReturn(ConditionResult.of(false));
         var assertionResolver = new AssertionChainResolver(
                 interpolation, conditionResolver, new AssertionInterpolator(new ChainedConditionInterpolator()));
         underTest = new ResponseActionsHandler(interpolation, assertionResolver);

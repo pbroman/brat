@@ -163,7 +163,23 @@ class ConditionToStringTest {
     }
 
     @Test
-    void toString_masksALeafWithNoRecordedOutcome() {
+    void toString_showsTheLiteralsOfAStructuredOperandAsWritten() {
+        // given
+        var b = new LinkedHashMap<String, Object>();
+        b.put("age", 30);
+        b.put("tags", List.of("plain", true));
+        b.put("token", "${secrets.token}");
+        var copy = interpolated(new Condition("isEqualTo", 42, b));
+
+        // when
+        var rendered = copy.toString();
+
+        // then
+        assertThat(rendered).isEqualTo("42 isEqualTo {age=30, tags=[plain, true], token=***}");
+    }
+
+    @Test
+    void toString_masksAScalarOperandWithNoRecordedOutcome() {
         // given - an interpolated copy whose outcomes say nothing about a; nothing says it is safe
         var copy = new Condition("isEqualTo", SECRET, "abc", null, Map.of("b", new InterpolationOutcome("abc", "abc")));
 

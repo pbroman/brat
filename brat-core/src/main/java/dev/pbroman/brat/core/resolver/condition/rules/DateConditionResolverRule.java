@@ -17,7 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import dev.pbroman.brat.core.api.resolver.ConditionPredicate;
+import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.data.Condition;
 import dev.pbroman.brat.core.exception.BratException;
 import org.apache.commons.lang3.StringUtils;
@@ -76,19 +76,19 @@ public final class DateConditionResolverRule extends AbstractConditionResolverRu
      * @param dateTimeFormatter the formatter operands are parsed with
      */
     public DateConditionResolverRule(DateTimeFormatter dateTimeFormatter) {
-        super(predicates(dateTimeFormatter));
+        super(coreFuncs(dateTimeFormatter));
         this.dateTimeFormatter = dateTimeFormatter;
     }
 
-    private static Map<String, ConditionPredicate> predicates(DateTimeFormatter dateTimeFormatter) {
-        var predicates = new HashMap<String, ConditionPredicate>();
-        predicates.put(BEFORE, (a, b, args) -> compare(a, b, BEFORE, dateTimeFormatter) < 0);
-        predicates.put(AFTER, (a, b, args) -> compare(a, b, AFTER, dateTimeFormatter) > 0);
-        predicates.put(EQUAL, (a, b, args) -> compare(a, b, EQUAL, dateTimeFormatter) == 0);
-        predicates.put(EQUAL_TO, (a, b, args) -> compare(a, b, EQUAL_TO, dateTimeFormatter) == 0);
-        predicates.put(PAST, (a, b, args) -> compareToNow(a, dateTimeFormatter) < 0);
-        predicates.put(FUTURE, (a, b, args) -> compareToNow(a, dateTimeFormatter) > 0);
-        return predicates;
+    private static Map<String, ConditionFunc> coreFuncs(DateTimeFormatter dateTimeFormatter) {
+        var funcs = new HashMap<String, ConditionFunc>();
+        funcs.put(BEFORE, ConditionFunc.of((a, b, args) -> compare(a, b, BEFORE, dateTimeFormatter) < 0));
+        funcs.put(AFTER, ConditionFunc.of((a, b, args) -> compare(a, b, AFTER, dateTimeFormatter) > 0));
+        funcs.put(EQUAL, ConditionFunc.of((a, b, args) -> compare(a, b, EQUAL, dateTimeFormatter) == 0));
+        funcs.put(EQUAL_TO, ConditionFunc.of((a, b, args) -> compare(a, b, EQUAL_TO, dateTimeFormatter) == 0));
+        funcs.put(PAST, ConditionFunc.of((a, b, args) -> compareToNow(a, dateTimeFormatter) < 0));
+        funcs.put(FUTURE, ConditionFunc.of((a, b, args) -> compareToNow(a, dateTimeFormatter) > 0));
+        return funcs;
     }
 
     /**

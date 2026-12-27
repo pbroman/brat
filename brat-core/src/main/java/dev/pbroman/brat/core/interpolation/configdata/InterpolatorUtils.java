@@ -161,21 +161,32 @@ public final class InterpolatorUtils {
     }
 
     /**
-     * Interpolates an operand of any shape, recording one outcome per scalar leaf.
+     * Interpolates an operand of any shape: resolves the {@code ${…}} tokens in its strings, and leaves
+     * everything else as the author wrote it.
      * <p>
-     * A mapping or a sequence is walked and rebuilt with its structure intact — only the scalar
-     * leaves are interpolated, which is what keeps a structured operand comparable as a structure
-     * rather than as its text form. Leaf outcomes are keyed by dotted path
-     * ({@code b.address.street}, {@code b[0].id}), so a nested value never collides with the
-     * operand's own key.
+     * A number or a boolean cannot hold a token, so {@code 200} stays the number and {@code true} the boolean.
+     * A string that is a single token becomes the value it resolves to, with that value's type; a token inside
+     * other text yields a string. A mapping or a sequence is walked and rebuilt with its structure and its keys
+     * intact, so a structured operand stays comparable as a structure rather than as its text form.
+     * <p>
+     * <strong>What is recorded</strong> depends on where a value stands:
+     * <ul>
+     *   <li>an operand that is itself a scalar always gets an outcome, under {@code path}. For a number or a
+     *       boolean, its reporting string is the value written out;</li>
+     *   <li>inside a mapping or a sequence, a string gets one only if interpolation made something of it — its
+     *       value changed, its reporting string differs from the string, or a secret was involved — keyed by
+     *       dotted path ({@code b.address.street}, {@code b[0].id}). Every other value in there is as the
+     *       author wrote it, and gets none.</li>
+     * </ul>
      *
      * @param interpolation the interpolation implementation
      * @param runtimeData the runtime data
-     * @param outcomes the map to record leaf outcomes in
+     * @param outcomes the map to record outcomes in, mutated
      * @param path the path of this value, used as the outcome key for a scalar
      * @param value the value to interpolate, of any shape, or {@code null}
      * @return the interpolated value, structure preserved; {@code null} if {@code value} was
      *         {@code null}
+     * @throws BratException if a string in {@code value} cannot be interpolated
      */
     public static Object interpolateStructure(
             Interpolation interpolation,
@@ -185,33 +196,70 @@ public final class InterpolatorUtils {
             Object value) {
         return switch (value) {
             case null -> null;
+            case String text ->
+                interpolateIfPresent(interpolation, runtimeData, outcomes, path, text)
+                        .value();
+            case Map<?, ?> map -> walked(interpolation, runtimeData, outcomes, path, map);
+            case List<?> list -> walked(interpolation, runtimeData, outcomes, path, list);
+            default -> literalOperand(outcomes, path, value);
+        };
+    }
+
+    /**
+     * Records an operand that is a number or a boolean, and returns it as it is.
+     */
+    private static Object literalOperand(Map<String, InterpolationOutcome> outcomes, String path, Object value) {
+        outcomes.put(path, new InterpolationOutcome(value, String.valueOf(value)));
+        return value;
+    }
+
+    /**
+     * Interpolates a value inside a structured operand, as {@link #interpolateStructure} documents it.
+     */
+    private static Object walked(
+            Interpolation interpolation,
+            RuntimeData runtimeData,
+            Map<String, InterpolationOutcome> outcomes,
+            String path,
+            Object value) {
+        return switch (value) {
             case Map<?, ?> map -> {
                 var interpolated = new LinkedHashMap<Object, Object>();
                 for (var entry : map.entrySet()) {
+                    var child = path + "." + entry.getKey();
                     interpolated.put(
-                            entry.getKey(),
-                            interpolateStructure(
-                                    interpolation,
-                                    runtimeData,
-                                    outcomes,
-                                    path + "." + entry.getKey(),
-                                    entry.getValue()));
+                            entry.getKey(), walked(interpolation, runtimeData, outcomes, child, entry.getValue()));
                 }
                 yield interpolated;
             }
             case List<?> list -> {
                 var interpolated = new ArrayList<>();
                 for (var i = 0; i < list.size(); i++) {
-                    interpolated.add(interpolateStructure(
-                            interpolation, runtimeData, outcomes, path + "[" + i + "]", list.get(i)));
+                    var child = path + "[" + i + "]";
+                    interpolated.add(walked(interpolation, runtimeData, outcomes, child, list.get(i)));
                 }
                 yield interpolated;
             }
-            default -> {
-                var outcome = interpolateIfPresent(interpolation, runtimeData, outcomes, path, String.valueOf(value));
-                yield outcome == null ? null : outcome.value();
-            }
+            case String text -> nestedString(interpolation, runtimeData, outcomes, path, text);
+            case null, default -> value;
         };
+    }
+
+    /**
+     * Interpolates a string inside a structured operand, recording it only if interpolation made something of it.
+     */
+    private static Object nestedString(
+            Interpolation interpolation,
+            RuntimeData runtimeData,
+            Map<String, InterpolationOutcome> outcomes,
+            String path,
+            String text) {
+        var outcome = interpolation.outcome(text, runtimeData);
+        var untouched = new InterpolationOutcome(text, text);
+        if (!outcome.equals(untouched)) {
+            outcomes.put(path, outcome);
+        }
+        return outcome.value();
     }
 
     /**
