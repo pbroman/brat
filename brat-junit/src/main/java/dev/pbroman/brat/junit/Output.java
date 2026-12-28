@@ -18,6 +18,7 @@ import java.util.Properties;
 
 import dev.pbroman.brat.core.api.reporting.ReportDetail;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.BooleanText;
 
 /**
  * What a run's tests print while they execute, and the detail a failed request's message carries.
@@ -101,13 +102,11 @@ record Output(boolean quiet, ReportDetail detail) {
         if (value == null) {
             return Optional.empty();
         }
-        if (value.strip().equalsIgnoreCase("true")) {
-            return Optional.of(true);
+        var quiet = BooleanText.parse(value.strip());
+        if (quiet.isEmpty()) {
+            throw new BratException("'" + QUIET + "=" + value + "' in " + where + " is neither true nor false");
         }
-        if (value.strip().equalsIgnoreCase("false")) {
-            return Optional.of(false);
-        }
-        throw new BratException("'" + QUIET + "=" + value + "' in " + where + " is neither true nor false");
+        return quiet;
     }
 
     private static List<String> configured(Iterable<String> keys) {

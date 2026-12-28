@@ -12,6 +12,7 @@ import java.util.Map;
 import dev.pbroman.brat.core.api.data.RequestDefinition;
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.BooleanText;
 import dev.pbroman.brat.core.util.Constants;
 import lombok.Getter;
 import org.apache.commons.lang3.StringUtils;
@@ -132,14 +133,9 @@ public final class RequestOptions extends ConfigData {
         if (StringUtils.isBlank(followRedirects)) {
             return false;
         }
-        var value = followRedirects.trim();
-        if ("true".equalsIgnoreCase(value)) {
-            return true;
-        }
-        if ("false".equalsIgnoreCase(value)) {
-            return false;
-        }
-        throw new BratException(String.format("The followRedirects value '%s' must be true or false", followRedirects));
+        return BooleanText.parse(followRedirects.trim())
+                .orElseThrow(() -> new BratException(
+                        String.format("The followRedirects value '%s' must be true or false", followRedirects)));
     }
 
     /**

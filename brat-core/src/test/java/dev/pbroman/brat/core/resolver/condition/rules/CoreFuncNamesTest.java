@@ -127,6 +127,12 @@ class CoreFuncNamesTest {
     }
 
     @Test
+    void funcs_jsonSchemaRule() {
+        // when / then
+        assertThat(new JsonSchemaConditionResolverRule().funcs()).containsExactly("matchesJsonSchema");
+    }
+
+    @Test
     void funcs_shapeRule() {
         // when / then
         assertThat(new ShapeConditionResolverRule(condition -> ConditionResult.holds()).funcs())

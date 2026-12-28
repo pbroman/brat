@@ -219,7 +219,7 @@ class ShapeConditionResolverRuleTest {
 
         // when / then
         assertThat(ignoring("true", shape, value).passed()).isTrue();
-        assertThat(ignoring("TRUE", shape, value).passed()).isTrue();
+        assertThat(ignoring(" TRUE ", shape, value).passed()).isTrue();
         assertThat(ignoring("false", shape, value).differences()).hasSize(3);
     }
 

@@ -78,6 +78,7 @@ import dev.pbroman.brat.core.resolver.condition.rules.BooleanConditionResolverRu
 import dev.pbroman.brat.core.resolver.condition.rules.DateConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.FormatConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.JsonConditionResolverRule;
+import dev.pbroman.brat.core.resolver.condition.rules.JsonSchemaConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.NumberConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.ShapeConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.StringConditionResolverRule;
@@ -148,7 +149,8 @@ public final class Brat implements AutoCloseable {
                             new DateConditionResolverRule(),
                             new FormatConditionResolverRule(),
                             new JsonConditionResolverRule(),
-                            new TypeConditionResolverRule()),
+                            new TypeConditionResolverRule(),
+                            new JsonSchemaConditionResolverRule()),
                     builder.conditionResolverRules,
                     ConditionResolverRule.class,
                     loader);

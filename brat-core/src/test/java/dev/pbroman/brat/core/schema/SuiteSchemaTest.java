@@ -33,6 +33,7 @@ import dev.pbroman.brat.core.resolver.condition.rules.BooleanConditionResolverRu
 import dev.pbroman.brat.core.resolver.condition.rules.DateConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.FormatConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.JsonConditionResolverRule;
+import dev.pbroman.brat.core.resolver.condition.rules.JsonSchemaConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.NumberConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.ShapeConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.StringConditionResolverRule;
@@ -71,6 +72,7 @@ class SuiteSchemaTest {
                 new FormatConditionResolverRule(),
                 new JsonConditionResolverRule(),
                 new TypeConditionResolverRule(),
+                new JsonSchemaConditionResolverRule(),
                 new ShapeConditionResolverRule(condition -> ConditionResult.holds()));
     }
 

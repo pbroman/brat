@@ -15,6 +15,7 @@ import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.api.resolver.Difference;
 import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.BooleanText;
 import dev.pbroman.brat.core.util.Constants;
 
 import static dev.pbroman.brat.core.util.Constants.ARG_IGNORE_UNKNOWN;
@@ -114,21 +115,20 @@ public final class ShapeConditionResolverRule extends AbstractConditionResolverR
      * Reads the {@value Constants#ARG_IGNORE_UNKNOWN} argument.
      *
      * @param args the arguments of {@code matchesShape}
-     * @return whether it is {@code true}, in any case; {@code false} when it is not given
+     * @return whether it is {@code true}, in any case and whatever whitespace is around it; {@code false}
+     *         when it is not given
      * @throws BratException if it is given and neither {@code true} nor {@code false}, naming the argument and
      *         {@code matchesShape}, never the value
      */
     private static boolean ignoresUnknown(Map<String, String> args) {
         var ignores = args.get(ARG_IGNORE_UNKNOWN);
-        if (ignores == null || "false".equalsIgnoreCase(ignores)) {
+        if (ignores == null) {
             return false;
         }
-        if ("true".equalsIgnoreCase(ignores)) {
-            return true;
-        }
-        throw new BratException(String.format(
-                "The '%s' argument of '%s' must be either true or false",
-                ARG_IGNORE_UNKNOWN, ShapePattern.MATCHES_SHAPE));
+        return BooleanText.parse(ignores.trim())
+                .orElseThrow(() -> new BratException(String.format(
+                        "The '%s' argument of '%s' must be either true or false",
+                        ARG_IGNORE_UNKNOWN, ShapePattern.MATCHES_SHAPE)));
     }
 
     @Override

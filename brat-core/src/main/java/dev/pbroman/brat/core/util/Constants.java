@@ -100,6 +100,7 @@ public final class Constants {
     public static final String JSON_CONDITION = "Json";
     public static final String TYPE_CONDITION = "Type";
     public static final String SHAPE_CONDITION = "Shape";
+    public static final String JSON_SCHEMA_CONDITION = "JsonSchema";
 
     public static final String DEFAULT_TIMEOUT_MS = "30000";
 
@@ -171,6 +172,8 @@ public final class Constants {
 
     /** The arg of {@code matchesShape} that lets fields through which the shape does not mention. */
     public static final String ARG_IGNORE_UNKNOWN = "ignoreUnknown";
+
+    public static final String MATCHES_JSON_SCHEMA = "matchesJsonSchema";
 
     public static final String IS_STRING = "isString";
     public static final String IS_NUMBER = "isNumber";
