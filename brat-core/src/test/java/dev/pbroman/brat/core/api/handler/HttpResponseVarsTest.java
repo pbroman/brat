@@ -145,14 +145,43 @@ class HttpResponseVarsTest {
     }
 
     @Test
-    void of_omitsJsonWhenTheBodyIsARejectedButValidJsonScalar() {
-        // given - each of these is a valid JSON document that readTree parses happily
+    void of_omitsJsonForASingleValueTheContentTypeDoesNotCallJson() {
+        // given - each of these is a valid JSON document all the same
+        var headers = List.<Map<String, List<String>>>of(
+                Map.of(), Map.of("Content-Type", List.of("text/plain")), Map.of("Content-Type", List.of()));
         for (var scalar : new String[] {"42", "true", "null", "\"just a string\""}) {
-            // when
-            var vars = HttpResponseVars.of(new HttpResponse(200, Map.of(), scalar));
+            for (var header : headers) {
+                // when
+                var vars = HttpResponseVars.of(new HttpResponse(200, header, scalar));
 
-            // then - a scalar under json would only move its failure inside JSONPath
-            assertThat(vars).as("body %s", scalar).containsEntry(BODY, scalar).doesNotContainKey(JSON);
+                // then
+                assertThat(vars)
+                        .as("body %s with %s", scalar, header)
+                        .containsEntry(BODY, scalar)
+                        .doesNotContainKey(JSON);
+            }
+        }
+    }
+
+    @Test
+    void of_holdsJsonForASingleValueTheContentTypeCallsJson() {
+        // when / then
+        for (var type : new String[] {"application/json", "Application/Problem+JSON; charset=utf-8"}) {
+            for (var scalar : new String[] {"42", "true", "null", "\".\""}) {
+                assertThat(HttpResponseVars.of(new HttpResponse(200, Map.of("content-type", List.of(type)), scalar)))
+                        .containsEntry(JSON, scalar);
+            }
+        }
+    }
+
+    @Test
+    void of_omitsJsonForWhatTheContentTypeWronglyCallsJson() {
+        // when / then
+        for (var body : new String[] {"", "  ", "OK", "42 43"}) {
+            assertThat(HttpResponseVars.of(
+                            new HttpResponse(200, Map.of("Content-Type", List.of("application/json")), body)))
+                    .as("body '%s'", body)
+                    .doesNotContainKey(JSON);
         }
     }
 

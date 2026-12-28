@@ -70,7 +70,7 @@ public final class YamlComposer {
     static final String INCLUDED = "included";
 
     /** The most values the files one document includes may hold together. */
-    static final int MAX_INCLUDED_VALUES = 1_000_000;
+    public static final int MAX_INCLUDED_VALUES = 1_000_000;
 
     private YamlComposer() {
         // utility class

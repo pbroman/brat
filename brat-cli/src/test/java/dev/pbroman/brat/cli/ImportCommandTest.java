@@ -10,10 +10,15 @@ package dev.pbroman.brat.cli;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicReference;
 
+import com.sun.net.httpserver.HttpServer;
+import dev.pbroman.brat.core.launch.Launch;
+import dev.pbroman.brat.core.runner.Brat;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -77,6 +82,8 @@ class ImportCommandTest {
                     "200": { description: up }
             """;
 
+    private static final Brat BRAT = Brat.builder().build();
+
     @TempDir
     private Path temp;
 
@@ -108,7 +115,8 @@ class ImportCommandTest {
                         "  wrote orders-api/local/env.yaml",
                         "  wrote orders-api/staging/env.yaml",
                         "next: fill in orders-api.brat.yaml, local/env.yaml, set BRAT_SECRET_CLIENT_SECRET, then",
-                        "  brat run orders-api -e local");
+                        "  brat run orders-api -e local",
+                        "tip: with --response-schemas, the suite also checks response bodies against the spec");
         assertThat(temp.resolve("orders-api/orders-api.brat.yaml")).isRegularFile();
         assertThat(temp.resolve("orders-api/staging/env.yaml")).isRegularFile();
     }
@@ -138,7 +146,76 @@ class ImportCommandTest {
                         "  wrote orders-api/staging-server-reset-nightly/env.yaml",
                         "next: fill in orders-api.brat.yaml, local/env.yaml, set BRAT_SECRET_CLIENT_SECRET,"
                                 + " BRAT_SECRET_API_KEY, then",
-                        "  brat run orders-api -e local");
+                        "  brat run orders-api -e local",
+                        "tip: with --response-schemas, the suite also checks response bodies against the spec");
+    }
+
+    /** A spec whose one operation documents the schema of its response. */
+    private static String userSpec(int port) {
+        return """
+                openapi: 3.0.3
+                info: { title: Users }
+                servers: [{ url: "http://localhost:%d", description: local }]
+                paths:
+                  /user:
+                    get:
+                      summary: read a user
+                      responses:
+                        "200":
+                          description: the user
+                          content:
+                            application/json:
+                              schema: { $ref: "#/components/schemas/User" }
+                components:
+                  schemas:
+                    User:
+                      type: object
+                      required: [id]
+                      properties:
+                        id: { type: string }
+                        email: { type: string, nullable: true }
+                """.formatted(port);
+    }
+
+    @Test
+    void call_withResponseSchemasWritesASuiteThatChecksTheBody() throws IOException {
+        // given
+        var body = new AtomicReference<>("{\"id\": \"u-1\", \"email\": null}");
+        var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/user", exchange -> {
+            var bytes = body.get().getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        try {
+            Files.writeString(
+                    temp.resolve("users.yaml"), userSpec(server.getAddress().getPort()), StandardCharsets.UTF_8);
+
+            // when
+            var imported = underTest.execute("users.yaml", "--response-schemas");
+            var launch =
+                    Launch.of(temp.resolve("users/users.brat.yaml").toString()).withEnvironment("local");
+            var matching = BRAT.run(launch);
+            body.set("{\"id\": 5}");
+            var differing = BRAT.run(launch);
+
+            // then
+            assertThat(imported).isZero();
+            assertThat(out.toString().lines().toList())
+                    .containsExactly(
+                            "brat import users.yaml → users",
+                            "  wrote users/users.brat.yaml   (1 request)",
+                            "  wrote users/schemas/user.json",
+                            "  wrote users/local/env.yaml",
+                            "next: brat run users -e local");
+            assertThat(matching.failed()).isFalse();
+            assertThat(differing.failed()).isTrue();
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test
@@ -164,7 +241,8 @@ class ImportCommandTest {
                         "brat import health.yaml → health",
                         "  wrote health/health.brat.yaml   (1 request)",
                         "  wrote health/local/env.yaml",
-                        "next: brat run health -e local");
+                        "next: brat run health -e local",
+                        "tip: with --response-schemas, the suite also checks response bodies against the spec");
     }
 
     @Test

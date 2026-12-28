@@ -19,16 +19,23 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.OptionalInt;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import dev.pbroman.brat.core.data.Condition;
+import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.loader.YamlComposer;
+import dev.pbroman.brat.core.loader.YamlLimits;
+import dev.pbroman.brat.core.resolver.condition.rules.JsonSchemaConditionResolverRule;
 import dev.pbroman.brat.core.secrets.SecretsUtils;
+import dev.pbroman.brat.core.util.Constants;
+import dev.pbroman.brat.core.util.HttpHeaderUtils;
 import dev.pbroman.brat.openapi.OpenApiDocument.Field;
 import dev.pbroman.brat.openapi.OpenApiDocument.MediaType;
 import dev.pbroman.brat.openapi.OpenApiDocument.Operation;
 import dev.pbroman.brat.openapi.OpenApiDocument.Parameter;
+import dev.pbroman.brat.openapi.OpenApiDocument.ResponseSchema;
 import dev.pbroman.brat.openapi.OpenApiDocument.Schema;
 import dev.pbroman.brat.openapi.OpenApiDocument.Server;
 import dev.pbroman.brat.openapi.Scaffold.Note;
@@ -53,13 +60,15 @@ import static dev.pbroman.brat.core.util.Constants.SUITE_EXTENSIONS;
 final class SuiteEmitter {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String JSON_TYPE = "application/json";
 
     /** The {@code Content-Type} a {@code json} body sends by itself, as core adds it. */
     private static final String JSON_BODY_TYPE = ContentType.APPLICATION_JSON.getMimeType();
 
+    private static final JsonSchemaConditionResolverRule SCHEMA_RULE = new JsonSchemaConditionResolverRule();
+
     private static final String FALLBACK_NAME = "imported";
     private static final String BODIES = "bodies";
+    private static final String SCHEMAS = "schemas";
     private static final String ENV_FILE = "/env.yaml";
     private static final String LOCAL = "local";
     private static final String PLACEHOLDER = "${";
@@ -153,6 +162,10 @@ final class SuiteEmitter {
         private final Map<String, String> constantByParameter = new HashMap<>();
         private final Set<String> bodyFiles = new HashSet<>();
         private final Map<String, String> bodies = new LinkedHashMap<>();
+        private final Map<String, String> schemas = new LinkedHashMap<>();
+        private final Map<ResponseSchema, String> schemaFiles = new IdentityHashMap<>();
+        private final Set<String> takenSchemaFiles = new HashSet<>();
+        private int includedValues;
         private final List<Note> suiteNotes = new ArrayList<>();
         private final List<Note> envNotes = new ArrayList<>();
         private final Set<String> notedSecrets = new HashSet<>();
@@ -196,6 +209,7 @@ final class SuiteEmitter {
             var files = new LinkedHashMap<String, String>();
             files.put(suiteFile, suite);
             files.putAll(bodies);
+            files.putAll(schemas);
             var environments = environments(files);
 
             for (var entry : document.notImported()) {
@@ -586,7 +600,7 @@ final class SuiteEmitter {
                 lines.add(in + "  method: " + operation.method());
             }
             var media = sendsBody(operation, name) ? chosenMedia(operation.requestBody()) : null;
-            var json = media != null && isJson(media.type()) ? jsonBody(media, name) : null;
+            var json = media != null && HttpHeaderUtils.isJson(media.type()) ? jsonBody(media, name) : null;
             var headers = new LinkedHashMap<String, String>();
             for (var parameter : operation.parameters()) {
                 if ("header".equals(parameter.in()) && isSent(parameter)) {
@@ -609,13 +623,16 @@ final class SuiteEmitter {
                 lines.add(in + "  body:", json == null ? null : json.bodyComment());
                 writeBody(lines, media, json, name, in + "    ");
             }
-            var status = successStatus(operation.responseCodes());
+            var status = Operation.successStatus(operation.responseCodes());
             if (status.isPresent()) {
                 lines.add(in + "responseActions:");
                 lines.add(in + "  assertions:");
                 lines.add(in + "    - a: \"${response.statusCode}\"");
                 lines.add(in + "      func: isEqualTo");
                 lines.add(in + "      b: " + status.getAsInt());
+                if (operation.responseSchema() != null) {
+                    writeSchemaAssertion(lines, operation.responseSchema(), name, in);
+                }
             } else {
                 lines.add(in + "# the spec documents no success status: add an assertion");
                 note(suiteNotes, "\"" + name + "\": the spec documents no success status; add an assertion");
@@ -875,7 +892,7 @@ final class SuiteEmitter {
         /** The media type a body is written for, of a non-empty list. */
         private static MediaType chosenMedia(List<MediaType> media) {
             for (var type : media) {
-                if (isJson(type.type())) {
+                if (HttpHeaderUtils.isJson(type.type())) {
                     return type;
                 }
             }
@@ -887,18 +904,8 @@ final class SuiteEmitter {
             return media.getFirst();
         }
 
-        private static boolean isJson(String type) {
-            var bare = bareType(type);
-            return JSON_TYPE.equals(bare) || bare.endsWith("+json");
-        }
-
         private static boolean isForm(String type) {
-            return FORM.equals(bareType(type));
-        }
-
-        /** A media type without its parameters, in lower case: {@code application/json}. */
-        private static String bareType(String type) {
-            return type.toLowerCase(Locale.ROOT).split(";", 2)[0].strip();
+            return FORM.equals(HttpHeaderUtils.mediaType(type));
         }
 
         private void writeBody(Lines lines, MediaType media, JsonBody json, String request, String in) {
@@ -1194,11 +1201,74 @@ final class SuiteEmitter {
 
         // --- the assertion ---
 
-        private static OptionalInt successStatus(List<String> codes) {
-            return codes.stream()
-                    .filter(code -> code.matches("2[0-9][0-9]"))
-                    .mapToInt(Integer::parseInt)
-                    .min();
+        /**
+         * Writes the assertion that a response body matches its schema, including the schema's file,
+         * which the first request to use the schema adds to {@link #schemas}. Where the schema has a problem, is
+         * not valid, or is larger than a suite can include, writes a comment and a note saying so instead.
+         */
+        private void writeSchemaAssertion(Lines lines, ResponseSchema schema, String request, String in) {
+            var problem = schemaProblem(schema);
+            if (problem != null) {
+                lines.add(in + "    # the response's schema is left out: " + YamlText.commentText(problem));
+                note(suiteNotes, "\"" + request + "\": the response's schema is left out: " + problem);
+                return;
+            }
+            var path = schemaFiles.get(schema);
+            if (path == null) {
+                var name = ImportNames.fileName(schema.name() == null ? request : schema.name());
+                var file = ImportNames.unique(
+                                List.of(SCHEMAS + "/" + orFallback(name, "schema")), "-", takenSchemaFiles)
+                        .getFirst();
+                takenSchemaFiles.add(file);
+                path = file + ".json";
+                schemas.put(path, printed(schema.schema(), "") + "\n");
+                schemaFiles.put(schema, path);
+            }
+            lines.add(in + "    - a: \"${response.json.$}\"");
+            lines.add(in + "      func: " + Constants.MATCHES_JSON_SCHEMA);
+            lines.add(in + "      b: !include " + path);
+        }
+
+        /** Why a response's schema cannot be written, or {@code null}; if it can, it counts as included. */
+        private String schemaProblem(ResponseSchema schema) {
+            if (schema.problem() != null) {
+                return schema.problem();
+            }
+            var values = valuesIn(schema.schema());
+            if (includedValues + values > YamlComposer.MAX_INCLUDED_VALUES) {
+                return "with it, the suite would include more than " + YamlComposer.MAX_INCLUDED_VALUES + " values";
+            }
+            if (!schemaFiles.containsKey(schema)) {
+                var megabytes = YamlLimits.INCLUDED.maxMegabytes();
+                if (printed(schema.schema(), "").length() >= megabytes * 1024 * 1024) {
+                    return "it is larger than the " + megabytes + " MB an included file may have";
+                }
+                var invalid = invalid(schema.schema());
+                if (invalid != null) {
+                    return invalid;
+                }
+            }
+            includedValues += values;
+            return null;
+        }
+
+        /** What a run would say about a schema that is not valid, or {@code null} for a valid one. */
+        private static String invalid(JsonNode schema) {
+            try {
+                SCHEMA_RULE.resolve(
+                        new Condition(Constants.MATCHES_JSON_SCHEMA, null, JSON.convertValue(schema, Map.class)));
+                return null;
+            } catch (BratException e) {
+                return e.getMessage();
+            }
+        }
+
+        private static int valuesIn(JsonNode node) {
+            var count = 1;
+            for (var child : node) {
+                count += valuesIn(child);
+            }
+            return count;
         }
 
         // --- environments ---
@@ -1322,7 +1392,7 @@ final class SuiteEmitter {
             for (var i = 0; i < servers.size(); i++) {
                 wanted.add(environmentName(servers.get(i), i));
             }
-            var names = ImportNames.unique(wanted, "-", Set.of(BODIES));
+            var names = ImportNames.unique(wanted, "-", Set.of(BODIES, SCHEMAS));
             for (var i = 0; i < servers.size(); i++) {
                 var file = names.get(i) + ENV_FILE;
                 var lines = envLines(servers.get(i), file);

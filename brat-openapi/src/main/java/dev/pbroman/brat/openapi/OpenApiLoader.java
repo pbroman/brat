@@ -22,11 +22,13 @@ import java.util.regex.Pattern;
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.loader.YamlComposer;
 import dev.pbroman.brat.core.loader.YamlLimits;
+import dev.pbroman.brat.core.util.HttpHeaderUtils;
 import dev.pbroman.brat.core.util.JacksonUtils;
 import dev.pbroman.brat.openapi.OpenApiDocument.Field;
 import dev.pbroman.brat.openapi.OpenApiDocument.MediaType;
 import dev.pbroman.brat.openapi.OpenApiDocument.Operation;
 import dev.pbroman.brat.openapi.OpenApiDocument.Parameter;
+import dev.pbroman.brat.openapi.OpenApiDocument.ResponseSchema;
 import dev.pbroman.brat.openapi.OpenApiDocument.Schema;
 import dev.pbroman.brat.openapi.OpenApiDocument.SecurityScheme;
 import dev.pbroman.brat.openapi.OpenApiDocument.Server;
@@ -61,7 +63,8 @@ final class OpenApiLoader {
 
     private static final Pattern SUPPORTED_VERSION = Pattern.compile("3\\.[012](\\..*)?");
 
-    private static final String REF = "$ref";
+    /** The keyword of a reference. */
+    static final String REF = "$ref";
 
     /** A schema's properties and items are read for three levels below the schema it started from. */
     private static final int MAX_LEVEL = 3;
@@ -94,13 +97,17 @@ final class OpenApiLoader {
      * request body, an example, a schema or a security scheme, and a reference that leads to another
      * reference is followed on. Only references within the document ({@code #/…}, a JSON pointer) are
      * followed, the pointer percent-decoded first, as a URI fragment is ({@code %7B} is an opening
-     * brace). A {@code $ref} where nothing is read — under a response's schema, say — is never looked
+     * brace). A {@code $ref} where nothing is read — under an extension, say — is never looked
      * at, so it is not refused whatever it points to.
+     * <p>
+     * <strong>A response</strong> is read only for {@code responseSchemas}, and never refused: whatever is
+     * wrong with it or its schema is the {@link OpenApiDocument.ResponseSchema#problem()}.
      * <p>
      * A location in a message is a JSON pointer into the document, as a {@code $ref} writes it
      * ({@code #/paths/~1orders/get/parameters/0}).
      *
      * @param content the document; must not be {@code null}
+     * @param responseSchemas whether to read {@link Operation#responseSchema()}
      * @return the document, reduced
      * @throws BratException
      *         <ul>
@@ -135,7 +142,7 @@ final class OpenApiLoader {
      *               {@code url}, or a security scheme without a {@code type}, naming the location.</li>
      *         </ul>
      */
-    static OpenApiDocument load(String content) {
+    static OpenApiDocument load(String content, boolean responseSchemas) {
         if (StringUtils.isBlank(content)) {
             throw new BratException("The OpenAPI document is empty");
         }
@@ -154,13 +161,13 @@ final class OpenApiLoader {
             throw new BratException(
                     "OpenAPI " + version.asString() + " is not supported; only OpenAPI 3.0, 3.1 and 3.2 are read");
         }
-        return new Reading(root).document();
+        return new Reading(root, responseSchemas ? new SchemaBundler(root) : null).document();
     }
 
     /**
      * Checks the size, then parses: JSON first for content starting with an opening brace, falling back
      * to YAML for a flow-style YAML document, YAML for anything else — reporting each failure as
-     * {@link #load(String)} documents.
+     * {@link #load(String, boolean)} documents.
      */
     private static JsonNode parse(String content) {
         var megabyte = 1024 * 1024;
@@ -194,6 +201,33 @@ final class OpenApiLoader {
         return tree == null ? NullNode.getInstance() : JSON.valueToTree(tree);
     }
 
+    /**
+     * The node a reference within the document names, its pointer percent-decoded as a URI fragment is.
+     *
+     * @param root the document
+     * @param ref the reference as written; may be {@code null}
+     * @param location where it is written, for a message
+     * @return the node; never {@code null} nor missing
+     * @throws BratException if {@code ref} does not start with {@code #/}, points at nothing or is not
+     *         encoded properly, naming it and {@code location}
+     */
+    static JsonNode target(JsonNode root, String ref, String location) {
+        if (ref == null || !ref.startsWith("#/")) {
+            throw new BratException("The reference '" + ref + "' at " + location
+                    + " is not read: only references within the document (#/...) are");
+        }
+        JsonNode target;
+        try {
+            target = root.at(URLDecoder.decode(ref.substring(1).replace("+", "%2B"), StandardCharsets.UTF_8));
+        } catch (IllegalArgumentException e) {
+            target = MissingNode.getInstance();
+        }
+        if (target.isMissingNode()) {
+            throw new BratException("The reference '" + ref + "' at " + location + " points at nothing");
+        }
+        return target;
+    }
+
     /** A node and the JSON pointer it was found at. */
     private record Located(JsonNode node, String location) {
 
@@ -219,8 +253,12 @@ final class OpenApiLoader {
 
         private final JsonNode root;
 
-        Reading(JsonNode root) {
+        /** Reads the response schemas; {@code null} where none are wanted. */
+        private final SchemaBundler bundler;
+
+        Reading(JsonNode root, SchemaBundler bundler) {
             this.root = root;
+            this.bundler = bundler;
         }
 
         OpenApiDocument document() {
@@ -308,8 +346,29 @@ final class OpenApiLoader {
                     List.copyOf(parameters),
                     requestBody(operation.child("requestBody")),
                     List.copyOf(responses),
+                    "head".equals(method) ? null : responseSchema(operation, responses),
                     security(operation.child("security")),
                     operationServers(operation, pathServers));
+        }
+
+        /** What {@link Operation#responseSchema()} describes. */
+        private ResponseSchema responseSchema(Located operation, List<String> responseCodes) {
+            var status = Operation.successStatus(responseCodes);
+            if (bundler == null || status.isEmpty()) {
+                return null;
+            }
+            try {
+                var response = object(resolve(operation.child("responses").child(String.valueOf(status.getAsInt()))));
+                for (var media : properties(optionalObject(response.child("content")))) {
+                    if (HttpHeaderUtils.isJson(media.getKey())) {
+                        var schema = object(media.getValue()).child("schema");
+                        return schema.absent() ? null : bundler.bundle(schema.node(), schema.location());
+                    }
+                }
+                return null;
+            } catch (BratException e) {
+                return new ResponseSchema(null, null, e.getMessage());
+            }
         }
 
         /** The operation's own servers, else its path item's. */
@@ -645,31 +704,13 @@ final class OpenApiLoader {
                     && current.node().has(REF)) {
                 var refNode = current.child(REF);
                 var ref = text(refNode);
-                if (ref == null || !ref.startsWith("#/")) {
-                    throw new BratException("The reference '" + ref + "' at " + current.location()
-                            + " is not read: only references within the document (#/...) are");
-                }
+                var target = target(root, ref, current.location());
                 if (!seen.add(ref)) {
                     throw new BratException("The reference '" + ref + "' leads back to itself");
-                }
-                var target = target(ref);
-                if (target.isMissingNode()) {
-                    throw new BratException(
-                            "The reference '" + ref + "' at " + current.location() + " points at nothing");
                 }
                 current = new Located(target, ref);
             }
             return current;
-        }
-
-        /** The node a {@code #/…} reference names, its pointer percent-decoded as a URI fragment is. */
-        private JsonNode target(String ref) {
-            try {
-                var pointer = URLDecoder.decode(ref.substring(1).replace("+", "%2B"), StandardCharsets.UTF_8);
-                return root.at(pointer);
-            } catch (IllegalArgumentException e) {
-                return MissingNode.getInstance();
-            }
         }
 
         private static Located object(Located located) {

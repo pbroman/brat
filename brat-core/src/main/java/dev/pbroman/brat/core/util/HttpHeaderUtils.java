@@ -14,6 +14,7 @@ import java.util.TreeMap;
 
 import dev.pbroman.brat.core.exception.BratException;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.hc.core5.http.ContentType;
 
 /**
  * Static helpers for reading HTTP headers that were authored as a plain map.
@@ -130,5 +131,18 @@ public final class HttpHeaderUtils {
     public static String mediaType(String contentType) {
         Require.nonNull(contentType, "The Content-Type to read a media type from must not be null");
         return StringUtils.substringBefore(contentType, ";").trim().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Whether a {@code Content-Type} value says JSON: its {@link #mediaType(String) media type} is
+     * {@code application/json} or ends in {@code +json}.
+     *
+     * @param contentType a {@code Content-Type} value; must not be {@code null}
+     * @return whether it does
+     * @throws BratException if {@code contentType} is {@code null}
+     */
+    public static boolean isJson(String contentType) {
+        var mediaType = mediaType(contentType);
+        return ContentType.APPLICATION_JSON.getMimeType().equals(mediaType) || mediaType.endsWith("+json");
     }
 }

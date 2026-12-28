@@ -141,11 +141,30 @@ public final class OpenApiImporter {
      * {@code 2XX} is not a code — the request has no {@code responseActions}, and gets a comment and a
      * note.
      * <p>
+     * <strong>The response's schema.</strong> With {@link ImportOptions#responseSchemas()}, a second assertion
+     * where the response with that status code documents a schema for a JSON body: {@code ${response.json.$}}
+     * {@code matchesJsonSchema} the schema, included from {@code schemas/<name>.json}. A response with several
+     * JSON media types uses the first. A {@code HEAD} request gets none.
+     * <ul>
+     *   <li><strong>The file</strong> is a JSON Schema of draft 2020-12 that holds everything it refers to,
+     *       with only the keywords that check something. What OpenAPI 3.0 writes differently, such as
+     *       {@code nullable}, is converted, and a {@code writeOnly} property is not required.</li>
+     *   <li><strong>Its name</strong> is that of the schema the response refers to
+     *       ({@code schemas/order.json} for {@code #/components/schemas/Order}), all responses referring to
+     *       it sharing the file; for a schema written in the response, the request's name. It is made into a
+     *       file name, a taken one getting {@code -2}, {@code -3}….</li>
+     *   <li><strong>A schema that cannot be used is left out</strong>, with a comment and a note saying why:
+     *       one with a {@code $ref} that leaves the document or leads nowhere, one that is not a valid
+     *       JSON Schema, and one that would take the suite over what it may include — each is judged in the
+     *       order of the requests, so a later, smaller one may still be written.</li>
+     * </ul>
+     * <p>
      * <strong>Environments.</strong> One directory per server, each holding {@code env.yaml} with a
      * {@code baseUrl}: the server's url, each {@code {variable}} replaced by its default, and a trailing
      * {@code /} removed. A directory is named by the server's {@code description} made into a file name,
-     * else {@code server-1}, {@code server-2}… by position; a taken name — {@code bodies} is always taken —
-     * gets {@code -2}, {@code -3}…. A url that is relative (it names no scheme, like {@code /api}) or that
+     * else {@code server-1}, {@code server-2}… by position; a taken name — {@code bodies} and
+     * {@code schemas} always are — gets {@code -2}, {@code -3}…. A url that is relative (it names no scheme,
+     * like {@code /api}) or that
      * keeps a variable with no default gives {@code baseUrl: ""}, with a comment giving the url and a
      * note. A spec without servers gives one directory, {@code local}, likewise empty.
      * <p>
@@ -241,6 +260,6 @@ public final class OpenApiImporter {
     public static Scaffold scaffold(String content, String sourceName, ImportOptions options) {
         Require.nonNull(content, "The OpenAPI document must not be null");
         Require.nonNull(options, "The import options must not be null");
-        return SuiteEmitter.emit(OpenApiLoader.load(content), sourceName, options);
+        return SuiteEmitter.emit(OpenApiLoader.load(content, options.responseSchemas()), sourceName, options);
     }
 }

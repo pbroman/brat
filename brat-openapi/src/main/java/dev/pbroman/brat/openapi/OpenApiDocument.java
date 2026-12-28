@@ -9,6 +9,7 @@ package dev.pbroman.brat.openapi;
 
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 
 import tools.jackson.databind.JsonNode;
 
@@ -59,6 +60,9 @@ record OpenApiDocument(
      * @param requestBody the request body's media types in order, empty if it has no body
      * @param responseCodes the keys of {@code responses} as written ({@code 200}, {@code 2XX},
      *        {@code default}), in order; empty if there are none
+     * @param responseSchema the schema of the JSON body its {@link #successStatus} response has: the
+     *        first JSON media type's. {@code null} if there is none, if the method is {@code HEAD}, or if
+     *        response schemas were not asked for
      * @param security the operation's own {@code security}, as {@link OpenApiDocument#security()};
      *        {@code null} if it declares none, so the document's applies, and empty for
      *        {@code security: []}
@@ -74,8 +78,34 @@ record OpenApiDocument(
             List<Parameter> parameters,
             List<MediaType> requestBody,
             List<String> responseCodes,
+            ResponseSchema responseSchema,
             List<Map<String, List<String>>> security,
-            List<Server> servers) {}
+            List<Server> servers) {
+
+        /**
+         * The status a successful response has: the lowest code from {@code 200} to {@code 299}.
+         *
+         * @param responseCodes the keys of an operation's {@code responses}; never {@code null}
+         * @return the status; empty if there is none, a range such as {@code 2XX} not being a code
+         */
+        static OptionalInt successStatus(List<String> responseCodes) {
+            return responseCodes.stream()
+                    .filter(code -> code.matches("2[0-9][0-9]"))
+                    .mapToInt(Integer::parseInt)
+                    .min();
+        }
+    }
+
+    /**
+     * The schema of a response body as a JSON Schema that needs nothing but itself, or why there is none.
+     * Operations whose responses refer to the same schema of the document hold the same instance.
+     *
+     * @param name the last part of the reference the response names its schema by ({@code Order} for
+     *        {@code #/components/schemas/Order}); {@code null} for a schema written in the response itself
+     * @param schema the schema, as {@link SchemaBundler} describes it; {@code null} if it cannot be used
+     * @param problem why it cannot be used; {@code null} if it can
+     */
+    record ResponseSchema(String name, JsonNode schema, String problem) {}
 
     /**
      * One parameter.

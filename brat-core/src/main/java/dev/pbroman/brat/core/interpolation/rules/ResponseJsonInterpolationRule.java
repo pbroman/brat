@@ -44,6 +44,9 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  */
 public final class ResponseJsonInterpolationRule implements InterpolationRule {
 
+    /** The JSONPath of the whole body. */
+    private static final String ROOT = "$";
+
     protected Map<String, Function<Object, Object>> functionMap;
 
     /**
@@ -93,8 +96,8 @@ public final class ResponseJsonInterpolationRule implements InterpolationRule {
      * @return the outcome holding the resolved value, typed as JsonPath produced it — including
      *         {@code null} where the path resolves onto a JSON {@code null}, which is a value the
      *         body holds and not a failure to resolve, so that {@code isNull} can be asserted against
-     *         it; or {@link Optional#empty()} if {@code input} is not a whole
-     *         {@code ${response.json.…}} token, or is one holding a token of its own, leaving it for
+     *         it, and for a body that is only {@code null}; or {@link Optional#empty()} if {@code input} is
+     *         not a whole {@code ${response.json.…}} token, or is one holding a token of its own, leaving it for
      *         another rule
      * @throws BratException if {@code input} is {@code null}; or, for a token this rule claims, if
      *         {@code runtimeData} is {@code null}, if it has no {@code responseVars}, if the response
@@ -146,6 +149,10 @@ public final class ResponseJsonInterpolationRule implements InterpolationRule {
      *         may hold values that must not be logged
      */
     private static Object read(String json, String jsonPath, String input) {
+        // JsonPath refuses a document that is null, whose only value is itself.
+        if (ROOT.equals(jsonPath) && "null".equals(json.strip())) {
+            return null;
+        }
         try {
             return JsonPath.read(json, jsonPath);
         } catch (Exception e) {

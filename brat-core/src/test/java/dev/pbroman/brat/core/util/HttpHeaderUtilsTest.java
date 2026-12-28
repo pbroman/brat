@@ -161,4 +161,20 @@ class HttpHeaderUtilsTest {
         // when / then
         assertThatThrownBy(() -> HttpHeaderUtils.mediaType(null)).isInstanceOf(BratException.class);
     }
+
+    @Test
+    void isJson_holdsForJsonAndWhatIsBuiltOnIt() {
+        // when / then
+        assertThat(HttpHeaderUtils.isJson("Application/JSON; charset=UTF-8")).isTrue();
+        assertThat(HttpHeaderUtils.isJson("application/problem+json")).isTrue();
+        assertThat(HttpHeaderUtils.isJson("text/plain")).isFalse();
+        assertThat(HttpHeaderUtils.isJson("application/json-seq")).isFalse();
+        assertThat(HttpHeaderUtils.isJson("")).isFalse();
+    }
+
+    @Test
+    void isJson_throwsForNull() {
+        // when / then
+        assertThatThrownBy(() -> HttpHeaderUtils.isJson(null)).isInstanceOf(BratException.class);
+    }
 }

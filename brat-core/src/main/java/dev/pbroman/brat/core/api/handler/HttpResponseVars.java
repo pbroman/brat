@@ -15,7 +15,9 @@ import java.util.TreeMap;
 
 import dev.pbroman.brat.core.data.result.HttpResponse;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.HttpHeaderUtils;
 import dev.pbroman.brat.core.util.Require;
+import org.apache.hc.core5.http.HttpHeaders;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
@@ -65,12 +67,12 @@ public final class HttpResponseVars {
      *   <li>{@code headers} — a {@code Map<String, List<String>>} holding <em>every</em> value of
      *       each header, in the order the server sent them, looked up case-insensitively. Always
      *       present, possibly empty</li>
-     *   <li>{@code json} — the body verbatim again, present only when the body is a JSON
-     *       <em>object or array</em>. A bare scalar does not qualify, however valid it is as a JSON
-     *       document: a plain-text body of {@code 42} parses, and putting it here would only move its
-     *       failure inside JSONPath. It is the body <em>string</em> rather than a parsed tree because
-     *       every consumer feeds {@code toString()} to JSONPath; parsing here would round-trip the
-     *       text for nothing</li>
+     *   <li>{@code json} — the body verbatim again, present only when it is JSON: an object or an array,
+     *       or, where the {@code Content-Type} says JSON ({@code application/json}, or any ending in
+     *       {@code +json}), any other JSON value, such as {@code "."}, {@code 42} or {@code null}. Without
+     *       such a header, a plain-text body of {@code 42} is text, although it parses. It is the body
+     *       <em>string</em> rather than a parsed tree because every consumer feeds {@code toString()} to
+     *       JSONPath</li>
      *   <li>{@code redirectNotFollowed} — the {@code Location} of a redirect that was refused, as the
      *       response records it. Omitted when nothing was refused. It is there for a report to read;
      *       no {@code ${response.…}} token resolves it</li>
@@ -88,10 +90,11 @@ public final class HttpResponseVars {
 
         var map = new HashMap<String, Object>();
         map.put(STATUS_CODE, response.statusCode());
-        map.put(HEADERS, headersOf(response));
+        var headers = headersOf(response);
+        map.put(HEADERS, headers);
         if (response.body() != null) {
             map.put(BODY, response.body());
-            addJson(response, map);
+            addJson(response, headers, map);
         }
         if (response.redirectNotFollowed() != null) {
             map.put(REDIRECT_NOT_FOLLOWED, response.redirectNotFollowed());
@@ -121,29 +124,28 @@ public final class HttpResponseVars {
     }
 
     /**
-     * Records the body under {@code json} when it is a JSON object or array, and otherwise leaves the
-     * key absent.
-     * <p>
-     * <strong>An object or an array, not merely something Jackson parsed.</strong> {@code readTree}
-     * accepts a bare scalar — {@code 42} is an {@code IntNode}, {@code true} a {@code BooleanNode} —
-     * and answers an empty or blank input with a {@code MissingNode} rather than throwing. Either
-     * would put a plain-text body under {@code json}, where {@code ${response.json.…}} then fails
-     * inside JSONPath instead of through the "no JSON here" path an author can act on.
-     * <p>
-     * Nothing is rethrown: an unparseable body is an ordinary response, not a failure of this method.
+     * Records the body under {@code json} when it is JSON, as {@link #of(HttpResponse)} describes, and
+     * otherwise leaves the key absent. A body that does not parse is an ordinary response, so nothing is
+     * thrown for it.
      *
      * @param response the response whose body to test
+     * @param headers its headers, looked up case-insensitively
      * @param map the namespace being built, added to only when the body qualifies
      */
-    private static void addJson(HttpResponse response, HashMap<String, Object> map) {
+    private static void addJson(HttpResponse response, Map<String, List<String>> headers, HashMap<String, Object> map) {
         try {
             var node = MAPPER.readTree(response.body());
-            if (node.isObject() || node.isArray()) {
+            // An empty or blank body reads as a missing node.
+            if (node.isContainer() || (!node.isMissingNode() && saysJson(headers))) {
                 map.put(JSON, response.body());
             }
         } catch (JacksonException e) {
-            // Not JSON at all. Absence is the signal, so there is nothing to record and nothing to
-            // rethrow - the same outcome as a scalar body, reached by a different route.
+            // Not JSON: the absent key says so.
         }
+    }
+
+    private static boolean saysJson(Map<String, List<String>> headers) {
+        var contentType = headers.getOrDefault(HttpHeaders.CONTENT_TYPE, List.of());
+        return !contentType.isEmpty() && HttpHeaderUtils.isJson(contentType.getFirst());
     }
 }

@@ -21,7 +21,7 @@ class ImportNamesTest {
 
     private static Operation operation(String method, String path, String operationId, String summary) {
         return new Operation(
-                method, path, operationId, summary, List.of(), List.of(), List.of(), List.of(), null, List.of());
+                method, path, operationId, summary, List.of(), List.of(), List.of(), List.of(), null, null, List.of());
     }
 
     // --- fileName ---
