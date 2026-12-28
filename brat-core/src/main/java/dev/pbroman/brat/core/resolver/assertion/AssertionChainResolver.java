@@ -79,7 +79,8 @@ public final class AssertionChainResolver implements AssertionResolver {
      *       {@code func} and a func handed the wrong shape of operand both land here.</li>
      * </ul>
      * Both catch {@link Exception}, per {@link AssertionResolver}, and
-     * both phrase the cause through {@link FailureMessages#causeOf(Exception, String)}.
+     * both phrase the cause through {@link FailureMessages#causeOf(Exception, String)}, naming what failed
+     * by its message, or by its {@code func} where it has none.
      *
      * @param assertion the assertion to resolve, as authored — never an interpolated copy
      * @param runtimeData the object containing values
@@ -97,8 +98,7 @@ public final class AssertionChainResolver implements AssertionResolver {
         try {
             interpolated = assertionInterpolator.interpolated(assertion, interpolation, runtimeData);
         } catch (Exception e) {
-            var failMessage = FailureMessages.causeOf(
-                    e, String.format("Interpolating the assertion '%s'", assertion.getMessage()));
+            var failMessage = FailureMessages.causeOf(e, "Interpolating " + named(assertion, assertion.getMessage()));
             return List.of(new AssertionResult(assertion, failMessage, false, assertion.getSeverity()));
         }
 
@@ -125,10 +125,15 @@ public final class AssertionChainResolver implements AssertionResolver {
         try {
             result = conditionResolver.resolve(condition);
         } catch (Exception e) {
-            var failMessage = FailureMessages.causeOf(e, String.format("Resolving the assertion '%s'", message));
+            var failMessage = FailureMessages.causeOf(e, "Resolving " + named(condition, message));
             return new AssertionResult(condition, failMessage, false, severity);
         }
         return new AssertionResult(condition, message, result.passed(), severity, result.differences());
+    }
+
+    /** What a failure calls a condition: by its message, or by its func where it has none. */
+    private static String named(Condition condition, String message) {
+        return message != null ? "the assertion '" + message + "'" : "'" + condition.getFunc() + "'";
     }
 
     /**

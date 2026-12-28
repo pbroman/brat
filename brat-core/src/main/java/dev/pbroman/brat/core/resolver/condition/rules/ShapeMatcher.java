@@ -79,10 +79,15 @@ final class ShapeMatcher {
     }
 
     private static boolean sameValue(Object expected, Object actual) {
-        if (expected instanceof Number && actual instanceof Number) {
+        // A number too large for a double was read as infinite, and equals no number written in a shape.
+        if (expected instanceof Number && actual instanceof Number && isFinite(expected) && isFinite(actual)) {
             return new BigDecimal(expected.toString()).compareTo(new BigDecimal(actual.toString())) == 0;
         }
         return Objects.equals(expected, actual);
+    }
+
+    private static boolean isFinite(Object number) {
+        return !(number instanceof Double value) || Double.isFinite(value);
     }
 
     private List<Difference> compareObject(Map<?, ?> shape, Object value, String path) {

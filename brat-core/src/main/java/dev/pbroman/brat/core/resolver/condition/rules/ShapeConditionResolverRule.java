@@ -32,7 +32,8 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  * {@code a}:
  * <ul>
  *   <li><strong>text, a number or a boolean</strong> matches an equal value of the same kind: {@code 30} matches
- *       neither {@code "30"} nor {@code true}. Numbers are equal by value, so {@code 30} matches {@code 30.0};</li>
+ *       neither {@code "30"} nor {@code true}. Numbers are equal by value, so {@code 30} matches {@code 30.0}. One too
+ *       large for a {@code double}, which a response's {@code 1e400} is read as, matches no number;</li>
  *   <li><strong>{@code null}</strong> matches {@code null} only;</li>
  *   <li><strong>a mapping</strong> matches an object whose fields match its own, in any order. A field the object
  *       lacks is missing, unless its key ends with {@value ShapePattern#OPTIONAL_SUFFIX}: {@code nickname?} is

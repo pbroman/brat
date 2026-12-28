@@ -71,6 +71,8 @@ import static dev.pbroman.brat.core.util.Constants.MATCHES_JSON_SCHEMA;
  *       field that {@code a} does not have goes unnoticed;</li>
  *   <li>one that refers to itself without end, such as {@code $ref: "#"} at the top.</li>
  * </ul>
+ * <strong>A number too large for a {@code double}</strong>, which a response's {@code 1e400} is read as, is an error
+ * too, wherever in {@code a} it is: its value is lost, so nothing can be said about it.
  */
 public final class JsonSchemaConditionResolverRule extends AbstractConditionResolverRule {
 
@@ -107,7 +109,8 @@ public final class JsonSchemaConditionResolverRule extends AbstractConditionReso
      * @param schema the schema
      * @return every difference; empty exactly when {@code value} is valid; never {@code null}
      * @throws BratException if {@code schema} is no mapping, saying that a file is given with {@code !include} where
-     *         it is text; or if it cannot be used, saying why, and for one that is not valid the path in the schema
+     *         it is text; or if it cannot be used, saying why, and for one that is not valid the path in the schema;
+     *         or if {@code value} holds a number too large for a {@code double}, naming its path
      */
     private static List<Difference> differences(Object value, Object schema) {
         if (!(schema instanceof Map<?, ?> mapping)) {
@@ -117,6 +120,7 @@ public final class JsonSchemaConditionResolverRule extends AbstractConditionReso
         try {
             var schemaJson = JacksonUtils.toJson(schema, false);
             requireValid(schemaJson, draftOf(mapping));
+            requireFinite(value, JsonPathUtils.ROOT);
             return Validator.REGISTRY
                     .getSchema(schemaJson, InputFormat.JSON)
                     .validate(JacksonUtils.toJson(value, false), InputFormat.JSON)
@@ -129,6 +133,29 @@ public final class JsonSchemaConditionResolverRule extends AbstractConditionReso
         } catch (StackOverflowError e) {
             // The validator follows a $ref without looking for a cycle.
             throw new BratException("The schema of '" + MATCHES_JSON_SCHEMA + "' refers to itself without end", e);
+        }
+    }
+
+    /** Rejects a number too large for a {@code double}: written as JSON, it would be the text {@code "Infinity"}. */
+    private static void requireFinite(Object value, String path) {
+        switch (value) {
+            case Double number
+            when !Double.isFinite(number) ->
+                throw new BratException(
+                        "'" + MATCHES_JSON_SCHEMA + "' cannot check the number at " + path + ", which is too large");
+            case Map<?, ?> fields -> {
+                for (var field : fields.entrySet()) {
+                    requireFinite(field.getValue(), JsonPathUtils.field(path, String.valueOf(field.getKey())));
+                }
+            }
+            case List<?> elements -> {
+                for (var i = 0; i < elements.size(); i++) {
+                    requireFinite(elements.get(i), JsonPathUtils.element(path, i));
+                }
+            }
+            case null, default -> {
+                // nothing that could be too large
+            }
         }
     }
 

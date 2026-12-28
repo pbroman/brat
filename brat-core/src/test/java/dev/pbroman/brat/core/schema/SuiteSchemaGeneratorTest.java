@@ -1323,4 +1323,79 @@ class SuiteSchemaGeneratorTest {
         // then
         assertThat(text).isEqualTo("{\n  \"a\" : {\n    \"b\" : 1\n  }\n}\n");
     }
+
+    // --- the path of an included file, which is how an editor hands over !include ---
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "tags: a.yaml\n",
+                "constants: a.yaml\n",
+                "requests: a.yaml\n",
+                "requests:\n  - a.yaml\n",
+                "subSuites:\n  - ../a.yml\n",
+                "defaults: a.yaml\n",
+                "defaults:\n  http: a.yaml\n",
+                "requests:\n  - auth: a.json\n",
+                "requests:\n  - cases: a.yaml\n",
+                "requests:\n  - cases:\n      - a.yaml\n",
+                "requests:\n  - template: t\n    args: a.yaml\n",
+                "requests:\n  - requestDefinition: classpath:shared/a.yaml\n",
+                "requests:\n  - requestDefinition:\n      headers: a.yaml\n",
+                "requests:\n  - requestDefinition:\n      body: a.yaml\n",
+                "requests:\n  - requestDefinition:\n      body:\n        form: a.yaml\n",
+                "requests:\n  - responseActions:\n      assertions: a.yaml\n",
+                "requests:\n  - responseActions:\n      assertions:\n        - a.yaml\n",
+                "requests:\n  - responseActions:\n      assertions:\n        - args: a.yaml\n"
+            })
+    void generate_acceptsTheIncludedPathWhereAMappingOrAListBelongs(String yaml) {
+        // when / then
+        assertThat(validate(yaml)).isEmpty();
+        // and - in a twin
+        assertThat(validate("subSuites:\n  - name: s\n    cases:\n      - name: a\n" + yaml.indent(4)))
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"basic", "a.txt", "a.yaml.bak", ".json", "{{x}}.yaml", "${env.x}.json"})
+    void generate_rejectsAnyOtherTextWhereAMappingBelongs(String text) {
+        // when
+        var errors = validate("requests:\n  - auth: \"" + text + "\"\n");
+
+        // then
+        assertThat(locations(errors)).containsOnly("/requests/0/auth");
+    }
+
+    @Test
+    void generate_rejectsAnIncludedPathWhereAFixedChoiceBelongs() {
+        // when
+        var errors = validate("requests:\n  - phase: a.yaml\n");
+
+        // then
+        assertThat(locations(errors)).containsOnly("/requests/0/phase");
+    }
+
+    @Test
+    void generate_reportsAnErrorInAMappingWhereItIs() {
+        // when
+        var errors = validate("requests:\n  - auth:\n      typ: basic\n");
+
+        // then
+        assertThat(errors).hasSize(1);
+        assertThat(locations(errors)).containsExactly("/requests/0/auth");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "args: a.yaml\nrequests: []\n",
+                "requests: a.yaml\n",
+                "assertions:\n  - a.yaml\n",
+                "cases:\n  - a.yaml\n",
+                "requests:\n  - auth: a.yaml\n"
+            })
+    void generateTemplate_acceptsTheIncludedPathWhereAMappingOrAListBelongs(String yaml) {
+        // when / then
+        assertThat(validateTemplate(yaml)).isEmpty();
+    }
 }

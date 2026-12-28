@@ -519,4 +519,17 @@ class ShapeConditionResolverRuleTest {
         // when / then
         assertThatThrownBy(() -> new ShapeConditionResolverRule(null)).isInstanceOf(BratException.class);
     }
+
+    @Test
+    void resolve_reportsANumberTooLargeForADoubleAsADifference() {
+        // given - what a response's 1e400 is read as
+        var value = map("id", Double.POSITIVE_INFINITY, "age", 31);
+
+        // when / then - the other differences are reported beside it
+        assertThat(differences(map("id", 5, "age", 30), value))
+                .containsExactly(new NotEqual("$.id", 5, Double.POSITIVE_INFINITY), new NotEqual("$.age", 30, 31));
+        assertThat(differences(map("id", new BigDecimal("1e400"), "age", 31), value))
+                .extracting(Difference::path)
+                .containsExactly("$.id");
+    }
 }

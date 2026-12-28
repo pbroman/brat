@@ -426,4 +426,18 @@ class JsonSchemaConditionResolverRuleTest {
         assertThat(rule.resolve(new Condition("!matchesJsonSchema", "x", map("type", "string"))))
                 .contains(ConditionResult.of(false));
     }
+
+    @Test
+    void resolve_failsForANumberTooLargeForADouble() {
+        // given - what a response's 1e400 is read as
+        var value = map("ids", List.of(1, Double.POSITIVE_INFINITY));
+
+        // when / then - negated, it must not hold either
+        for (var func : List.of("matchesJsonSchema", "!matchesJsonSchema")) {
+            assertThatThrownBy(() -> new JsonSchemaConditionResolverRule()
+                            .resolve(new Condition(func, value, map("type", "object"))))
+                    .isInstanceOf(BratException.class)
+                    .hasMessageContaining("$.ids[1]");
+        }
+    }
 }

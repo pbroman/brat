@@ -29,7 +29,8 @@ import static dev.pbroman.brat.core.util.Constants.TYPE_CONDITION;
  * Each judges {@code a} alone, takes no {@code b} and no {@code args}, and answers for a value of any kind
  * rather than failing on some. <strong>They are strict</strong>: the text {@code "42"} is a string and no number,
  * and the text {@code "true"} no boolean. {@code isInteger} holds for a number without a fractional part, however
- * it is written: {@code 1}, {@code 1.0} and {@code 1e3}, but not {@code 1.5}. {@code isObject} and
+ * it is written: {@code 1}, {@code 1.0} and {@code 1e3}, but not {@code 1.5}. It also
+ * holds for one too large for a {@code double}, which a response's {@code 1e400} is read as. {@code isObject} and
  * {@code isArray} say nothing about what is inside.
  */
 public final class TypeConditionResolverRule extends AbstractConditionResolverRule {
@@ -53,6 +54,9 @@ public final class TypeConditionResolverRule extends AbstractConditionResolverRu
     }
 
     private static boolean isWhole(Number number) {
+        if (number instanceof Double value && value.isInfinite()) {
+            return true;
+        }
         return new BigDecimal(number.toString()).stripTrailingZeros().scale() <= 0;
     }
 

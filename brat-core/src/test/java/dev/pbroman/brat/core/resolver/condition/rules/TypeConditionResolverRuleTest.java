@@ -65,4 +65,13 @@ class TypeConditionResolverRuleTest {
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("takes no args");
     }
+
+    @Test
+    void resolve_takesANumberTooLargeForADoubleForAnInteger() {
+        // when / then
+        assertThat(rule.resolve(new Condition("isInteger", Double.POSITIVE_INFINITY))
+                        .orElseThrow()
+                        .passed())
+                .isTrue();
+    }
 }
