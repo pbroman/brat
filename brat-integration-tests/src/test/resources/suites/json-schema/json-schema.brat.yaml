@@ -1,0 +1,31 @@
+# Checks a response against a JSON Schema in a file beside the suite.
+name: json schema
+description: matches a response against a JSON Schema
+
+requests:
+  - name: create a user
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: "${env.username}"
+          age: 30
+          roles:
+            - admin
+          address:
+            street: Main Street 1
+            city: Springfield
+            zip: "01234"
+    responseActions:
+      assertions:
+        - a: "${response.json.$}"
+          func: matchesJsonSchema
+          b: !include schemas/user.json
+        - a: "${response.json.$.roles}"
+          func: matchesJsonSchema
+          b:                             # or written in the suite
+            type: array
+            minItems: 1
+            items:
+              type: string

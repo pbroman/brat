@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.util.JacksonUtils;
 
 /**
@@ -80,11 +81,11 @@ final class MergePatchUtils {
      *         <li>any other value in the patch: merged over the target's value by this same rule, or
      *             simply taken when the target has no such key;</li>
      *       </ul></li>
-     *   <li><strong>a map over anything else</strong> — no value, {@code null}, a scalar or a list — is
+     *   <li><strong>a map over anything else</strong> — no value, {@code null}, a scalar, a list or a pattern — is
      *       the patch merged over an empty map: the patch as it stands, any marker in it kept;</li>
-     *   <li><strong>anything but a map</strong> — a scalar, a list, {@code null}, a marker — replaces
-     *       the target whole. A list is never merged item by item, and {@code null} is a value, never a
-     *       deletion;</li>
+     *   <li><strong>anything but a map</strong> — a scalar, a list, {@code null}, a marker, a
+     *       {@link ShapePattern} — replaces the target whole, so a pattern is never merged into.
+     *       A list is never merged item by item, and {@code null} is a value, never a deletion;</li>
      *   <li><strong>at a discriminated position</strong> — a pointer among {@code discriminators}'
      *       keys — a patch map that holds the key named for that position, with any value but a
      *       {@link RemoveMarker}, replaces the target whole, as a scalar would; one that does not merges
@@ -241,6 +242,9 @@ final class MergePatchUtils {
      */
     private static Object copy(Object value, String pointer, String source, Side side, Map<String, Origin> origins) {
         origins.put(pointer, new Origin(side, source));
+        if (value instanceof ShapePattern pattern) {
+            return pattern.withContent(copy(pattern.content(), pointer, source, side, origins));
+        }
         if (value instanceof Map<?, ?> map) {
             var copied = new LinkedHashMap<String, Object>();
             for (var entry : map.entrySet()) {

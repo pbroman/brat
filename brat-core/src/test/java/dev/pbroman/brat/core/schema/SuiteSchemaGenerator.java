@@ -72,6 +72,8 @@ final class SuiteSchemaGenerator {
     private static final String DEFS = "$defs";
     private static final String REF = "#/$defs/";
     private static final String PLACEHOLDER_PATTERN = "^\\{\\{[^{}]*\\}\\}$";
+    private static final Set<String> CONTAINERS = Set.of("object", "array");
+    private static final String INCLUDED_PATH = "^[^{}]+\\.(json|ya?ml)$";
     private static final String ARG_NAME = "^[A-Za-z_][A-Za-z0-9_-]*$";
     private static final String REQUEST_CALL = "RequestTemplateCall";
     private static final String ASSERTION_CALL = "AssertionTemplateCall";
@@ -113,6 +115,11 @@ final class SuiteSchemaGenerator {
      *       accepted as the value of every property but a {@code required} one, and as every value of a
      *       map, since a merge may consume a {@code !remove} under any key it reaches. It is not accepted as
      *       a list item.</li>
+     *   <li><strong>The path of an included file</strong> is what an editor hands the schema for
+     *       {@code !include}. Wherever a mapping or a list is described, as a property's value, a map's value or a
+     *       list's item, a string ending in {@code .json}, {@code .yaml} or {@code .yml} and holding no brace is
+     *       accepted in its place. Any other string there is an error, as is such a path where a fixed choice
+     *       belongs.</li>
      *   <li><strong>Untyped values</strong> ({@code Object}: a condition's {@code a} and {@code b}, a
      *       constant's value) accept anything.</li>
      *   <li><strong>Enums</strong> accept each constant in lower case and as declared
@@ -237,6 +244,7 @@ final class SuiteSchemaGenerator {
                 "Assertion");
         schema.put("title", TITLE);
         acceptNull(schema);
+        includableIn(schema);
         addTemplatedTwins(schema);
         return schema;
     }
@@ -267,6 +275,8 @@ final class SuiteSchemaGenerator {
      *       checked as a {@code TemplatedRequest}, a {@code TemplatedAssertion}, a {@code SharedCase} or a
      *       {@code TemplatedSubSuite}. An item may also be a {@code Placeholder}.</li>
      * </ul>
+     * The path of an included file is accepted as in {@link #generate}'s schema, for {@code args} and the list too.
+     * <p>
      * A {@code SharedCase} is a case of a shared case set: {@code name}, required, and {@code args}, a
      * mapping of any values, and nothing else. The {@code $defs} are every {@code Templated} definition and
      * the {@code Placeholder} of {@link #generate}'s schema for the same {@code rules}, each identical to it,
@@ -291,6 +301,7 @@ final class SuiteSchemaGenerator {
         kindList(keys, SuiteKeys.CASES, TEMPLATED + CASE_CALL, SHARED_CASE);
         kindList(keys, SuiteKeys.SUB_SUITES, TEMPLATED + SUITE_CALL, TEMPLATED + SUB_SUITE);
         schema.put("additionalProperties", false);
+        includableIn(schema);
         var oneOf = schema.putArray("oneOf");
         for (var kind : List.of(SuiteKeys.REQUESTS, SuiteKeys.ASSERTIONS, SuiteKeys.CASES, SuiteKeys.SUB_SUITES)) {
             oneOf.addObject().putArray("required").add(kind);
@@ -418,6 +429,73 @@ final class SuiteSchemaGenerator {
         choice.putObject("if").put("type", "null");
         choice.set("else", value);
         return choice;
+    }
+
+    /**
+     * Lets every mapping and list in {@code node} be the path of an included file, as {@link #generate} says. An
+     * {@code if} is left alone, since it only chooses a branch.
+     *
+     * @param node a schema node; changed in place
+     */
+    private static void includableIn(JsonNode node) {
+        if (node instanceof ArrayNode array) {
+            for (var element : array) {
+                includableIn(element);
+            }
+            return;
+        }
+        if (!(node instanceof ObjectNode object)) {
+            return;
+        }
+        for (var name : List.copyOf(object.propertyNames())) {
+            var child = object.get(name);
+            if (name.equals("if")) {
+                continue;
+            }
+            includableIn(child);
+            if (name.equals("properties") && child instanceof ObjectNode properties) {
+                for (var key : List.copyOf(properties.propertyNames())) {
+                    properties.set(key, includable(properties.get(key)));
+                }
+            } else if (name.equals("additionalProperties") || name.equals("items")) {
+                object.set(name, includable(child));
+            }
+        }
+    }
+
+    /**
+     * {@code value}, accepting the path of an included file too if it describes a mapping or a list and not
+     * every string. The path is chosen by an {@code if}, so an error in another value is reported against that
+     * value alone.
+     */
+    private static JsonNode includable(JsonNode value) {
+        if (!value.isObject() || !describesAContainer(value) || acceptsEveryString(value)) {
+            return value;
+        }
+        var choice = NODES.objectNode();
+        choice.putObject("if").put("type", "string").put("pattern", INCLUDED_PATH);
+        choice.set("else", value);
+        return choice;
+    }
+
+    /** Whether {@code value} may be an object or an array: by type, by reference, or in one of its branches. */
+    private static boolean describesAContainer(JsonNode value) {
+        var type = value.path("type");
+        if (type.isString() && CONTAINERS.contains(type.asString()) || value.has("$ref")) {
+            return true;
+        }
+        for (var each : type) {
+            if (CONTAINERS.contains(each.asString())) {
+                return true;
+            }
+        }
+        for (var branch : value.path("anyOf")) {
+            if (describesAContainer(branch)) {
+                return true;
+            }
+        }
+        return value.has("then") && describesAContainer(value.get("then"))
+                || value.has("else") && describesAContainer(value.get("else"));
     }
 
     /**

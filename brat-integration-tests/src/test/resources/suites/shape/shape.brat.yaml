@@ -1,0 +1,68 @@
+# Checks a whole response at once: what each field is, not only the values known beforehand.
+name: shape
+description: matches responses against shapes, written in the suite and in a file beside it
+
+requests:
+  - name: create a user
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: "${env.username}"
+          age: 30
+          active: true
+          roles:
+            - admin
+            - dev
+          address:
+            street: Main Street 1
+            city: Springfield
+            zip: "01234"
+    responseActions:
+      setVars:
+        id: "${response.json.$.id}"
+      assertions:
+        - a: "${response.json.$}"
+          func: matchesShape
+          b:
+            id: !is notBlank
+            username: "${env.username}"
+            email: !oneOf                # null, or an email address
+              - null
+              - !is email
+            age: 30                      # the number: "30" fails
+            active: true
+            createdAt: !is isoDateTime
+            nickname?: !is string        # may be missing
+            roles: !each
+              - !is string
+            address:
+              street: !is notBlank
+              city: Springfield
+              zip: "01234"
+
+  - name: read the user
+    requestDefinition:
+      url: "${env.baseUrl}/user/${vars.id}"
+    responseActions:
+      assertions:
+        - a: "${response.json.$}"
+          func: matchesShape
+          b: !include expected/user.yaml # patterns work in a file too
+        - a: "${response.json.$}"
+          func: matchesShape
+          b:
+            age: !is
+              - integer
+              - func: isBetween
+                args:
+                  min: 0
+                  max: 120
+          args:
+            ignoreUnknown: true          # only the age matters here
+        - a: "${response.json.$.email}"
+          func: matchesShape
+          b: !oneOf
+            - null
+            - !is email

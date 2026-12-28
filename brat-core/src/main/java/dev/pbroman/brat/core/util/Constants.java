@@ -98,6 +98,9 @@ public final class Constants {
     public static final String DATE_CONDITION = "Date";
     public static final String FORMAT_CONDITION = "Format";
     public static final String JSON_CONDITION = "Json";
+    public static final String TYPE_CONDITION = "Type";
+    public static final String SHAPE_CONDITION = "Shape";
+    public static final String JSON_SCHEMA_CONDITION = "JsonSchema";
 
     public static final String DEFAULT_TIMEOUT_MS = "30000";
 
@@ -166,6 +169,18 @@ public final class Constants {
     public static final String CONTAINS_EXACTLY_IN_ANY_ORDER = "containsExactlyInAnyOrder";
     public static final String ONE_OF = "isOneOf";
     public static final String ARG_IGNORE = "ignore";
+
+    /** The arg of {@code matchesShape} that lets fields through which the shape does not mention. */
+    public static final String ARG_IGNORE_UNKNOWN = "ignoreUnknown";
+
+    public static final String MATCHES_JSON_SCHEMA = "matchesJsonSchema";
+
+    public static final String IS_STRING = "isString";
+    public static final String IS_NUMBER = "isNumber";
+    public static final String IS_INTEGER = "isInteger";
+    public static final String IS_BOOLEAN = "isBoolean";
+    public static final String IS_OBJECT = "isObject";
+    public static final String IS_ARRAY = "isArray";
 
     public static final String BETWEEN = "isBetween";
     public static final String CLOSE_TO = "isCloseTo";

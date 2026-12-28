@@ -1,0 +1,28 @@
+# Fails on purpose: a report names every place that differs.
+name: shape fails
+
+requests:
+  - name: create a user
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: "${env.username}"
+          age: 30
+          roles:
+            - admin
+    responseActions:
+      assertions:
+        - a: "${response.json.$}"
+          func: matchesShape
+          b:
+            id: !is uuid
+            username: "${env.username}"
+            email: !is email             # it is null
+            age: "30"                    # it is a number
+            active: !any
+            roles: !each
+              - !is number
+            address: !any
+            nickname: !is string         # there is none

@@ -7,6 +7,7 @@
  */
 package dev.pbroman.brat.core.resolver.condition.rules;
 
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -116,5 +117,25 @@ class CoreFuncNamesTest {
 
         // then
         assertThat(funcs).containsExactlyInAnyOrder("isTrue", "isFalse");
+    }
+
+    @Test
+    void funcs_typeRule() {
+        // when / then
+        assertThat(new TypeConditionResolverRule().funcs())
+                .containsExactlyInAnyOrder("isString", "isNumber", "isInteger", "isBoolean", "isObject", "isArray");
+    }
+
+    @Test
+    void funcs_jsonSchemaRule() {
+        // when / then
+        assertThat(new JsonSchemaConditionResolverRule().funcs()).containsExactly("matchesJsonSchema");
+    }
+
+    @Test
+    void funcs_shapeRule() {
+        // when / then
+        assertThat(new ShapeConditionResolverRule(condition -> ConditionResult.holds()).funcs())
+                .containsExactly("matchesShape");
     }
 }

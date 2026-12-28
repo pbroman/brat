@@ -72,6 +72,7 @@ class TemplateSchemaFixturesTest {
                 .readTree(SuiteSchema.templateJson())
                 .path("properties")
                 .path(SuiteKeys.ARGS)
+                .path("else")
                 .path("propertyNames")
                 .path("pattern")
                 .asString();

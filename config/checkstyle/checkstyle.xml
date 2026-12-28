@@ -79,6 +79,21 @@
                   value="Do not accumulate into a captured collection from forEach - use a plain for loop over the collection, or a stream that collects. See CLAUDE.md, 'Other established conventions'."/>
     </module>
 
+    <!--
+        "Import a type Javadoc refers to; never write its fully qualified name." Matches a qualified name
+        as the target of a link, value, see or throws tag, or as a parameter type inside that target, also
+        when the line breaks after the tag. A name in {@code ...} is plain text and stays allowed, which is
+        also the way out where the simple name already means another type in the file.
+    -->
+    <module name="RegexpMultiline">
+        <property name="id" value="QualifiedNameInJavadoc"/>
+        <property name="format"
+                  value="(\{@(link|linkplain|value)|@(see|throws|exception))[\s*]+([\w.]*#?\w*\(([^)}]*[\s,(])?)?([a-z]\w*\.)+[A-Z]"/>
+        <property name="fileExtensions" value="java"/>
+        <property name="message"
+                  value="Import the type and use its simple name in Javadoc, or write it in a code tag if the simple name is taken."/>
+    </module>
+
     <module name="TreeWalker">
 
         <!--

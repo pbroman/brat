@@ -41,5 +41,6 @@ class ImportOptionsTest {
         assertThat(options.bodyFileLines())
                 .isEqualTo(ImportOptions.DEFAULT_BODY_FILE_LINES)
                 .isEqualTo(10);
+        assertThat(options.responseSchemas()).isFalse();
     }
 }

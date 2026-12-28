@@ -23,8 +23,8 @@ import java.util.Map;
  *        file-name form of the spec's title, or {@code imported}
  * @param suiteFile the path of the suite file, the first key of {@code files}
  * @param files every file, path to content, in the order a caller lists them: the suite file, then the
- *        body files, then the environment files in the order of {@link #environments()}. Every content
- *        ends in a newline
+ *        body files, then the response schemas, then the environment files in the order of
+ *        {@link #environments()}. Every content ends in a newline
  * @param environments the names of the environment directories, in the order of the spec's servers
  * @param requests how many requests the suite holds for the spec's operations, one each; setup requests
  *        the import adds are not counted here

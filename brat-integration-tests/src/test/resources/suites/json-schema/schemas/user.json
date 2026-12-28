@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["id", "username", "createdAt"],
+  "properties": {
+    "id": { "type": "string" },
+    "username": { "const": "${env.username}" },
+    "email": { "type": ["string", "null"], "format": "email" },
+    "age": { "type": "integer", "minimum": 0 },
+    "active": { "type": ["boolean", "null"] },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "roles": { "type": "array", "items": { "type": "string" } },
+    "address": { "$ref": "#/$defs/address" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "address": {
+      "type": "object",
+      "required": ["street", "city", "zip"],
+      "properties": {
+        "zip": { "type": "string", "pattern": "^[0-9]{5}$" }
+      }
+    }
+  }
+}

@@ -10,9 +10,11 @@ package dev.pbroman.brat.core.resolver.condition.rules;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import dev.pbroman.brat.core.api.resolver.ConditionFunc;
 import dev.pbroman.brat.core.exception.BratException;
+import dev.pbroman.brat.core.util.BooleanText;
 import org.apache.commons.lang3.StringUtils;
 
 import static dev.pbroman.brat.core.util.Constants.BOOLEAN_CONDITION;
@@ -56,16 +58,9 @@ public final class BooleanConditionResolverRule extends AbstractConditionResolve
         if (value instanceof Boolean bool) {
             return bool;
         }
-        if (value instanceof String text) {
-            if (Boolean.TRUE.toString().equalsIgnoreCase(text)) {
-                return true;
-            }
-            if (Boolean.FALSE.toString().equalsIgnoreCase(text)) {
-                return false;
-            }
-        }
-        throw new BratException(StringUtils.capitalize(subject(BOOLEAN_CONDITION, func))
-                + " needs a boolean, true or false, but a was " + kindOf(value));
+        var parsed = value instanceof String text ? BooleanText.parse(text) : Optional.<Boolean>empty();
+        return parsed.orElseThrow(() -> new BratException(StringUtils.capitalize(subject(BOOLEAN_CONDITION, func))
+                + " needs a boolean, true or false, but a was " + kindOf(value)));
     }
 
     /** What {@code value} is, for a message that must not quote it. */

@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 import dev.pbroman.brat.core.api.interpolation.Interpolation;
 import dev.pbroman.brat.core.api.interpolation.InterpolationOutcome;
 import dev.pbroman.brat.core.data.Auth;
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
@@ -539,5 +540,42 @@ class InterpolatorUtilsTest {
                         failing, runtimeData, structureOutcomes, "b", List.of("${vars.x}")))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("no such variable");
+    }
+
+    // --- patterns ---
+
+    @Test
+    void interpolateStructure_interpolatesInsideAPatternUnderThePatternsPath() {
+        // given
+        var value = Map.of(
+                "items",
+                new ShapePattern(
+                        ShapePattern.Kind.EACH, List.of(Map.of("owner", "${vars.owner}", "kind", "plain", "n", 1))));
+
+        // when
+        var result = interpolateB(value);
+
+        // then
+        assertThat(result)
+                .isEqualTo(Map.of(
+                        "items",
+                        new ShapePattern(
+                                ShapePattern.Kind.EACH,
+                                List.of(Map.of("owner", "resolved", "kind", "plain", "n", 1)))));
+        assertThat(structureOutcomes)
+                .containsExactly(Map.entry(
+                        "b.items[0].owner", new InterpolationOutcome("resolved", "${vars.owner} → resolved")));
+    }
+
+    @Test
+    void interpolateStructure_recordsNothingForAPatternWithoutATokenEvenAsTheOperandItself() {
+        // given
+        var isEmail = new ShapePattern(ShapePattern.Kind.IS, "email");
+        var any = new ShapePattern(ShapePattern.Kind.ANY, null);
+
+        // when / then
+        assertThat(interpolateB(isEmail)).isEqualTo(isEmail);
+        assertThat(interpolateB(any)).isEqualTo(any);
+        assertThat(structureOutcomes).isEmpty();
     }
 }

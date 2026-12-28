@@ -7,6 +7,7 @@
  */
 package dev.pbroman.brat.core.secrets;
 
+import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.util.Require;
 import org.apache.commons.lang3.StringUtils;
 
@@ -40,7 +41,7 @@ public final class SecretsUtils {
      * @param prefix put in front of the converted key; {@code null} is treated as no prefix
      * @param key the secret key; must not be {@code null} or blank
      * @return the variable name
-     * @throws dev.pbroman.brat.core.exception.BratException if {@code key} is {@code null} or blank
+     * @throws BratException if {@code key} is {@code null} or blank
      */
     public static String envVarName(String prefix, String key) {
         Require.nonBlank(key, "The secret key must not be null or blank");

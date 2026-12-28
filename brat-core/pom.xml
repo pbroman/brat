@@ -46,6 +46,11 @@
         </dependency>
         <!-- Compile-time only: it generates code and leaves nothing a consumer needs at runtime, so
              `provided` keeps it out of every consumer's classpath - and out of brat-cli's jar. -->
+        <!-- matchesJsonSchema. -->
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
@@ -88,11 +93,6 @@
         <dependency>
             <groupId>com.github.victools</groupId>
             <artifactId>jsonschema-generator</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.networknt</groupId>
-            <artifactId>json-schema-validator</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

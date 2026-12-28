@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.util.JacksonUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.snakeyaml.engine.v2.nodes.Tag;
@@ -43,7 +44,14 @@ final class ExpandedSuitePrinter {
      * An entry whose value is a mapping or a list that is not empty has the value on the lines after its key,
      * a list's items indented two spaces under the key. A list item that is a mapping or a list that is not
      * empty begins on the item's own line: {@code - name: create}, {@code - - a}. An empty mapping is written
-     * {@code {}} and an empty list {@code []}, the only flow style used. No anchors, aliases or tags.
+     * {@code {}} and an empty list {@code []}, the only flow style used. No anchors or aliases, and no
+     * tags but the patterns'.
+     * <p>
+     * <strong>Patterns.</strong> A {@link ShapePattern} is written as its tag, after the key's colon or the item's
+     * dash, then what it holds, laid out as an entry's value is: {@code id: !is uuid} and {@code - !is uuid} on one
+     * line, a mapping or a list that is not empty on the lines after, indented two spaces under the key or the
+     * dash, and nothing for a pattern holding nothing ({@code id: !any}). It gets no comment of its own beside its
+     * content's, the two being one value to the index.
      * <p>
      * <strong>Values.</strong> Each written so that YAML reads it back as the same value:
      * <ul>
@@ -73,12 +81,12 @@ final class ExpandedSuitePrinter {
      * <p>
      * <strong>Reading it back.</strong> The text, composed by {@link YamlComposer} within limits its size
      * fits, gives {@code document}'s tree: the same mappings with their keys in the same order, the same
-     * lists, strings, booleans and {@code null}s, and numbers of the same value. It ends with a line break.
+     * lists, strings, booleans, {@code null}s and patterns, and numbers of the same value. It ends with a line break.
      * {@code document} is not modified.
      *
      * @param document an expanded suite document, as {@link SuiteExpander#expand} returns one: its root a
-     *        mapping, its tree made of mappings with string keys, lists, strings, numbers, booleans and
-     *        {@code null}s; must not be {@code null}
+     *        mapping, its tree made of mappings with string keys, lists, strings, numbers, booleans,
+     *        {@code null}s and patterns {@link ShapePatternChecks} accepts; must not be {@code null}
      * @param origin what to call the document in the header and in its positions, or {@code null}
      * @return the YAML; never {@code null}
      */
@@ -163,7 +171,9 @@ final class ExpandedSuitePrinter {
          * @param head the entry's line up to and including the colon
          */
         private void entryValue(Object value, String pointer, Provenance provenance, int indent, String head) {
-            if (value instanceof Map<?, ?> map && !map.isEmpty()) {
+            if (value instanceof ShapePattern pattern) {
+                pattern(pattern, pointer, provenance, indent, head);
+            } else if (value instanceof Map<?, ?> map && !map.isEmpty()) {
                 line(head);
                 mapping(map, pointer, provenance, indent + STEP, null, indent + STEP, List.of());
             } else if (value instanceof List<?> list && !list.isEmpty()) {
@@ -173,6 +183,24 @@ final class ExpandedSuitePrinter {
                 literalBlock(string, head + " ", indent + STEP);
             } else {
                 line(head + " " + inline(value));
+            }
+        }
+
+        /**
+         * Writes a pattern, its tag on the line {@code head} begins and what it holds after that.
+         *
+         * @param pattern the pattern
+         * @param pointer its pointer, and its content's
+         * @param provenance where it came from
+         * @param indent the indentation of the entry or the item it is the value of
+         * @param head the line up to and including the entry's colon or the item's dash
+         */
+        private void pattern(ShapePattern pattern, String pointer, Provenance provenance, int indent, String head) {
+            var tagged = head + " " + pattern.kind().tag();
+            if (pattern.content() == null) {
+                line(tagged);
+            } else {
+                entryValue(pattern.content(), pointer, provenance, indent, tagged);
             }
         }
 
@@ -209,7 +237,9 @@ final class ExpandedSuitePrinter {
                     sequence(nested, childPointer, child, indent + STEP, prefix, itemCommentIndent, comments);
                 } else {
                     comments(comments, itemCommentIndent);
-                    if (item instanceof String string && isLiteralBlock(string)) {
+                    if (item instanceof ShapePattern pattern) {
+                        pattern(pattern, childPointer, child, indent, prefix.stripTrailing());
+                    } else if (item instanceof String string && isLiteralBlock(string)) {
                         literalBlock(string, prefix, indent + STEP);
                     } else {
                         line(prefix + inline(item));

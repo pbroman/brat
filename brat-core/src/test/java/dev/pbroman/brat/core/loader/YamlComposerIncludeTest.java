@@ -175,10 +175,10 @@ class YamlComposerIncludeTest {
         "'{\"a\": 1, \"a\": 2}', Duplicate key 'a'",
         "'{\"a\": ', is not valid YAML",
         "'', The included document is empty",
-        "'a: !include other.json', An included file takes no tags",
-        "'a: !remove', An included file takes no tags",
-        "'!remove a: 1', An included file takes no tags",
-        "'a: !thing 1', An included file takes no tags"
+        "'a: !include other.json', An included file takes only the patterns",
+        "'a: !remove', An included file takes only the patterns",
+        "'!remove a: 1', An included file takes only the patterns",
+        "'a: !thing 1', An included file takes only the patterns"
     })
     void compose_namesTheFileItRefusesAndWhereItWasIncluded(String content, String reason) {
         // when / then

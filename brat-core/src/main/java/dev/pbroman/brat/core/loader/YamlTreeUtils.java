@@ -12,10 +12,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.util.JacksonUtils;
 
 /**
- * Static helpers over a converted YAML tree: maps, lists and scalars as {@link YamlComposer} produces them.
+ * Static helpers over a converted YAML tree: maps, lists, scalars and patterns as {@link YamlComposer}
+ * produces them.
  */
 final class YamlTreeUtils {
 
@@ -33,7 +35,8 @@ final class YamlTreeUtils {
 
     /**
      * Finds the first value in {@code tree} that {@code test} accepts, in document order — depth first, a
-     * map's values in its keys' order, a list's items by index — testing a map or list before what it holds.
+     * map's values in its keys' order, a list's items by index — testing a map, a list or a
+     * {@link ShapePattern} before what it holds. A pattern's content has the pattern's own pointer.
      *
      * @param tree the tree to search, or {@code null}
      * @param test what to look for; must not be {@code null}
@@ -46,6 +49,9 @@ final class YamlTreeUtils {
     private static Optional<Match> first(Object node, String pointer, Predicate<Object> test) {
         if (test.test(node)) {
             return Optional.of(new Match(pointer, node));
+        }
+        if (node instanceof ShapePattern pattern) {
+            return first(pattern.content(), pointer, test);
         }
         if (node instanceof Map<?, ?> map) {
             for (var entry : map.entrySet()) {

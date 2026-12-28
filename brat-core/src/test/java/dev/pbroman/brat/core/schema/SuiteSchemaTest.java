@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import dev.pbroman.brat.core.api.resolver.ConditionResult;
 import dev.pbroman.brat.core.data.Assertion;
 import dev.pbroman.brat.core.data.Auth;
 import dev.pbroman.brat.core.data.ChainedCondition;
@@ -32,8 +33,11 @@ import dev.pbroman.brat.core.resolver.condition.rules.BooleanConditionResolverRu
 import dev.pbroman.brat.core.resolver.condition.rules.DateConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.FormatConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.JsonConditionResolverRule;
+import dev.pbroman.brat.core.resolver.condition.rules.JsonSchemaConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.NumberConditionResolverRule;
+import dev.pbroman.brat.core.resolver.condition.rules.ShapeConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.StringConditionResolverRule;
+import dev.pbroman.brat.core.resolver.condition.rules.TypeConditionResolverRule;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -66,7 +70,10 @@ class SuiteSchemaTest {
                 new BooleanConditionResolverRule(),
                 new DateConditionResolverRule(),
                 new FormatConditionResolverRule(),
-                new JsonConditionResolverRule());
+                new JsonConditionResolverRule(),
+                new TypeConditionResolverRule(),
+                new JsonSchemaConditionResolverRule(),
+                new ShapeConditionResolverRule(condition -> ConditionResult.holds()));
     }
 
     private static String committed() {

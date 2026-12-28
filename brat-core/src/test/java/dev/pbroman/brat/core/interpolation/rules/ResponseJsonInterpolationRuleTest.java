@@ -7,6 +7,7 @@
  */
 package dev.pbroman.brat.core.interpolation.rules;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -112,6 +113,31 @@ public class ResponseJsonInterpolationRuleTest extends AbstractInterpolationTest
 
         // then - a structure arrives as a structure, not as its toString
         assertThat(result).isInstanceOf(expectedType);
+    }
+
+    @Test
+    void outcome_resolvesABodyThatIsASingleValue() {
+        // given
+        var data = new RuntimeData(Map.of(), Map.of());
+        var rule = new ResponseJsonInterpolationRule();
+        var expected = new HashMap<String, Object>();
+        expected.put("\".\"", ".");
+        expected.put("42", 42);
+        expected.put("true", true);
+        expected.put(" null ", null);
+
+        for (var body : expected.entrySet()) {
+            data.setResponseVars(Map.of(JSON, body.getKey()));
+
+            // when
+            var outcome = rule.outcome("${response.json.$}", data).orElseThrow();
+
+            // then
+            assertThat(outcome.value()).as(body.getKey()).isEqualTo(body.getValue());
+            assertThatThrownBy(() -> rule.outcome("${response.json.$.id}", data))
+                    .as(body.getKey())
+                    .isInstanceOf(BratException.class);
+        }
     }
 
     @Test

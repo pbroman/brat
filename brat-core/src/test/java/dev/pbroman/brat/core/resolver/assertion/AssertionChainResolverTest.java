@@ -360,4 +360,28 @@ class AssertionChainResolverTest {
         assertThat(results.getFirst().differences()).containsExactly(zip);
         assertThat(results.getLast().differences()).isEmpty();
     }
+
+    @Test
+    void resolve_namesWhatFailedByItsMessageOrElseByItsFunc() {
+        // given
+        when(conditionResolver.resolve(any())).thenThrow(new BratException("no"));
+        var chain = List.of(new ChainedCondition("contains", "c", null));
+
+        // when
+        var unnamed = assertionResolver.resolve(new Assertion("equals", "a", "b", chain), runtimeData);
+        var named = assertionResolver.resolve(new Assertion("equals", "a", "b", "ids match"), runtimeData);
+        when(interpolation.outcome(any(), any())).thenThrow(new BratException("no"));
+        var notInterpolated = assertionResolver.resolve(new Assertion("equals", "a", "b"), runtimeData);
+
+        // then
+        assertThat(unnamed)
+                .extracting(AssertionResult::message)
+                .containsExactly("Resolving 'equals' failed, reason: no", "Resolving 'contains' failed, reason: no");
+        assertThat(named)
+                .extracting(AssertionResult::message)
+                .containsExactly("Resolving the assertion 'ids match' failed, reason: no");
+        assertThat(notInterpolated)
+                .extracting(AssertionResult::message)
+                .containsExactly("Interpolating 'equals' failed, reason: no");
+    }
 }

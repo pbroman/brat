@@ -552,4 +552,80 @@ class ExpandedSuitePrinterTest {
     private static Object readBack(String printed) {
         return YamlComposer.compose(printed, YamlLimits.SUITE).root();
     }
+
+    // ---------- patterns ----------
+
+    private static final String SHAPED = """
+            name: users
+            skipCondition:
+              func: matchesShape
+              b:
+                id: !is uuid
+                nothing: !is "null"
+                extra: !any
+                nickname?: !is string
+                age: !is
+                  func: isBetween
+                  args:
+                    min: 0
+                roles: !each
+                  - !is string
+                items: !each
+                  - sku: !is string
+                    tag: !oneOf
+                      - null
+                      - !is
+                        - text
+                        - notBlank
+                      - !any
+            """;
+
+    @Test
+    void print_writesAPatternAsItsTagThenWhatItHolds() {
+        // when
+        var printed = ExpandedSuitePrinter.print(expanded(SHAPED), ORIGIN);
+
+        // then
+        assertThat(printed).isEqualTo(HEADER + SHAPED);
+    }
+
+    @Test
+    void print_writesPatternsThatReadBackAsThemselves() {
+        // given
+        var document = expanded(SHAPED);
+
+        // when / then
+        assertSameTree(readBack(ExpandedSuitePrinter.print(document, ORIGIN)), document.root());
+    }
+
+    @Test
+    void print_commentsAPatternFromElsewhereOnce() {
+        // given
+        var template = """
+                args:
+                  id:
+                requests:
+                  - name: read
+                    skipCondition:
+                      func: matchesShape
+                      b:
+                        id: "{{id}}"
+                """;
+        var suite = """
+                name: users
+                requests:
+                  - template: read
+                    args:
+                      id: !each
+                        - !is uuid
+                """;
+
+        // when
+        var printed = ExpandedSuitePrinter.print(expanded(suite, Map.of("read", template)), ORIGIN);
+
+        // then - the pattern is the suite's own value inside the template's request
+        assertThat(printed).containsPattern("# line 5, column 7\\n +id: !each\\n +- !is uuid\\n");
+        assertThat(printed.lines().filter(line -> line.contains("# line 5, column 7")))
+                .hasSize(1);
+    }
 }

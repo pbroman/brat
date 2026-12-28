@@ -24,7 +24,8 @@ public interface ConditionCheck {
      * Negation is not this method's concern: it answers the func as named, and a negated condition gets the
      * opposite verdict without the differences.
      *
-     * @param a the first operand, already interpolated; never {@code null}
+     * @param a the first operand, already interpolated; {@code null} only for a func whose rule asks it about
+     *        one
      * @param b the second operand, already interpolated, or {@code null} for a unary func
      * @param args the func's arguments, already interpolated, holding only keys its {@link ConditionFunc}
      *        declares; never {@code null}, empty when the author declared none

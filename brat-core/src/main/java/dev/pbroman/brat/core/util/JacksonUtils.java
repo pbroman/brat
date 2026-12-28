@@ -7,6 +7,7 @@
  */
 package dev.pbroman.brat.core.util;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -58,7 +59,7 @@ public final class JacksonUtils {
      * Writes a value as JSON.
      * <p>
      * A map is written as an object, its keys as text in the map's iteration order; a list as an array;
-     * a {@link java.math.BigDecimal} in plain notation with its digits as they are ({@code 9.90} stays
+     * a {@link BigDecimal} in plain notation with its digits as they are ({@code 9.90} stays
      * {@code 9.90}, {@code 1e3} is {@code 1000}); any other number, a boolean, a string and {@code null}
      * as JSON writes them. Nothing is escaped beyond what JSON requires, so non-ASCII text stays as it is.
      * Compact output has no whitespace between tokens; pretty output puts each field and array entry on

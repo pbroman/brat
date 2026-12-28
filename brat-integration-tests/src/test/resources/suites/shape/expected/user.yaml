@@ -1,0 +1,15 @@
+# ${…} works in an included file as it does in the suite.
+id: "${vars.id}"
+username: "${env.username}"
+email: !oneOf
+  - null
+  - !is email
+age: !is integer
+active: !is boolean
+createdAt: !is isoDateTime
+roles: !each
+  - !is string
+address:
+  street: !is notBlank
+  city: !is notBlank
+  zip: !is string

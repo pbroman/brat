@@ -118,7 +118,8 @@ public sealed class Condition extends ConfigData permits Assertion {
      * recorded at its path ({@code b}, {@code b.name}, {@code b[0]}) is shown as {@code ***} when that
      * outcome {@linkplain InterpolationOutcome#containsSecret() contains a secret} and as its value
      * otherwise, whatever its shape — so a structure one token resolved to is masked or shown whole.
-     * A mapping or sequence with no outcome of its own is walked. A scalar inside it with no recorded
+     * A mapping, a sequence or a {@link ShapePattern} with no outcome of its own is walked, a pattern shown as its
+     * tag and its content. A scalar inside it with no recorded
      * outcome is shown as its value: it is what the author wrote, since interpolation records every part
      * it changed. An operand that is itself a scalar always has an outcome, so one without is shown as
      * {@code ***}, since nothing says it is safe. {@code null} is shown as {@code null}.
@@ -169,6 +170,9 @@ public sealed class Condition extends ConfigData permits Assertion {
                 }
                 yield shown;
             }
+            // Its content has its path, so a scalar there would be taken for the operand itself.
+            case ShapePattern pattern when pattern.content() instanceof String -> value;
+            case ShapePattern pattern -> pattern.withContent(masked(path, pattern.content()));
             default -> unrecorded(path, value);
         };
     }

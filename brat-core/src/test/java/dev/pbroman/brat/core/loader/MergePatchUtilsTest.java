@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.loader.MergePatchUtils.Origin;
 import dev.pbroman.brat.core.loader.MergePatchUtils.Side;
 import org.junit.jupiter.api.Test;
@@ -567,5 +568,33 @@ class MergePatchUtilsTest {
 
         // then
         assertThat(result).isEqualTo(wanted);
+    }
+
+    // --- patterns ---
+
+    @Test
+    void merge_replacesWithOrOverAPatternAndNeverMergesIntoOne() {
+        // given
+        var pattern = new ShapePattern(ShapePattern.Kind.IS, map("func", "isBetween"));
+
+        // then
+        assertThat(merged(map("b", pattern), map("b", map("x", 1)))).isEqualTo(map("b", map("x", 1)));
+        assertThat(merged(map("b", map("x", 1)), map("b", pattern))).isEqualTo(map("b", pattern));
+    }
+
+    @Test
+    void merge_copiesAPatternsContentAndRecordsWhereItCameFrom() {
+        // given
+        var content = new ArrayList<Object>(List.of(map("sku", "x")));
+        var target = map("b", new ShapePattern(ShapePattern.Kind.EACH, content));
+
+        // when
+        var result = MergePatchUtils.merge(target, map("func", "matchesShape"), Map.of(), Set.of());
+
+        // then
+        var copied = (ShapePattern) asMap(result.value()).get("b");
+        assertThat(copied).isEqualTo(target.get("b"));
+        assertThat(copied.content()).isNotSameAs(content);
+        assertThat(result.origins()).containsEntry("/b", target("/b")).containsEntry("/b/0/sku", target("/b/0/sku"));
     }
 }

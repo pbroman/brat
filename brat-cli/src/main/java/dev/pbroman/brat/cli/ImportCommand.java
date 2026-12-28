@@ -43,7 +43,8 @@ import picocli.CommandLine.Spec;
  * The spec is a file, JSON or YAML, read as UTF-8. {@code --out} names the directory to write, which
  * must not exist or be empty; without it, the directory is the one the import suggests, in the working
  * directory. {@code --body-file-lines} is how many lines a JSON body may have and stay in the suite,
- * {@code 10} unless given.
+ * {@code 10} unless given. {@code --response-schemas} also checks each response body against the schema the
+ * spec gives it.
  * <p>
  * <strong>Stdout</strong>, once everything is written, is a line {@code brat import <spec> → <out>},
  * both as given (or {@code <out>} as suggested), then one line {@code   wrote <out>/<path>} per file in
@@ -58,6 +59,7 @@ import picocli.CommandLine.Spec;
  * points at, leaving out the environment files of every environment but the first; {@code set} names
  * the environment variable of each secret a note asks for; either part is left out when it names
  * nothing, and with both left out the line is {@code next: brat run <out> -e <first environment>}.
+ * Without {@code --response-schemas}, a last line names that option.
  * {@code -h}/{@code --help} prints the usage to stdout instead and exits with {@code 0}.
  * <p>
  * <strong>The exit code</strong> is {@code 0} once every file is written, and {@code 2} for bad
@@ -105,6 +107,11 @@ final class ImportCommand implements Callable<Integer> {
     private int bodyFileLines = ImportOptions.DEFAULT_BODY_FILE_LINES;
 
     @Option(
+            names = "--response-schemas",
+            description = "Also check each response body against the schema the spec gives it.")
+    private boolean responseSchemas;
+
+    @Option(
             names = "--verbose",
             description = "Print the stack trace of an error, its causes included; they may quote the spec.")
     private boolean verbose;
@@ -135,7 +142,7 @@ final class ImportCommand implements Callable<Integer> {
         Scaffold scaffold;
         String outName;
         try {
-            var options = new ImportOptions(bodyFileLines);
+            var options = new ImportOptions(bodyFileLines, responseSchemas);
             var content = read(workingDirectory.resolve(specFile));
             var fileName = specFile.getFileName();
             var sourceName = fileName == null ? null : fileName.toString();
@@ -155,6 +162,9 @@ final class ImportCommand implements Callable<Integer> {
             stdout.println(path.equals(scaffold.suiteFile()) ? line + "   (" + counts(scaffold) + ")" : line);
         }
         stdout.print(next(scaffold, printed));
+        if (!responseSchemas) {
+            stdout.println("tip: with --response-schemas, the suite also checks response bodies against the spec");
+        }
         stdout.flush();
         return CommandLine.ExitCode.OK;
     }

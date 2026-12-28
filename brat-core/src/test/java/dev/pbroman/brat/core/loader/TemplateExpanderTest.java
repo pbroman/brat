@@ -17,6 +17,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 
+import dev.pbroman.brat.core.data.ShapePattern;
+import dev.pbroman.brat.core.data.ShapePattern.Kind;
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -4281,5 +4283,102 @@ class TemplateExpanderTest {
             node = node instanceof List<?> list ? list.get(Integer.parseInt(token)) : ((Map<?, ?>) node).get(token);
         }
         return node;
+    }
+
+    // ---------- patterns ----------
+
+    private static final String CALLS_CHECK = """
+            name: users
+            requests:
+              - name: read
+                responseActions:
+                  assertions:
+                    - template: check
+                      args:
+                        expect: %s
+            """;
+
+    private static Object firstB(YamlDocument document) {
+        return YamlTreeUtils.first(document.root(), value -> value instanceof Map<?, ?> map && map.containsKey("b"))
+                .map(match -> ((Map<?, ?>) match.value()).get("b"))
+                .orElseThrow();
+    }
+
+    private static YamlDocument checkedWith(String expect, String b) {
+        return TemplateExpander.expand(
+                YamlComposer.compose(CALLS_CHECK.formatted(expect), YamlLimits.SUITE),
+                source(Map.of("check", "args:\n  expect:\nassertions:\n  - func: matchesShape\n    b: " + b + "\n")),
+                SUITE_ORIGIN);
+    }
+
+    @Test
+    void expand_putsAPatternGivenAsAnArgWhereItsPlaceholderIs() {
+        // when
+        var result = checkedWith("!is uuid", "{ id: \"{{expect}}\" }");
+
+        // then
+        assertThat(firstB(result)).isEqualTo(Map.of("id", new ShapePattern(Kind.IS, "uuid")));
+    }
+
+    @Test
+    void expand_substitutesInsideAPattern() {
+        // when
+        var kind = checkedWith("uuid", "!is \"{{expect}}\"");
+        var nested = checkedWith("5", "!each [{ n: \"{{expect}}\", text: \"no {{expect}}\" }]");
+
+        // then
+        assertThat(firstB(kind)).isEqualTo(new ShapePattern(Kind.IS, "uuid"));
+        assertThat(firstB(nested))
+                .isEqualTo(new ShapePattern(Kind.EACH, List.of(Map.of("n", new BigDecimal("5"), "text", "no 5"))));
+    }
+
+    @Test
+    void expand_placesTheValuesOfAPatternWhereTheyWereWritten() {
+        // when
+        var given = checkedWith("!each [!is uuid]", "\"{{expect}}\"");
+        var written = checkedWith("5", "!each [!is uuid]");
+
+        // then
+        var pointer = "/requests/0/responseActions/assertions/0/b/0";
+        assertThat(given.positions().at(pointer)).map(SourcePosition::line).contains(8);
+        assertThat(given.positions().at(pointer)).map(SourcePosition::file).isEmpty();
+        assertThat(written.positions().at(pointer))
+                .map(SourcePosition::file)
+                .contains("file:/work/api/templates/check.brat-template.yaml");
+    }
+
+    @Test
+    void expand_rejectsAPatternInsideText() {
+        // when / then
+        assertThatThrownBy(() -> checkedWith("!is uuid", "\"x {{expect}}\""))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'expect' holds a pattern");
+    }
+
+    @Test
+    void expand_checksThePlaceholdersInsideAPattern() {
+        // when / then
+        assertThatThrownBy(() -> checkedWith("x", "!each [\"{{expcet}}\"]"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("{{expcet}}");
+        assertThatThrownBy(() -> checkedWith("x", "!is {{expect}}"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("quoted");
+    }
+
+    @Test
+    void expand_warnsAboutAPlaceholderInsideAPatternOfTheSuite() {
+        // given
+        var warnings = new ArrayList<String>();
+        var document =
+                YamlComposer.compose("skipCondition: { func: matchesShape, b: !each [\"{{x}}\"] }\n", YamlLimits.SUITE);
+
+        // when
+        TemplateExpander.expand(document, TemplateSource.NONE, IncludeSource.NONE, SUITE_ORIGIN, warnings::add);
+
+        // then
+        assertThat(warnings)
+                .singleElement()
+                .satisfies(warning -> assertThat(warning).contains("'{{x}}' is sent as written"));
     }
 }

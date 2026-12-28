@@ -35,7 +35,7 @@ class OpenApiLoaderTest {
             """;
 
     private static OpenApiDocument load(String body) {
-        return OpenApiLoader.load(HEAD + body);
+        return OpenApiLoader.load(HEAD + body, false);
     }
 
     private static Operation only(OpenApiDocument document) {
@@ -57,7 +57,7 @@ class OpenApiLoaderTest {
     @Test
     void load_leavesAMissingTitleNullAndEverythingElseEmpty() {
         // when
-        var document = OpenApiLoader.load("openapi: 3.1.0\n");
+        var document = OpenApiLoader.load("openapi: 3.1.0\n", false);
 
         // then
         assertThat(document.title()).isNull();
@@ -79,7 +79,7 @@ class OpenApiLoaderTest {
                 """;
 
         // when
-        var document = OpenApiLoader.load(json);
+        var document = OpenApiLoader.load(json, false);
 
         // then
         assertThat(document.title()).isEqualTo("Orders API");
@@ -90,7 +90,7 @@ class OpenApiLoaderTest {
     @ValueSource(strings = {"3.0.0", "3.0.3", "3.1.0", "3.1.1", "3.0", "3.1", "3.2.0", "3.2"})
     void load_acceptsOpenApi30To32(String version) {
         // when
-        var document = OpenApiLoader.load("openapi: \"" + version + "\"\ninfo:\n  title: t\n");
+        var document = OpenApiLoader.load("openapi: \"" + version + "\"\ninfo:\n  title: t\n", false);
 
         // then
         assertThat(document.title()).isEqualTo("t");
@@ -581,7 +581,7 @@ class OpenApiLoaderTest {
     @ValueSource(strings = {"", "  \n"})
     void load_throwsForBlankContent(String content) {
         // when / then
-        assertThatThrownBy(() -> OpenApiLoader.load(content))
+        assertThatThrownBy(() -> OpenApiLoader.load(content, false))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("The OpenAPI document is empty");
     }
@@ -589,7 +589,7 @@ class OpenApiLoaderTest {
     @Test
     void load_throwsForContentThatIsNeitherJsonNorYamlNamingThePositionButNotTheContent() {
         // when / then
-        assertThatThrownBy(() -> OpenApiLoader.load("openapi: 3.0.3\npaths: [s3cr3t\n"))
+        assertThatThrownBy(() -> OpenApiLoader.load("openapi: 3.0.3\npaths: [s3cr3t\n", false))
                 .isInstanceOf(BratException.class)
                 .hasMessageStartingWith("The OpenAPI document is not valid YAML: ")
                 .hasMessageContaining(" at line ")
@@ -600,7 +600,7 @@ class OpenApiLoaderTest {
     @ValueSource(strings = {"- a list\n", "just text\n", "info:\n  title: no version\n", "~\n"})
     void load_throwsForADocumentThatIsNotOpenApi(String content) {
         // when / then
-        assertThatThrownBy(() -> OpenApiLoader.load(content))
+        assertThatThrownBy(() -> OpenApiLoader.load(content, false))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("not an OpenAPI document");
     }
@@ -608,7 +608,7 @@ class OpenApiLoaderTest {
     @Test
     void load_throwsForSwagger2SayingToConvertIt() {
         // when / then
-        assertThatThrownBy(() -> OpenApiLoader.load("swagger: \"2.0\"\ninfo:\n  title: old\n"))
+        assertThatThrownBy(() -> OpenApiLoader.load("swagger: \"2.0\"\ninfo:\n  title: old\n", false))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("Swagger 2")
                 .hasMessageContaining("OpenAPI 3");
@@ -618,7 +618,7 @@ class OpenApiLoaderTest {
     @ValueSource(strings = {"2.0", "3.3.0", "4.0.0", "3.10", "30"})
     void load_throwsForAnotherVersionNamingIt(String version) {
         // when / then
-        assertThatThrownBy(() -> OpenApiLoader.load("openapi: \"" + version + "\"\n"))
+        assertThatThrownBy(() -> OpenApiLoader.load("openapi: \"" + version + "\"\n", false))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining(version);
     }
@@ -695,7 +695,7 @@ class OpenApiLoaderTest {
     @Test
     void load_throwsForAVersionThatIsNotText() {
         // when / then
-        assertThatThrownBy(() -> OpenApiLoader.load("openapi: 3.1\n"))
+        assertThatThrownBy(() -> OpenApiLoader.load("openapi: 3.1\n", false))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("must be text");
     }
@@ -730,7 +730,7 @@ class OpenApiLoaderTest {
     @Test
     void load_readsAYamlDocumentWrittenInFlowStyle() {
         // when
-        var document = OpenApiLoader.load("{openapi: 3.0.3, info: {title: Orders API}}");
+        var document = OpenApiLoader.load("{openapi: 3.0.3, info: {title: Orders API}}", false);
 
         // then
         assertThat(document.title()).isEqualTo("Orders API");
@@ -739,8 +739,8 @@ class OpenApiLoaderTest {
     @Test
     void load_throwsForBrokenJsonNamingThePositionButNotTheContent() {
         // when / then
-        assertThatThrownBy(
-                        () -> OpenApiLoader.load("{\n  \"openapi\": \"3.0.3\",\n  \"info\": {\"title\": \"s3cr3t\"\n"))
+        assertThatThrownBy(() ->
+                        OpenApiLoader.load("{\n  \"openapi\": \"3.0.3\",\n  \"info\": {\"title\": \"s3cr3t\"\n", false))
                 .isInstanceOf(BratException.class)
                 .hasMessageStartingWith("The OpenAPI document is not valid JSON: ")
                 .hasMessageContaining(" at line ")
@@ -803,7 +803,7 @@ class OpenApiLoaderTest {
         var content = "x".repeat(OpenApiLoader.MAX_MEGABYTES * 1024 * 1024 + 1);
 
         // then
-        assertThatThrownBy(() -> OpenApiLoader.load(content))
+        assertThatThrownBy(() -> OpenApiLoader.load(content, false))
                 .isInstanceOf(BratException.class)
                 .hasMessage("The OpenAPI document is 65 MB; at most 64 MB is read");
     }
@@ -815,7 +815,7 @@ class OpenApiLoaderTest {
         var content = "openapi: 3.0.3\n  broken: here\n" + "\uD83D\uDE00".repeat(33 * 1024 * 1024);
 
         // then - past the size check, refused by the parser instead
-        assertThatThrownBy(() -> OpenApiLoader.load(content))
+        assertThatThrownBy(() -> OpenApiLoader.load(content, false))
                 .isInstanceOf(BratException.class)
                 .hasMessageStartingWith("The OpenAPI document is not valid YAML: ");
     }
@@ -823,7 +823,7 @@ class OpenApiLoaderTest {
     @Test
     void load_throwsForAJsonKeyWrittenTwiceNamingIt() {
         // then - as for YAML, the same spec in either format reads the same
-        assertThatThrownBy(() -> OpenApiLoader.load("{\"openapi\": \"3.0.3\", \"paths\": {}, \"paths\": {}}"))
+        assertThatThrownBy(() -> OpenApiLoader.load("{\"openapi\": \"3.0.3\", \"paths\": {}, \"paths\": {}}", false))
                 .isInstanceOf(BratException.class)
                 .hasMessageStartingWith("The OpenAPI document is not valid JSON: ")
                 .hasMessageContaining("\"paths\"")
@@ -837,7 +837,7 @@ class OpenApiLoaderTest {
         var content = HEAD + "  description: " + description + "\npaths: {}\n";
 
         // when
-        var document = OpenApiLoader.load(content);
+        var document = OpenApiLoader.load(content, false);
 
         // then
         assertThat(document.title()).isEqualTo("Orders API");

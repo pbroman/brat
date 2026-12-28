@@ -127,4 +127,38 @@ class NullOperandTest {
     private static Optional<Boolean> verdict(ConditionResolverRule rule, Condition condition) {
         return rule.resolve(condition).map(ConditionResult::passed);
     }
+
+    @Test
+    void resolve_asksAFuncThatAcceptsNullAboutIt() {
+        // given
+        var accepting =
+                new AbstractConditionResolverRule(
+                        Map.of("isAbsent", ConditionFunc.of((a, b, args) -> a == null), "isWithin", record())) {
+                    @Override
+                    protected String category() {
+                        return "Test";
+                    }
+
+                    @Override
+                    protected boolean acceptsNull(String function) {
+                        return "isAbsent".equals(function);
+                    }
+
+                    @Override
+                    protected List<String> ignoreBNullCheck() {
+                        return List.of("isAbsent", "isWithin");
+                    }
+                };
+
+        // when / then
+        assertThat(verdict(accepting, new Condition("absent", null))).contains(true);
+        assertThat(verdict(accepting, new Condition("isNotAbsent", null))).contains(false);
+        assertThatThrownBy(() -> verdict(accepting, new Condition("isWithin", null)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("is null");
+    }
+
+    private static ConditionFunc record() {
+        return RecordingRule.record("predicate");
+    }
 }
