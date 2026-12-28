@@ -102,10 +102,11 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
      * it otherwise.
      * <p>
      * <strong>A null {@code a} is only for {@code isNull}</strong>, and is dealt with here, before
-     * {@link #accepts} is asked and without calling a predicate, so neither ever sees one:
+     * {@link #accepts} is asked and without calling a predicate:
      * {@code isNull} is {@code true} and {@code isNotNull} {@code false}; every other func of this
      * rule's, negated or not, throws. A func this rule does not know is declined, null {@code a} or not,
-     * so an unknown name is never answered here.
+     * so an unknown name is never answered here. A func {@link #acceptsNull} names is the exception: it is
+     * asked as for any other {@code a}.
      * <p>
      * <strong>An argument the func does not declare is rejected</strong> before its predicate is called, once
      * the rule has accepted the condition.
@@ -115,10 +116,10 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
      *         declines the operands. The differences are those the func's check reported, and none for a
      *         negated func
      * @throws BratException if {@code condition} is {@code null}; if {@code a} is null and the func is
-     *         one of this rule's other than {@code isNull} — the message names the func, says {@code a}
-     *         is null and points at {@code isNull}/{@code isNotNull}; if {@code a} is not null, the func
-     *         needs a {@code b} and none is given; if {@code args} holds a key the func does not declare — the
-     *         message names the key, the func and the keys it takes, never a value; or if the
+     *         one of this rule's other than {@code isNull} and those {@link #acceptsNull} names — the message
+     *         names the func, says {@code a} is null and points at {@code isNull}/{@code isNotNull}; if the
+     *         func is asked and needs a {@code b} but none is given; if {@code args} holds a key the func does
+     *         not declare — the message names the key, the func and the keys it takes, never a value; or if the
      *         predicate or check fails or returns {@code null}
      */
     @Override
@@ -127,7 +128,7 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
         var prepared = FuncName.parse(condition.getFunc());
         var func = canonicalNames.getOrDefault(prepared.normalised(), canonicalNames.get(prepared.unstripped()));
         if (func != null) {
-            if (condition.getA() == null) {
+            if (condition.getA() == null && !acceptsNull(func)) {
                 var answer = answerForNull(func, prepared.negated());
                 rejectUndeclaredArgs(func, condition.getArgs());
                 return Optional.of(ConditionResult.of(answer));
@@ -181,6 +182,17 @@ public abstract class AbstractConditionResolverRule implements ConditionResolver
      */
     protected List<String> ignoreBNullCheck() {
         return List.of();
+    }
+
+    /**
+     * Override this for a func that has an answer of its own for a null {@code a}, which then reaches
+     * {@link #accepts} and the func's check as any other value does. The default is that none has.
+     *
+     * @param function the func's canonical spelling
+     * @return whether the func is asked about a null {@code a}
+     */
+    protected boolean acceptsNull(String function) {
+        return false;
     }
 
     /**

@@ -79,7 +79,9 @@ import dev.pbroman.brat.core.resolver.condition.rules.DateConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.FormatConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.JsonConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.NumberConditionResolverRule;
+import dev.pbroman.brat.core.resolver.condition.rules.ShapeConditionResolverRule;
 import dev.pbroman.brat.core.resolver.condition.rules.StringConditionResolverRule;
+import dev.pbroman.brat.core.resolver.condition.rules.TypeConditionResolverRule;
 import dev.pbroman.brat.core.secrets.FileSecretsProviderFactory;
 import dev.pbroman.brat.core.secrets.SecretsBootstrap;
 import dev.pbroman.brat.core.util.Require;
@@ -145,10 +147,16 @@ public final class Brat implements AutoCloseable {
                             new BooleanConditionResolverRule(),
                             new DateConditionResolverRule(),
                             new FormatConditionResolverRule(),
-                            new JsonConditionResolverRule()),
+                            new JsonConditionResolverRule(),
+                            new TypeConditionResolverRule()),
                     builder.conditionResolverRules,
                     ConditionResolverRule.class,
                     loader);
+            // A shape asks every other rule, plugins included. Its own rule comes first, so that a plugin needs a
+            // higher priority to override it, as for core's other rules.
+            var allConditionRules = new ArrayList<ConditionResolverRule>();
+            allConditionRules.add(new ShapeConditionResolverRule(new ConditionResolverRuleDispatcher(conditionRules)));
+            allConditionRules.addAll(conditionRules);
             var factories = PluginDiscovery.collect(
                     List.of(new FileSecretsProviderFactory()),
                     builder.secretsProviderFactories,
@@ -178,7 +186,7 @@ public final class Brat implements AutoCloseable {
                     coreInterpolationRules,
                     extraInterpolationRules,
                     new FunctionEvaluator(new FunctionRegistry(functions)),
-                    new ConditionResolverRuleDispatcher(conditionRules),
+                    new ConditionResolverRuleDispatcher(allConditionRules),
                     new SecretsBootstrap(factories, launchRules),
                     protocolRegistryOf(builder, created),
                     authRegistryOf(builder, created),

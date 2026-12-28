@@ -253,4 +253,57 @@ class ShapePatternChecksTest {
                 .isInstanceOf(BratException.class)
                 .hasMessageNotContaining("s3cr3t");
     }
+
+    // ---------- a field named once ----------
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "{ nickname: x, \"nickname?\": y }",
+                "{ \"nickname?\": y, nickname: x }",
+                "[{ nickname: x, \"nickname?\": y }]",
+                "!each [{ nickname: x, \"nickname?\": !is string }]"
+            })
+    void check_rejectsAFieldBothRequiredAndOptional(String shape) {
+        // when / then - with patterns in the shape or without
+        assertThatThrownBy(() -> check(withB(shape)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'nickname'")
+                .hasMessageContaining("'nickname?'")
+                .hasMessageContaining("at line 7, column ");
+    }
+
+    @Test
+    void check_placesAFieldNamedTwiceAtItsSecondKey() {
+        // when / then
+        assertThatThrownBy(() -> check("""
+                        skipCondition:
+                          func: matchesShape
+                          b:
+                            nickname?: x
+                            age: 5
+                            nickname: x
+                        """))
+                .isInstanceOf(BratException.class)
+                .hasMessageEndingWith("at line 6, column 5");
+    }
+
+    @Test
+    void check_passesBothKeysOutsideAShapeAndAtDifferentPlacesInOne() {
+        // when / then
+        assertThatCode(() -> check("""
+                        setVars: { a: 1, "a?": 2 }
+                        skipCondition:
+                          func: matchesShape
+                          b: { "a?": { a: 1 }, b: { "a?": 1 } }
+                        """)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void check_passesBothKeysInTheArgsOfAnIs() {
+        // when / then
+        assertThatCode(() -> check(withB("!is { func: isX, args: { a: 1, \"a?\": 2 } }")))
+                .doesNotThrowAnyException();
+    }
 }

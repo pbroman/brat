@@ -7,6 +7,8 @@
  */
 package dev.pbroman.brat.core.data;
 
+import org.apache.commons.lang3.Strings;
+
 /**
  * A pattern an author wrote in an expected shape, in the place of a value they cannot know: the YAML tag, and
  * what was written after it.
@@ -25,6 +27,15 @@ public record ShapePattern(Kind kind, Object content) {
 
     /** The func whose {@code b} may hold patterns. */
     public static final String MATCHES_SHAPE = "matchesShape";
+
+    /** The key of the func's name, where an {@code !is} holds a mapping. */
+    public static final String FUNC_KEY = "func";
+
+    /** The key of the func's arguments, where an {@code !is} holds a mapping. */
+    public static final String ARGS_KEY = "args";
+
+    /** What ends the key of a field that a shape allows to be missing: {@code nickname?}. */
+    public static final String OPTIONAL_SUFFIX = "?";
 
     /** The kinds of pattern, each with the tag it is written with. */
     public enum Kind {
@@ -51,6 +62,16 @@ public record ShapePattern(Kind kind, Object content) {
         public String tag() {
             return tag;
         }
+    }
+
+    /**
+     * The field a key in a shape stands for.
+     *
+     * @param key the key as written; must not be {@code null}
+     * @return the key without its {@value #OPTIONAL_SUFFIX} at the end, or {@code key} itself where it has none
+     */
+    public static String fieldOf(String key) {
+        return Strings.CS.removeEnd(key, OPTIONAL_SUFFIX);
     }
 
     /**

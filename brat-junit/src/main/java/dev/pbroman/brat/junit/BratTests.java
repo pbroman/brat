@@ -22,6 +22,7 @@ import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.launch.Launch;
 import dev.pbroman.brat.core.launch.LaunchReader;
 import dev.pbroman.brat.core.util.Require;
+import org.junit.jupiter.api.DynamicContainer;
 import org.junit.jupiter.api.DynamicNode;
 
 import static dev.pbroman.brat.core.util.Constants.CLASSPATH_PREFIX;
@@ -298,7 +299,7 @@ public final class BratTests {
      * may execute them one after another or in parallel, as its configuration has it: each test waits for
      * its own request's result, and the run's order is the suite's either way. The
      * suite's own requests and sub-suites are the stream's elements, in the order they run; each sub-suite
-     * is a {@link org.junit.jupiter.api.DynamicContainer} named after it, holding its own the same way. A
+     * is a {@link DynamicContainer} named after it, holding its own the same way. A
      * request's test is named as the console names it: its name, followed by {@code [setup]} or
      * {@code [teardown]} for those phases. A request that
      * <ul>

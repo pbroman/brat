@@ -46,6 +46,7 @@ import dev.pbroman.brat.core.data.Phase;
 import dev.pbroman.brat.core.data.RepeatUntil;
 import dev.pbroman.brat.core.data.Request;
 import dev.pbroman.brat.core.data.RequestOptions;
+import dev.pbroman.brat.core.data.ShapePattern;
 import dev.pbroman.brat.core.data.Suite;
 import dev.pbroman.brat.core.data.plan.Selector;
 import dev.pbroman.brat.core.data.result.HttpResponse;
@@ -760,6 +761,71 @@ class BratTest {
         assertThat(result.requestResults().getFirst().status()).isInstanceOf(RequestStatus.Skipped.class);
     }
 
+    @Test
+    void builder_addedConditionResolverRuleIsAskedInAShapeToo() {
+        // given
+        var brat = Brat.builder()
+                .requestHandler(handler)
+                .conditionResolverRule(new AlwaysTrueConditionResolverRule())
+                .build();
+        var shape = new ShapePattern(ShapePattern.Kind.IS, "isAlwaysTrue");
+        var skipped = new Request(
+                "r",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                new Condition("matchesShape", "a", shape),
+                null,
+                null,
+                new HttpRequestDefinition("${env.baseUrl}/a", "GET", null, null),
+                null,
+                null);
+
+        // when
+        var result = brat.run(suite(skipped), environment);
+
+        // then
+        assertThat(result.requestResults().getFirst().status()).isInstanceOf(RequestStatus.Skipped.class);
+    }
+
+    @Test
+    void builder_addedConditionResolverRuleOverridesMatchesShapeOnlyWithAHigherPriority() {
+        // given - a rule for which no shape matches
+        var brat = Brat.builder()
+                .requestHandler(handler)
+                .conditionResolverRule(new NoShapeMatchesRule(0))
+                .build();
+        var overriding = Brat.builder()
+                .requestHandler(handler)
+                .conditionResolverRule(new NoShapeMatchesRule(101))
+                .build();
+        var skipped = new Request(
+                "r",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                new Condition("matchesShape", "a", "a"),
+                null,
+                null,
+                new HttpRequestDefinition("${env.baseUrl}/a", "GET", null, null),
+                null,
+                null);
+
+        // when
+        var result = brat.run(suite(skipped), environment);
+        var overridden = overriding.run(suite(skipped), environment);
+
+        // then
+        assertThat(result.requestResults().getFirst().status()).isInstanceOf(RequestStatus.Skipped.class);
+        assertThat(overridden.requestResults().getFirst().status()).isNotInstanceOf(RequestStatus.Skipped.class);
+    }
+
     // --- running ---
 
     @Test
@@ -1440,6 +1506,16 @@ class BratTest {
         @Override
         public Optional<ConditionResult> resolve(Condition condition) {
             return "isAlwaysTrue".equals(condition.getFunc()) ? Optional.of(ConditionResult.holds()) : Optional.empty();
+        }
+    }
+
+    private record NoShapeMatchesRule(int priority) implements ConditionResolverRule {
+
+        @Override
+        public Optional<ConditionResult> resolve(Condition condition) {
+            return "matchesShape".equals(condition.getFunc())
+                    ? Optional.of(ConditionResult.of(false))
+                    : Optional.empty();
         }
     }
 

@@ -49,13 +49,13 @@ final class TransportFailures {
      *   <li><strong>no free pooled connection in time</strong>
      *       ({@code org.apache.hc.core5.http.ConnectionRequestTimeoutException}) —
      *       {@code No connection to <server> became free within <timeoutMs> (the request's timeout)}</li>
-     *   <li><strong>no answer in time</strong> (any other {@link java.net.SocketTimeoutException}) —
+     *   <li><strong>no answer in time</strong> (any other {@link SocketTimeoutException}) —
      *       {@code No response from <url> within <timeoutMs> (the request's timeout)}</li>
-     *   <li><strong>refused</strong> (a {@link java.net.ConnectException}) —
+     *   <li><strong>refused</strong> (a {@link ConnectException}) —
      *       {@code Could not connect to <server> — connection refused}</li>
-     *   <li><strong>unknown host</strong> (an {@link java.net.UnknownHostException}) —
+     *   <li><strong>unknown host</strong> (an {@link UnknownHostException}) —
      *       {@code Could not connect to <server> — unknown host <host>}</li>
-     *   <li><strong>TLS</strong> (an {@link javax.net.ssl.SSLException}) —
+     *   <li><strong>TLS</strong> (an {@link SSLException}) —
      *       {@code TLS with <server> failed: <the exception's message>}, or, when it has none, the
      *       innermost cause named as below</li>
      *   <li><strong>closed without an answer</strong> ({@code org.apache.hc.core5.http.NoHttpResponseException})

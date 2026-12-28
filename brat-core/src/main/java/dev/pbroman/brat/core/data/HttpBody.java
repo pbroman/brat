@@ -7,6 +7,7 @@
  */
 package dev.pbroman.brat.core.data;
 
+import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
@@ -60,7 +61,7 @@ public final class HttpBody {
 
     /**
      * The JSON value — a map, a list or a scalar — or {@code null} when another kind was declared. As
-     * authored, every number is a {@link java.math.BigDecimal}, since that is how the loader composes
+     * authored, every number is a {@link BigDecimal}, since that is how the loader composes
      * one; on an interpolated copy it holds the resolved values, of whatever type they resolved to. Held
      * as given, not copied; nothing in core modifies it.
      */
@@ -189,12 +190,12 @@ public final class HttpBody {
      *   <li>{@code file}: {@link #getFileContent()}, which is {@code null} until the file has been read
      *       — the request is interpolated before it is sent, and that is when the file is read;</li>
      *   <li>{@code form}: every entry as {@code key=value}, joined by {@code &} in the order written, each
-     *       key and value encoded with {@link java.net.URLEncoder} in UTF-8 — so a space becomes
+     *       key and value encoded with {@link URLEncoder} in UTF-8 — so a space becomes
      *       {@code +}, and {@code &}, {@code =} and non-ASCII characters are percent-encoded. An entry
      *       with an empty value is {@code key=}; a form with no entries is the empty string;</li>
      *   <li>{@code json}: the value as compact JSON, with no whitespace between tokens — a map as an
      *       object, its keys in the map's iteration order; a list as an array; a
-     *       {@link java.math.BigDecimal} in plain notation with its digits as they are, so {@code 9.90}
+     *       {@link BigDecimal} in plain notation with its digits as they are, so {@code 9.90}
      *       stays {@code 9.90} and {@code 1e3} is {@code 1000}; any other number, a boolean, a string
      *       and {@code null} as JSON writes them. Characters are not escaped beyond what JSON requires,
      *       so non-ASCII text stays as it is.</li>

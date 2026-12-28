@@ -102,7 +102,7 @@ final class OpenApiLoader {
      *
      * @param content the document; must not be {@code null}
      * @return the document, reduced
-     * @throws dev.pbroman.brat.core.exception.BratException
+     * @throws BratException
      *         <ul>
      *           <li>if {@code content} is blank: "The OpenAPI document is empty";</li>
      *           <li>if it is longer than {@link #MAX_MEGABYTES} megabytes of text — 2<sup>20</sup> code

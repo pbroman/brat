@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.handler;
 
 import java.io.IOException;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -104,7 +105,7 @@ import static org.apache.hc.core5.http.HttpHeaders.CONTENT_TYPE;
  * <h2>Proxies and trusted certificates</h2>
  * <strong>Both come from the JVM, through its standard properties, and nothing else.</strong>
  * <ul>
- *   <li><strong>Proxy</strong> — the JVM's default {@link java.net.ProxySelector}, asked on every
+ *   <li><strong>Proxy</strong> — the JVM's default {@link ProxySelector}, asked on every
  *       request: {@code http.proxyHost}/{@code http.proxyPort} for {@code http} URLs,
  *       {@code https.proxyHost}/{@code https.proxyPort} for {@code https} ones, and
  *       {@code http.nonProxyHosts} for the hosts reached directly (by default {@code localhost} and

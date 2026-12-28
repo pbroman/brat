@@ -37,7 +37,7 @@ final class ShapePatternChecks {
 
     /**
      * Checks every {@link ShapePattern} in {@code document}, throwing at the first, in document order, that breaks
-     * a rule. A document holding none passes, whatever else is wrong with it.
+     * a rule. A document without shapes and patterns passes, whatever else is wrong with it.
      * <p>
      * <strong>Where a pattern may stand.</strong> In the {@code b} of a condition whose {@code func} is
      * {@value ShapePattern#MATCHES_SHAPE}, at any depth, {@code b} itself included. The func counts in every
@@ -59,6 +59,10 @@ final class ShapePatternChecks {
      *   <li>{@code !each}: a list of exactly one entry, of any shape;</li>
      *   <li>{@code !oneOf}: a list of at least one entry, each of any shape.</li>
      * </ul>
+     * <strong>A shape names a field once</strong>: no mapping in one holds both {@code nickname} and
+     * {@code nickname?}, whether the shape holds patterns or not. The {@code args} of an {@code !is} are no
+     * fields, and may.
+     * <p>
      * Whether a func exists, and takes the {@code args} given, is not checked.
      *
      * @param document the expanded document, with no {@code !remove} and no unquoted placeholder left; must not be
@@ -66,7 +70,8 @@ final class ShapePatternChecks {
      * @param origin what to call the document in an error, or {@code null}
      * @throws BratException at a pattern standing anywhere else, naming its tag and saying that only the
      *         {@code b} of {@value ShapePattern#MATCHES_SHAPE} takes one; or at one whose content breaks its
-     *         kind's rule, naming its tag and what it takes. Placed as {@link LoaderErrors#at} places one: at the
+     *         kind's rule, naming its tag and what it takes; or at the second of two keys naming one field, naming
+     *         both. Placed as {@link LoaderErrors#at} places one: at the
      *         pattern, or for a wrong key or value inside an {@code !is} mapping or list, at that
      */
     static void check(YamlDocument document, String origin) {
@@ -158,9 +163,14 @@ final class ShapePatternChecks {
                                         + ShapePattern.MATCHES_SHAPE + "' takes one");
                     }
                     content(pattern, pointer);
-                    node(pattern.content(), pointer, true);
+                    if (pattern.kind() != ShapePattern.Kind.IS) {
+                        node(pattern.content(), pointer, true);
+                    }
                 }
                 case Map<?, ?> map -> {
+                    if (allowed) {
+                        fieldsNamedOnce(map, pointer);
+                    }
                     for (var entry : map.entrySet()) {
                         node(entry.getValue(), child(pointer, entry.getKey()), allowed);
                     }
@@ -172,6 +182,20 @@ final class ShapePatternChecks {
                 }
                 case null, default -> {
                     // a plain value
+                }
+            }
+        }
+
+        /** Checks that no two keys of a shape's mapping name one field, one of them as optional. */
+        private void fieldsNamedOnce(Map<?, ?> shape, String pointer) {
+            var fields = new HashSet<String>();
+            for (var key : shape.keySet()) {
+                var field = ShapePattern.fieldOf(String.valueOf(key));
+                if (!fields.add(field)) {
+                    throw error(
+                            child(pointer, key),
+                            "'" + field + "' and '" + field + ShapePattern.OPTIONAL_SUFFIX
+                                    + "' name the same field, which a shape may do only once");
                 }
             }
         }
@@ -212,34 +236,34 @@ final class ShapePatternChecks {
                 if (!isFuncName(func)) {
                     throw error(
                             pointer,
-                            IS + " takes the name of a func, a mapping of '" + SuiteKeys.FUNC + "' and '"
-                                    + SuiteKeys.ARGS + "', or a list of those; a name holds no '" + TOKEN_PREFIX
+                            IS + " takes the name of a func, a mapping of '" + ShapePattern.FUNC_KEY + "' and '"
+                                    + ShapePattern.ARGS_KEY + "', or a list of those; a name holds no '" + TOKEN_PREFIX
                                     + "'");
                 }
                 return;
             }
             for (var key : map.keySet()) {
-                if (!SuiteKeys.FUNC.equals(key) && !SuiteKeys.ARGS.equals(key)) {
+                if (!ShapePattern.FUNC_KEY.equals(key) && !ShapePattern.ARGS_KEY.equals(key)) {
                     throw error(
                             child(pointer, key),
-                            "Unknown key '" + key + "' in " + IS + ", which takes '" + SuiteKeys.FUNC + "' and '"
-                                    + SuiteKeys.ARGS + "'");
+                            "Unknown key '" + key + "' in " + IS + ", which takes '" + ShapePattern.FUNC_KEY + "' and '"
+                                    + ShapePattern.ARGS_KEY + "'");
                 }
             }
-            if (!isFuncName(map.get(SuiteKeys.FUNC))) {
+            if (!isFuncName(map.get(ShapePattern.FUNC_KEY))) {
                 throw error(
-                        map.containsKey(SuiteKeys.FUNC) ? child(pointer, SuiteKeys.FUNC) : pointer,
-                        IS + " needs a '" + SuiteKeys.FUNC + "': the name of a func, with no '" + TOKEN_PREFIX
+                        map.containsKey(ShapePattern.FUNC_KEY) ? child(pointer, ShapePattern.FUNC_KEY) : pointer,
+                        IS + " needs a '" + ShapePattern.FUNC_KEY + "': the name of a func, with no '" + TOKEN_PREFIX
                                 + "' in it");
             }
-            if (map.containsKey(SuiteKeys.ARGS)) {
-                args(map.get(SuiteKeys.ARGS), child(pointer, SuiteKeys.ARGS));
+            if (map.containsKey(ShapePattern.ARGS_KEY)) {
+                args(map.get(ShapePattern.ARGS_KEY), child(pointer, ShapePattern.ARGS_KEY));
             }
         }
 
         private void args(Object node, String pointer) {
             if (!(node instanceof Map<?, ?> args)) {
-                throw error(pointer, "'" + SuiteKeys.ARGS + "' in " + IS + " must be a mapping");
+                throw error(pointer, "'" + ShapePattern.ARGS_KEY + "' in " + IS + " must be a mapping");
             }
             for (var arg : args.entrySet()) {
                 var value = arg.getValue();

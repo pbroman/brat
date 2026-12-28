@@ -36,4 +36,12 @@ class ShapePatternTest {
         assertThat(new ShapePattern(Kind.ONE_OF, List.of(1, 2))).hasToString("!oneOf [1, 2]");
         assertThat(new ShapePattern(Kind.ANY, null)).hasToString("!any");
     }
+
+    @Test
+    void fieldOf_dropsOneOptionalSuffix() {
+        // when / then
+        assertThat(ShapePattern.fieldOf("nickname?")).isEqualTo("nickname");
+        assertThat(ShapePattern.fieldOf("nickname")).isEqualTo("nickname");
+        assertThat(ShapePattern.fieldOf("a?b??")).isEqualTo("a?b?");
+    }
 }
