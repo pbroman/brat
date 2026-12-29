@@ -66,14 +66,23 @@ final class SuiteSchemaGenerator {
     private static final String SHARED_CASE = "SharedCase";
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
     /** The keywords that apply to an object or an array only, so constrain neither a string nor {@code null}. */
-    private static final Set<String> CONTAINER_ONLY =
-            Set.of("items", "minItems", "properties", "additionalProperties", "required", "propertyNames");
+    private static final Set<String> CONTAINER_ONLY = Set.of(
+            "items",
+            "minItems",
+            "properties",
+            "patternProperties",
+            "additionalProperties",
+            "required",
+            "propertyNames");
 
     private static final String DEFS = "$defs";
     private static final String REF = "#/$defs/";
     private static final String PLACEHOLDER_PATTERN = "^\\{\\{[^{}]*\\}\\}$";
     private static final Set<String> CONTAINERS = Set.of("object", "array");
     private static final String INCLUDED_PATH = "^[^{}]+\\.(json|ya?ml)$";
+    /** A key holding {@link Constants#TOKEN_PREFIX}, which makes an assertion a short one. */
+    private static final String SHORT_KEY = "\\$\\{";
+
     private static final String ARG_NAME = "^[A-Za-z_][A-Za-z0-9_-]*$";
     private static final String REQUEST_CALL = "RequestTemplateCall";
     private static final String ASSERTION_CALL = "AssertionTemplateCall";
@@ -141,6 +150,10 @@ final class SuiteSchemaGenerator {
      *       {@code SuiteTemplateCall} with a {@code SubSuite}'s keys. An item holding {@code template} is
      *       checked as a call, any other as a request, an assertion or a sub-suite, so an error in either is
      *       reported against the one it is.</li>
+     *   <li><strong>A short assertion</strong>, <code>${response.statusCode}: 201</code>: an {@code Assertion} and
+     *       an {@code AssertionTemplateCall} also take any key that holds <code>${</code>, with any value. That
+     *       such a key is the only one, stands beside no {@code a}, {@code func} or {@code b}, and has a value is
+     *       not described. A {@code Condition} and a {@code ChainedCondition} do not take one.</li>
      *   <li><strong>A sub-suite</strong>, an item of {@code subSuites}, is a {@code SubSuite}: the root's keys
      *       plus {@code cases}. The root takes no {@code cases}.</li>
      *   <li><strong>{@code cases}</strong> on a {@code Request}, and so on a {@code RequestTemplateCall}, is a
@@ -224,6 +237,9 @@ final class SuiteSchemaGenerator {
         addCases(definitions.withObject("Request").withObject("properties"), definitions, REQUEST_CASE);
         addCall(definitions, REQUEST_CALL, "Request");
         addCall(definitions, ASSERTION_CALL, "Assertion");
+        for (var name : List.of("Assertion", ASSERTION_CALL)) {
+            definitions.withObject(name).putObject("patternProperties").putObject(SHORT_KEY);
+        }
         var rootKeys = schema.withObject("properties");
         callOrItem(rootKeys.withObject(SuiteKeys.REQUESTS), REQUEST_CALL, "Request");
         var subSuite = definitions.putObject(SUB_SUITE);

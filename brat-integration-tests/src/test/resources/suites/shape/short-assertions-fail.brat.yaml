@@ -1,0 +1,23 @@
+# Fails on purpose: each assertion expects the wrong thing, in the short form.
+name: short assertions fail
+
+requests:
+  - name: create a user
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: "${env.username}"
+          age: 30
+    responseActions:
+      assertions:
+        - ${response.statusCode}: "201"  # it is a number
+        - ${response.json.$.age}: !is
+            - number
+            - greaterThan: 30            # it is 30
+        - ${response.json.$}:
+            username: !is
+              notEqualTo: ${env.username}
+          args:
+            ignoreUnknown: true

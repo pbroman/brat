@@ -11,6 +11,7 @@ import java.util.Map;
 
 import dev.pbroman.brat.core.api.resolver.Difference;
 import dev.pbroman.brat.core.data.Suite;
+import dev.pbroman.brat.core.data.result.AssertionResult;
 import dev.pbroman.brat.core.launch.Launch;
 import dev.pbroman.brat.core.launch.LaunchReader;
 import dev.pbroman.brat.integration.support.EndToEndTestBase;
@@ -57,5 +58,33 @@ class ShapeTest extends EndToEndTestBase {
         assertThat(assertion.differences())
                 .extracting(Difference::path)
                 .containsExactly("$.email", "$.age", "$.roles[0]", "$.nickname", "$.createdAt");
+    }
+
+    @Test
+    void run_checksShortAssertionsOnTheStatusCodeAHeaderAndTheBody() {
+        // given
+        var suite = shapeSuite("short-assertions.brat.yaml");
+
+        // when
+        var result = run(suite, Map.of("username", "emma"));
+
+        // then
+        assertPassed(result, suite);
+        assertThat(result.requestResults()).hasSize(2);
+    }
+
+    @Test
+    void run_saysWhereAShortAssertionDiffers() {
+        // when
+        var result = run(shapeSuite("short-assertions-fail.brat.yaml"), Map.of("username", "emma"));
+
+        // then
+        var assertions =
+                result.requestResults().getFirst().responseActionsResult().assertionResults();
+        assertThat(assertions).noneMatch(AssertionResult::passed);
+        assertThat(assertions)
+                .flatExtracting(AssertionResult::differences)
+                .extracting(Difference::path)
+                .containsExactly("$", "$", "$.username");
     }
 }

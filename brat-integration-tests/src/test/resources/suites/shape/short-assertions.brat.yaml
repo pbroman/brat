@@ -1,0 +1,48 @@
+# The short form of an assertion: what to check, and what it should be.
+name: short assertions
+description: checks the status code, a header and the body in one line each
+
+requests:
+  - name: create a user
+    requestDefinition:
+      url: "${env.baseUrl}/create"
+      method: POST
+      body:
+        json:
+          username: "${env.username}"
+          age: 30
+          roles:
+            - admin
+            - dev
+    responseActions:
+      setVars:
+        id: "${response.json.$.id}"
+      assertions:
+        - ${response.statusCode}: 201    # a number: "201" fails
+        - ${response.headers.Content-Type}: !is
+            startsWith: application/json
+        - ${response.json.$}:
+            id: !is notBlank
+            username: ${env.username}
+            age: !is                     # all of them, in order
+              - number
+              - greaterThan: 18
+              - lessThan: 65
+            roles: !is
+              contains: admin
+          args:
+            ignoreUnknown: true          # only these fields matter here
+
+  - name: read the user
+    requestDefinition:
+      url: "${env.baseUrl}/user/${vars.id}"
+    responseActions:
+      assertions:
+        - ${response.statusCode}: 200
+        - ${response.json.$.id}: ${vars.id}
+        - ${response.json.$.email}: !is null
+        - ${response.json.$.age}: !is
+            func: isCloseTo              # a func that needs args too
+            b: 30.4
+            args:
+              offset: 0.5

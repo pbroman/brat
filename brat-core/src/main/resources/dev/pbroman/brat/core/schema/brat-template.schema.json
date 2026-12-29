@@ -217,7 +217,10 @@
           } ]
         }
       },
-      "additionalProperties" : false
+      "additionalProperties" : false,
+      "patternProperties" : {
+        "\\$\\{" : { }
+      }
     },
     "TemplatedAuth" : {
       "type" : "object",
@@ -1291,7 +1294,10 @@
         }
       },
       "required" : [ "template" ],
-      "additionalProperties" : false
+      "additionalProperties" : false,
+      "patternProperties" : {
+        "\\$\\{" : { }
+      }
     },
     "TemplatedSubSuite" : {
       "type" : "object",
