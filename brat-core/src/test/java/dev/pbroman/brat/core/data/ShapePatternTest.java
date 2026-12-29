@@ -8,6 +8,7 @@
 package dev.pbroman.brat.core.data;
 
 import java.util.List;
+import java.util.Map;
 
 import dev.pbroman.brat.core.data.ShapePattern.Kind;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,24 @@ class ShapePatternTest {
         assertThat(new ShapePattern(Kind.IS, "number")).hasToString("!is number");
         assertThat(new ShapePattern(Kind.ONE_OF, List.of(1, 2))).hasToString("!oneOf [1, 2]");
         assertThat(new ShapePattern(Kind.ANY, null)).hasToString("!any");
+    }
+
+    @Test
+    void isLongForm_isAMappingWithAKeyOfTheLongForm() {
+        // when / then
+        assertThat(ShapePattern.isLongForm(Map.of("func", "isUuid"))).isTrue();
+        assertThat(ShapePattern.isLongForm(Map.of("b", 5))).isTrue();
+        assertThat(ShapePattern.isLongForm(Map.of("args", Map.of(), "greaterThan", 5)))
+                .isTrue();
+    }
+
+    @Test
+    void isLongForm_isNotAMappingOfAFuncsNameOrAnEmptyOne() {
+        // when / then
+        assertThat(ShapePattern.isLongForm(Map.of("greaterThan", 18))).isFalse();
+        assertThat(ShapePattern.isLongForm(Map.of("contains", Map.of("func", 1))))
+                .isFalse();
+        assertThat(ShapePattern.isLongForm(Map.of())).isFalse();
     }
 
     @Test

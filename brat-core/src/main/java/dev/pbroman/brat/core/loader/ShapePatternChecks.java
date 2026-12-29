@@ -53,17 +53,22 @@ final class ShapePatternChecks {
      * <strong>What each kind holds:</strong>
      * <ul>
      *   <li>{@code !is}: a func, or a list of at least one. A func is its name, as text that is not blank and
-     *       holds no <code>${</code>, or a mapping of {@code func}, that same name, and optionally {@code args}:
-     *       a mapping whose values are text, numbers or booleans. A mapping takes no other key;</li>
+     *       holds no <code>${</code>, or a mapping in one of two forms. The short form has that name as its one key
+     *       and what the func compares with as its value: {@code {greaterThan: 18}}. The long form is any mapping
+     *       with one of these keys, and takes no other: {@code func}, that same name; optionally {@code b}, what
+     *       the func compares with; and optionally {@code args}, a mapping whose values are text, numbers or
+     *       booleans. What a func compares with is any value but {@code null}, with no pattern in it;</li>
      *   <li>{@code !any}: nothing;</li>
      *   <li>{@code !each}: a list of exactly one entry, of any shape;</li>
      *   <li>{@code !oneOf}: a list of at least one entry, each of any shape.</li>
      * </ul>
      * <strong>A shape names a field once</strong>: no mapping in one holds both {@code nickname} and
-     * {@code nickname?}, whether the shape holds patterns or not. The {@code args} of an {@code !is} are no
-     * fields, and may.
+     * {@code nickname?}, whether the shape holds patterns or not. This does not apply inside an {@code !is}: the keys
+     * of its {@code args}, and of a mapping its func compares with, are not fields of the shape, so a {@code ?} at
+     * their end means nothing special.
      * <p>
-     * Whether a func exists, and takes the {@code args} given, is not checked.
+     * Not checked: whether a func exists, whether it takes the args given, and whether it needs something to
+     * compare with.
      *
      * @param document the expanded document, with no {@code !remove} and no unquoted placeholder left; must not be
      *        {@code null}
@@ -72,7 +77,9 @@ final class ShapePatternChecks {
      *         {@code b} of {@value ShapePattern#MATCHES_SHAPE} takes one; or at one whose content breaks its
      *         kind's rule, naming its tag and what it takes; or at the second of two keys naming one field, naming
      *         both. Placed as {@link LoaderErrors#at} places one: at the
-     *         pattern, or for a wrong key or value inside an {@code !is} mapping or list, at that
+     *         pattern, or for a wrong key or value inside an {@code !is} mapping or list, at that. For a short
+     *         form with several keys, that is the second key, and the message says to write a list of funcs. For a
+     *         {@code null} to compare with, the message says to write {@code !is null}
      */
     static void check(YamlDocument document, String origin) {
         var shapes = new HashSet<String>();
@@ -230,24 +237,31 @@ final class ShapePatternChecks {
             }
         }
 
-        /** Checks one func of an {@code !is}: a name, or a mapping of {@code func} and {@code args}. */
+        /** Checks one func of an {@code !is}: a name, or a mapping in the short form or the long one. */
         private void func(Object func, String pointer) {
             if (!(func instanceof Map<?, ?> map)) {
                 if (!isFuncName(func)) {
                     throw error(
                             pointer,
-                            IS + " takes the name of a func, a mapping of '" + ShapePattern.FUNC_KEY + "' and '"
+                            IS + " takes the name of a func, that name with what it compares with, a mapping of '"
+                                    + ShapePattern.FUNC_KEY + "', '" + ShapePattern.B_KEY + "' and '"
                                     + ShapePattern.ARGS_KEY + "', or a list of those; a name holds no '" + TOKEN_PREFIX
                                     + "'");
                 }
                 return;
             }
+            if (!ShapePattern.isLongForm(map)) {
+                shortForm(map, pointer);
+                return;
+            }
             for (var key : map.keySet()) {
-                if (!ShapePattern.FUNC_KEY.equals(key) && !ShapePattern.ARGS_KEY.equals(key)) {
+                if (!ShapePattern.FUNC_KEY.equals(key)
+                        && !ShapePattern.B_KEY.equals(key)
+                        && !ShapePattern.ARGS_KEY.equals(key)) {
                     throw error(
                             child(pointer, key),
-                            "Unknown key '" + key + "' in " + IS + ", which takes '" + ShapePattern.FUNC_KEY + "' and '"
-                                    + ShapePattern.ARGS_KEY + "'");
+                            "Unknown key '" + key + "' in " + IS + ", which takes '" + ShapePattern.FUNC_KEY + "', '"
+                                    + ShapePattern.B_KEY + "' and '" + ShapePattern.ARGS_KEY + "'");
                 }
             }
             if (!isFuncName(map.get(ShapePattern.FUNC_KEY))) {
@@ -256,8 +270,51 @@ final class ShapePatternChecks {
                         IS + " needs a '" + ShapePattern.FUNC_KEY + "': the name of a func, with no '" + TOKEN_PREFIX
                                 + "' in it");
             }
+            if (map.containsKey(ShapePattern.B_KEY)) {
+                comparedWith(map, ShapePattern.B_KEY, pointer);
+            }
             if (map.containsKey(ShapePattern.ARGS_KEY)) {
                 args(map.get(ShapePattern.ARGS_KEY), child(pointer, ShapePattern.ARGS_KEY));
+            }
+        }
+
+        /** Checks the short form of a func: one key, the func's name, and what it compares with. */
+        private void shortForm(Map<?, ?> map, String pointer) {
+            var names = List.copyOf(map.keySet());
+            if (names.isEmpty()) {
+                throw error(pointer, IS + " takes the name of a func, and this mapping is empty");
+            }
+            if (names.size() > 1) {
+                throw error(
+                        child(pointer, names.get(1)),
+                        IS + " takes one func per mapping; write several as a list: [greaterThan: 1, lessThan: 9]");
+            }
+            var name = names.getFirst();
+            if (!isFuncName(name)) {
+                throw error(
+                        child(pointer, name),
+                        "The key of a mapping in " + IS + " is the name of a func, not blank and with no '"
+                                + TOKEN_PREFIX + "' in it");
+            }
+            comparedWith(map, name, pointer);
+        }
+
+        /** Checks what a func compares with, under {@code key} of its mapping: no null, and no pattern in it. */
+        private void comparedWith(Map<?, ?> func, Object key, String pointer) {
+            var value = func.get(key);
+            var valuePointer = child(pointer, key);
+            if (value == null) {
+                throw error(
+                        valuePointer,
+                        "'" + key + "' in " + IS + " has nothing to compare with; to expect null, write '"
+                                + ShapePattern.Kind.IS.tag() + " null'");
+            }
+            var found = YamlTreeUtils.first(value, ShapePattern.class::isInstance);
+            if (found.isPresent() && found.get().value() instanceof ShapePattern pattern) {
+                throw error(
+                        valuePointer + found.get().pointer(),
+                        "'" + pattern.kind().tag() + "' is a pattern, and what a func in " + IS
+                                + " compares with holds none");
             }
         }
 

@@ -56,8 +56,10 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  *       asked about the one value at that place, not about the whole of {@code a}. It matches a value they all hold
  *       for. They are asked in their order and only until one does not hold, so {@code [number, …]} keeps text from
  *       those after it. A value func is one the resolver given to the constructor knows, in any spelling and negated
- *       or not. It is asked with the value as its own {@code a}, no {@code b}, and its {@code args} as text, as they
- *       are outside a shape.</li>
+ *       or not. It is asked with the value as its own {@code a}, what it is given to compare with as its {@code b}, and
+ *       its {@code args} as text, as they are outside a shape. {@code !is {greaterThan: 18}} gives {@code 18} to
+ *       {@code greaterThan}, as the long form {@code !is {func: greaterThan, b: 18}} does. So a value func compares
+ *       as it does outside a shape too, and {@code greaterThan: 18} holds for the text {@code "19"}.</li>
  * </ul>
  * <strong>{@code null} never reaches a value func.</strong> {@code !is null} matches {@code null} alone, and not the
  * text {@code "null"}; {@code !is notNull} matches everything else; any other value func, negated or not, does not
@@ -75,17 +77,19 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
  *   <li>a field or element that is missing is a {@link Difference.Missing}, one that is not expected a
  *       {@link Difference.Unexpected};</li>
  *   <li>the rest are {@link Difference.NotMet}, expecting {@code an object}, {@code an array}, the value func
- *       of an {@code !is} with its args if it has any ({@code !is uuid},
- *       {@code !is isBetween {min=0, max=9}}), or for {@code !oneOf} its entries in short
- *       ({@code one of null, !is email, "active", an object});</li>
+ *       of an {@code !is} with what it compares with and its args if it has any ({@code !is uuid},
+ *       {@code !is greaterThan 18}, {@code !is isCloseTo 9.99 {offset=0.01}}), or for {@code !oneOf} its entries in
+ *       short ({@code one of null, !is email, "active", an object}). What a func compares with is written in full:
+ *       text in quotes and otherwise as it is, a list as {@code ["a", 1]} and a mapping as
+ *       {@code {sku="a", n=1}};</li>
  *   <li>a value func that says itself what differed is reported in its own words, its paths put under the value it was
  *       given.</li>
  * </ul>
  * <strong>A value func that throws is an error, not a difference</strong>: it ends the comparison with a message
  * starting with the path of the value, so {@code !matchesShape} does not hold either. That is so for a value func
- * that does not exist, one that does not take such a value, one that needs a {@code b}, and one with wrong
- * {@code args}, a {@code null} among them included. It is so inside a {@code !oneOf} too: the entries after the one
- * that threw are not tried.
+ * that does not exist, one that does not take such a value, one that needs a {@code b} and is given none, one
+ * whose {@code b} is {@code null}, and one with wrong {@code args}, a {@code null} among them included. It is so
+ * inside a {@code !oneOf} too: the entries after the one that threw are not tried.
  */
 public final class ShapeConditionResolverRule extends AbstractConditionResolverRule {
 
@@ -93,7 +97,7 @@ public final class ShapeConditionResolverRule extends AbstractConditionResolverR
      * Constructs the rule.
      *
      * @param valueFuncs what answers the value funcs; must not be {@code null}. It need not know
-     *        {@code matchesShape} itself, which an {@code !is} has no {@code b} for
+     *        {@code matchesShape} itself: a shape inside a shape is written in its place, not in an {@code !is}
      * @throws BratException if {@code valueFuncs} is {@code null}
      */
     public ShapeConditionResolverRule(ConditionResolver valueFuncs) {

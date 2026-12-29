@@ -577,6 +577,7 @@ class ExpandedSuitePrinterTest {
                       - !is
                         - text
                         - notBlank
+                        - startsWith: x
                       - !any
             """;
 
