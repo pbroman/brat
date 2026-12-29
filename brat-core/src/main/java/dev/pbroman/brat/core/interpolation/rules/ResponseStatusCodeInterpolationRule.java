@@ -19,7 +19,7 @@ import static dev.pbroman.brat.core.util.Require.nonNull;
 
 /**
  * An {@link InterpolationRule} resolving {@code ${response.statusCode}} to the previous response's
- * status code.
+ * status code, which for an HTTP response is a number.
  */
 public final class ResponseStatusCodeInterpolationRule extends AbstractInterpolationRule {
 
@@ -42,16 +42,20 @@ public final class ResponseStatusCodeInterpolationRule extends AbstractInterpola
     }
 
     /**
-     * {@inheritDoc}
+     * Resolves the token to the status code as the response holds it, its type kept: the number {@code 200} for
+     * an HTTP response, not the text {@code "200"}.
      *
+     * @param input the token; not used, since it carries no key
+     * @param runtimeData the object containing values
+     * @return the status code; never {@code null}
      * @throws BratException if {@code runtimeData} is {@code null}
      *         or holds no {@code responseVars}, or if the response has no status code
      */
     @Override
-    protected String resolve(String input, RuntimeData runtimeData) {
+    protected Object resolve(String input, RuntimeData runtimeData) {
         requireNamespaces(runtimeData, RESPONSE_VARS);
         var statusCode = runtimeData.getResponseVars().get(STATUS_CODE);
         nonNull(statusCode, "The response status code is not present.");
-        return statusCode.toString();
+        return statusCode;
     }
 }
