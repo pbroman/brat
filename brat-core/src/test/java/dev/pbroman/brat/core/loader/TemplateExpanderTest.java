@@ -4333,6 +4333,16 @@ class TemplateExpanderTest {
     }
 
     @Test
+    void expand_substitutesWhatAFuncOfAPatternComparesWith() {
+        // when
+        var result = checkedWith("5", "!is [number, greaterThan: \"{{expect}}\"]");
+
+        // then
+        assertThat(firstB(result))
+                .isEqualTo(new ShapePattern(Kind.IS, List.of("number", Map.of("greaterThan", new BigDecimal("5")))));
+    }
+
+    @Test
     void expand_placesTheValuesOfAPatternWhereTheyWereWritten() {
         // when
         var given = checkedWith("!each [!is uuid]", "\"{{expect}}\"");

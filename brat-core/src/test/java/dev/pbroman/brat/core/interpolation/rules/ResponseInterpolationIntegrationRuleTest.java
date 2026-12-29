@@ -14,8 +14,12 @@ import java.util.stream.Stream;
 import dev.pbroman.brat.core.api.interpolation.Interpolation;
 import dev.pbroman.brat.core.data.runtime.RuntimeData;
 import dev.pbroman.brat.core.interpolation.AbstractInterpolationTest;
+import dev.pbroman.brat.core.interpolation.FunctionEvaluator;
+import dev.pbroman.brat.core.interpolation.FunctionRegistry;
 import dev.pbroman.brat.core.interpolation.InterpolationRuleDispatcher;
+import dev.pbroman.brat.core.interpolation.InterpolationScanner;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -35,7 +39,7 @@ public class ResponseInterpolationIntegrationRuleTest extends AbstractInterpolat
     }
 
     private static final String body = "myBody";
-    private static final String statusCode = "200";
+    private static final int statusCode = 200;
     private Interpolation dispatcher;
 
     /** The dispatcher is an {@link Interpolation}, not a rule, so it answers rather than declining. */
@@ -82,9 +86,19 @@ public class ResponseInterpolationIntegrationRuleTest extends AbstractInterpolat
                 Arguments.of("${response.json.$.name}", "John"));
     }
 
+    @Test
+    void statusCodeInsideText_isWrittenOut() {
+        // when
+        var result = new InterpolationScanner(dispatcher, new FunctionEvaluator(new FunctionRegistry(List.of())))
+                .interpolate("got ${response.statusCode}!", runtimeData);
+
+        // then
+        assertThat(result).isEqualTo("got 200!");
+    }
+
     @ParameterizedTest
     @MethodSource("responseTests")
-    void happyPaths(String input, String expected) throws Exception {
+    void happyPaths(String input, Object expected) throws Exception {
         // when
         var result = interpolate(input, runtimeData);
 

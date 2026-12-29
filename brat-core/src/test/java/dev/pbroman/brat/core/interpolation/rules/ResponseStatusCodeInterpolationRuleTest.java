@@ -40,12 +40,33 @@ class ResponseStatusCodeInterpolationRuleTest extends AbstractInterpolationTest 
     }
 
     @Test
-    void happyPath() {
+    void outcome_resolvesToTheNumber() {
         // when
         var result = interpolate(input, runtimeData);
 
         // then
-        assertThat(result).isEqualTo("200");
+        assertThat(result).isEqualTo(200);
+    }
+
+    @Test
+    void outcome_keepsAStatusCodeHeldAsText() {
+        // given
+        runtimeData.setResponseVars(Map.of(STATUS_CODE, "2.1.0"));
+
+        // when
+        var result = interpolate(input, runtimeData);
+
+        // then
+        assertThat(result).isEqualTo("2.1.0");
+    }
+
+    @Test
+    void outcome_reportsTheTokenAndTheNumber() {
+        // when
+        var outcome = claimed(input, runtimeData);
+
+        // then
+        assertThat(outcome.reportingString()).isEqualTo("${response.statusCode} → 200");
     }
 
     @Test

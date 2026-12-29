@@ -55,7 +55,10 @@
           "enum" : [ "warn", "WARN", "fail", "FAIL", null ]
         }
       },
-      "additionalProperties" : false
+      "additionalProperties" : false,
+      "patternProperties" : {
+        "\\$\\{" : { }
+      }
     },
     "Auth" : {
       "type" : "object",
@@ -909,7 +912,10 @@
         }
       },
       "required" : [ "template" ],
-      "additionalProperties" : false
+      "additionalProperties" : false,
+      "patternProperties" : {
+        "\\$\\{" : { }
+      }
     },
     "SubSuite" : {
       "type" : "object",
@@ -1715,7 +1721,10 @@
           } ]
         }
       },
-      "additionalProperties" : false
+      "additionalProperties" : false,
+      "patternProperties" : {
+        "\\$\\{" : { }
+      }
     },
     "TemplatedAuth" : {
       "type" : "object",
@@ -2789,7 +2798,10 @@
         }
       },
       "required" : [ "template" ],
-      "additionalProperties" : false
+      "additionalProperties" : false,
+      "patternProperties" : {
+        "\\$\\{" : { }
+      }
     },
     "TemplatedSubSuite" : {
       "type" : "object",

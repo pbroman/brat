@@ -1398,4 +1398,70 @@ class SuiteSchemaGeneratorTest {
         // when / then
         assertThat(validateTemplate(yaml)).isEmpty();
     }
+
+    // --- short assertions ---
+
+    private static String withAssertion(String assertion) {
+        return "requests:\n  - responseActions:\n      assertions:\n        - " + assertion + "\n";
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "${response.statusCode}: 201",
+                "${response.json.$}: { id: x, tags: [a, 1, null] }",
+                "${response.json.$}: [1, 2]",
+                "Bearer ${vars.token}: x",
+                "{ \"${response.body}\": x, message: m, severity: WARN, args: { a: 1 }, chain: [{ func: isNull }] }",
+                "{ template: is-ok, \"${response.statusCode}\": 204 }",
+                "{ template: is-ok, \"${response.statusCode}\": null }"
+            })
+    void generate_acceptsAShortAssertion(String assertion) {
+        // when / then
+        assertThat(validate(withAssertion(assertion))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "response.statusCode: 201",
+                "$response.statusCode: 201",
+                "{ \"${response.statusCode}\": 201, sevrity: WARN }",
+                "{ template: is-ok, response.statusCode: 204 }"
+            })
+    void generate_marksAnAssertionsKeyThatHoldsNoToken(String assertion) {
+        // when
+        var errors = validate(withAssertion(assertion));
+
+        // then
+        assertThat(errors).hasSize(1);
+        assertThat(locations(errors)).containsExactly("/requests/0/responseActions/assertions/0");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "skipCondition:\n  ${env.stage}: prod\n",
+                "requests:\n  - skipCondition:\n      ${env.stage}: prod\n",
+                "requests:\n  - flowControl:\n      repeatUntil:\n        condition:\n          ${response.body}: x\n",
+                "requests:\n  - responseActions:\n      assertions:\n        - func: isNull\n          chain:\n"
+                        + "            - ${vars.x}: 1\n"
+            })
+    void generate_marksTheShortFormWhereNoAssertionStands(String yaml) {
+        // when / then
+        assertThat(validate(yaml)).isNotEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "assertions:\n  - ${response.statusCode}: \"{{status}}\"\n",
+                "assertions:\n  - ${response.json.$.{{field}}}: x\n    severity: \"{{severity}}\"\n",
+                "assertions:\n  - template: is-ok\n    ${response.statusCode}: 204\n",
+                "requests:\n  - responseActions:\n      assertions:\n        - ${response.statusCode}: 200\n"
+            })
+    void generateTemplate_acceptsAShortAssertion(String yaml) {
+        // when / then
+        assertThat(validateTemplate(yaml)).isEmpty();
+    }
 }

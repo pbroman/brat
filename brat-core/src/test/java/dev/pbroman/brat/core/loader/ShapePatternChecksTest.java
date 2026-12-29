@@ -7,6 +7,8 @@
  */
 package dev.pbroman.brat.core.loader;
 
+import java.util.List;
+
 import dev.pbroman.brat.core.exception.BratException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -155,6 +157,15 @@ class ShapePatternChecksTest {
                 "!is { func: isUuid }",
                 "!is { func: isBetween, args: { min: 0, max: \"9\", strict: true } }",
                 "!is [integer, { func: isBetween, args: { min: \"${vars.min}\" } }]",
+                "!is { greaterThan: 18 }",
+                "!is { startsWith: \"${vars.prefix}\" }",
+                "!is { isEqualTo: true }",
+                "!is { oneOf: [null, 1] }",
+                "!is { contains: { sku: x, \"sku?\": y, func: 5 } }",
+                "!is { notABuiltIn: 5 }",
+                "!is [number, greaterThan: 18, lessThan: \"${vars.max}\"]",
+                "!is { func: isCloseTo, b: 9.99, args: { offset: 0.01 } }",
+                "!is { func: isGreaterThan, b: 18 }",
                 "!any",
                 "!each [null]",
                 "!each [[1, 2]]",
@@ -173,6 +184,7 @@ class ShapePatternChecksTest {
                 "!is \" \"",
                 "!is \"${vars.kind}\"",
                 "!is []",
+                "!is {}",
                 "!any x",
                 "!any null",
                 "!any [1]",
@@ -204,6 +216,16 @@ class ShapePatternChecksTest {
                 "!is { func: [x] } | func",
                 "!is { func: \"${vars.kind}\" } | func",
                 "!is { func: isUuid, arg: { a: 1 } } | arg",
+                "!is { b: 5 } | func",
+                "!is { greaterThan: 5, args: { a: 1 } } | greaterThan",
+                "!is { greaterThan: null } | greaterThan",
+                "!is { \"${vars.kind}\": 5 } | !is",
+                "!is { \" \": 5 } | !is",
+                "!is { func: isEqualTo, b: null } | b",
+                "!is { greaterThan: !any } | !any",
+                "!is { contains: { a: [!is number] } } | !is",
+                "!is { func: isEqualTo, b: !oneOf [1] } | !oneOf",
+                "!is [number, greaterThan: null] | greaterThan",
                 "!is { func: isUuid, args: 5 } | args",
                 "!is { func: isUuid, args: { a: [1] } } | a",
                 "!is { func: isUuid, args: { a: null } } | a",
@@ -238,6 +260,47 @@ class ShapePatternChecksTest {
     }
 
     @Test
+    void check_saysToListSeveralFuncsAndPlacesTheSecond() {
+        // when / then
+        assertThatThrownBy(() -> check("""
+                        skipCondition:
+                          func: matchesShape
+                          b:
+                            age: !is
+                              greaterThan: 1
+                              lessThan: 9
+                        """))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!is'")
+                .hasMessageContaining("list")
+                .hasMessageEndingWith("at line 6, column 7");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"!is { equalTo: null }", "!is { equalTo: }", "!is { func: equalTo, b: null }"})
+    void check_pointsAtIsNullForAFuncComparingWithNull(String pattern) {
+        // when / then
+        assertThatThrownBy(() -> check(withB(pattern)))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("'!is null'");
+    }
+
+    @Test
+    void check_placesAPatternInWhatAFuncComparesWithAtThatPattern() {
+        // when / then
+        assertThatThrownBy(() -> check("""
+                        skipCondition:
+                          func: matchesShape
+                          b: !is
+                            contains:
+                              sku: x
+                              id: !is uuid
+                        """))
+                .isInstanceOf(BratException.class)
+                .hasMessageEndingWith("at line 6, column 7");
+    }
+
+    @Test
     void check_looksInsideAPatternForOthers() {
         // when / then
         assertThatThrownBy(() -> check(withB("!each [{ sku: !oneOf [1, !each []] }]")))
@@ -249,9 +312,14 @@ class ShapePatternChecksTest {
     @Test
     void check_neverQuotesAValue() {
         // when / then - a shape may hold a literal credential
-        assertThatThrownBy(() -> check(withB("!is { func: isUuid, args: { a: [s3cr3t] } }")))
-                .isInstanceOf(BratException.class)
-                .hasMessageNotContaining("s3cr3t");
+        for (var pattern : List.of(
+                "!is { func: isUuid, args: { a: [s3cr3t] } }",
+                "!is { equalTo: [s3cr3t, !any] }",
+                "!is { equalTo: s3cr3t, contains: s3cr3t }")) {
+            assertThatThrownBy(() -> check(withB(pattern)))
+                    .isInstanceOf(BratException.class)
+                    .hasMessageNotContaining("s3cr3t");
+        }
     }
 
     // ---------- a field named once ----------

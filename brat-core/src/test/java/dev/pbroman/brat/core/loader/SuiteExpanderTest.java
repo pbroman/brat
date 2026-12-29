@@ -7,6 +7,7 @@
  */
 package dev.pbroman.brat.core.loader;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -356,5 +357,130 @@ class SuiteExpanderTest {
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("'!is'")
                 .hasMessageContaining("line 4, column ");
+    }
+
+    // ---------- short assertions ----------
+
+    private static final String CREATED = """
+            args:
+              status: 201
+            assertions:
+              - ${response.statusCode}: "{{status}}"
+            """;
+
+    private static final String ASSERTIONS = "/requests/0/responseActions/assertions";
+
+    private static YamlDocument withCall(String template, String call) {
+        var suite = """
+                name: users
+                requests:
+                  - name: create
+                    responseActions:
+                      assertions:
+                        - template: temp-user
+                %s
+                """.formatted(call.indent(10));
+        return SuiteExpander.expand(suite, ORIGIN, only("temp-user", template), IncludeSource.NONE, PROTOCOLS);
+    }
+
+    private static Object assertionsOf(YamlDocument document) {
+        var request = (Map<?, ?>) ((List<?>) ((Map<?, ?>) document.root()).get("requests")).getFirst();
+        return ((Map<?, ?>) request.get("responseActions")).get("assertions");
+    }
+
+    private static Map<String, Object> status(Object expected) {
+        return Map.of("a", "${response.statusCode}", "func", "matchesShape", "b", expected);
+    }
+
+    @Test
+    void expand_rewritesAShortAssertionOfATemplateAndPlacesItThere() {
+        // when
+        var result = withCall("assertions:\n  - ${response.statusCode}: 201\n", "");
+
+        // then
+        assertThat(assertionsOf(result)).isEqualTo(List.of(status(new BigDecimal("201"))));
+        assertThat(result.positions().at(ASSERTIONS + "/0/a"))
+                .hasValue(new SourcePosition(2, 5)
+                        .inFile(TEMPLATE_ORIGIN)
+                        .via(TemplateExpander.USED, new SourcePosition(6, 11)));
+    }
+
+    @Test
+    void expand_rewritesAShortAssertionWithAPlaceholderInItsKey() {
+        // given
+        var template = "args:\n  field:\nassertions:\n  - ${response.json.$.{{field}}}: 201\n";
+
+        // when / then
+        assertThat(assertionsOf(withCall(template, "args:\n  field: code")))
+                .isEqualTo(List.of(
+                        Map.of("a", "${response.json.$.code}", "func", "matchesShape", "b", new BigDecimal("201"))));
+    }
+
+    @Test
+    void expand_mergesOtherKeysOfACallIntoAShortAssertion() {
+        // when / then
+        assertThat(assertionsOf(withCall(CREATED, "severity: WARN")))
+                .isEqualTo(List.of(Map.of(
+                        "a",
+                        "${response.statusCode}",
+                        "func",
+                        "matchesShape",
+                        "b",
+                        new BigDecimal("201"),
+                        "severity",
+                        "WARN")));
+    }
+
+    @Test
+    void expand_overridesAShortAssertionsValueByRepeatingItsKey() {
+        // when / then
+        assertThat(assertionsOf(withCall(CREATED, "${response.statusCode}: 204")))
+                .isEqualTo(List.of(status(new BigDecimal("204"))));
+    }
+
+    @Test
+    void expand_rejectsOverridingAShortAssertionWithB() {
+        // when / then
+        assertThatThrownBy(() -> withCall("assertions:\n  - ${response.statusCode}: 201\n", "b: 204"))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(TEMPLATE_ORIGIN + ": ")
+                .hasMessageContaining("'${response.statusCode}'")
+                .hasMessageContaining("'b'")
+                .hasMessageContaining("line 2, column 5, used at " + ORIGIN + " line 6, column 11");
+    }
+
+    @Test
+    void expand_rewritesShortAssertionsOfACaseAndOfAnIncludedFile() {
+        // given
+        var suite = """
+                name: users
+                requests:
+                  - name: create
+                    cases:
+                      - name: created
+                        responseActions:
+                          assertions: !include checks.yaml
+                """;
+
+        // when
+        var result = SuiteExpander.expand(
+                suite,
+                ORIGIN,
+                TemplateSource.NONE,
+                (path, from) -> new SourceDocument("- ${response.statusCode}: 201\n", USER_ORIGIN),
+                PROTOCOLS);
+
+        // then
+        assertThat(assertionsOf(result)).isEqualTo(List.of(status(new BigDecimal("201"))));
+    }
+
+    @Test
+    void expand_checksThePatternsOfAShortAssertionWhereTheyWereWritten() {
+        // when / then
+        assertThatThrownBy(() -> withCall("assertions:\n  - ${response.json.$}:\n      id: !each []\n", ""))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith(TEMPLATE_ORIGIN + ": ")
+                .hasMessageContaining("'!each'")
+                .hasMessageContaining("line 3, column 7");
     }
 }

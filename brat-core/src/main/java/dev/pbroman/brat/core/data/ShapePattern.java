@@ -7,6 +7,8 @@
  */
 package dev.pbroman.brat.core.data;
 
+import java.util.Map;
+
 import org.apache.commons.lang3.Strings;
 
 /**
@@ -28,10 +30,13 @@ public record ShapePattern(Kind kind, Object content) {
     /** The func whose {@code b} may hold patterns. */
     public static final String MATCHES_SHAPE = "matchesShape";
 
-    /** The key of the func's name, where an {@code !is} holds a mapping. */
+    /** The key of the func's name, in the long form of a func in an {@code !is}. */
     public static final String FUNC_KEY = "func";
 
-    /** The key of the func's arguments, where an {@code !is} holds a mapping. */
+    /** The key of what the func compares with, in the long form of a func in an {@code !is}. */
+    public static final String B_KEY = "b";
+
+    /** The key of the func's arguments, in the long form of a func in an {@code !is}. */
     public static final String ARGS_KEY = "args";
 
     /** What ends the key of a field that a shape allows to be missing: {@code nickname?}. */
@@ -72,6 +77,17 @@ public record ShapePattern(Kind kind, Object content) {
      */
     public static String fieldOf(String key) {
         return Strings.CS.removeEnd(key, OPTIONAL_SUFFIX);
+    }
+
+    /**
+     * Whether a mapping in an {@code !is} is the long form of a func, {@code {func: isCloseTo, b: 5, args: …}},
+     * rather than the short one, whose one key is the func's name: {@code {greaterThan: 18}}.
+     *
+     * @param written the mapping as written; must not be {@code null}
+     * @return whether it holds any of {@value #FUNC_KEY}, {@value #B_KEY} and {@value #ARGS_KEY}
+     */
+    public static boolean isLongForm(Map<?, ?> written) {
+        return written.containsKey(FUNC_KEY) || written.containsKey(B_KEY) || written.containsKey(ARGS_KEY);
     }
 
     /**

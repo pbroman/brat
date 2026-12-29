@@ -177,26 +177,30 @@ final class ShapeMatcher {
 
     /** Asks one value func about a value, or answers for it where null is concerned. */
     private List<Difference> ask(ValueFunc func, Object value, String path) {
-        var notMet = List.<Difference>of(new NotMet(path, func.toString(), value));
         var name = FuncName.parse(func.name());
         try {
             if (name.names(IS_NULL)) {
                 rejectUnknownArgs(func.args(), "the func '" + IS_NULL + "'");
-                return (value == null) == name.negated() ? notMet : List.of();
+                return (value == null) == name.negated() ? notMet(func, value, path) : List.of();
             }
             if (value == null) {
-                return notMet;
+                return notMet(func, null, path);
             }
-            var result = valueFuncs.resolve(new Condition(func.name(), value, null, func.requiredArgs()));
+            var result = valueFuncs.resolve(new Condition(func.name(), value, func.requiredB(), func.requiredArgs()));
             if (result.passed()) {
                 return List.of();
             }
-            return result.differences().isEmpty() ? notMet : below(path, result.differences());
+            return result.differences().isEmpty() ? notMet(func, value, path) : below(path, result.differences());
         } catch (BratException e) {
             throw new BratException(path + ": " + e.getMessage(), e);
         } catch (RuntimeException e) {
             throw new BratException(path + ": " + FailureMessages.causeOf(e, "The func '" + func.name() + "'"), e);
         }
+    }
+
+    /** Built only for a value that fails: writing out what a func compares with can cost more than asking it. */
+    private static List<Difference> notMet(ValueFunc func, Object value, String path) {
+        return List.of(new NotMet(path, func.toString(), value));
     }
 
     /** The differences a value func reported, whose paths begin at the value it was given, as seen from {@code a}. */
@@ -238,6 +242,18 @@ final class ShapeMatcher {
         };
     }
 
+    /** A value a func compares with. As in {@link #inShort}, text is quoted but not escaped. */
+    private static String inFull(Object value) {
+        return switch (value) {
+            case Map<?, ?> map ->
+                map.entrySet().stream()
+                        .map(entry -> entry.getKey() + "=" + inFull(entry.getValue()))
+                        .collect(Collectors.joining(", ", "{", "}"));
+            case List<?> list -> list.stream().map(ShapeMatcher::inFull).collect(Collectors.joining(", ", "[", "]"));
+            case null, default -> inShort(value);
+        };
+    }
+
     private static List<?> entries(ShapePattern pattern) {
         return (List<?>) pattern.content();
     }
@@ -253,14 +269,20 @@ final class ShapeMatcher {
      * One func an {@code !is} names.
      *
      * @param name its name as written
+     * @param hasB whether it was given something to compare with
+     * @param b what it compares with; {@code null} for nothing, and for a token that resolved to {@code null}
      * @param args its arguments as text; one that resolved to {@code null} is held as {@code null}
      */
-    private record ValueFunc(String name, Map<String, String> args) {
+    private record ValueFunc(String name, boolean hasB, Object b, Map<String, String> args) {
 
-        /** Reads a func's name, or a mapping of {@code func} and {@code args}. */
+        /** Reads a func's name, or a mapping in the short form or the long one. */
         static ValueFunc of(Object written) {
             if (!(written instanceof Map<?, ?> map)) {
-                return new ValueFunc((String) written, Map.of());
+                return new ValueFunc((String) written, false, null, Map.of());
+            }
+            if (!ShapePattern.isLongForm(map)) {
+                var only = map.entrySet().iterator().next();
+                return new ValueFunc(String.valueOf(only.getKey()), true, only.getValue(), Map.of());
             }
             var args = new LinkedHashMap<String, String>();
             if (map.get(ShapePattern.ARGS_KEY) instanceof Map<?, ?> writtenArgs) {
@@ -268,7 +290,19 @@ final class ShapeMatcher {
                     args.put(String.valueOf(arg.getKey()), Objects.toString(arg.getValue(), null));
                 }
             }
-            return new ValueFunc((String) map.get(ShapePattern.FUNC_KEY), args);
+            return new ValueFunc(
+                    (String) map.get(ShapePattern.FUNC_KEY),
+                    map.containsKey(ShapePattern.B_KEY),
+                    map.get(ShapePattern.B_KEY),
+                    args);
+        }
+
+        /** What it compares with, {@code null} if it was given nothing; one that resolved to null is an error. */
+        Object requiredB() {
+            if (hasB) {
+                Require.nonNull(b, String.format("What the func '%s' compares with resolved to null", name));
+            }
+            return b;
         }
 
         /** The arguments, once each is known to have a value. */
@@ -281,7 +315,7 @@ final class ShapeMatcher {
 
         @Override
         public String toString() {
-            var written = ShapePattern.Kind.IS.tag() + " " + name;
+            var written = ShapePattern.Kind.IS.tag() + " " + name + (hasB ? " " + inFull(b) : "");
             return args.isEmpty() ? written : written + " " + args;
         }
     }

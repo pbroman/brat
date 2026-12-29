@@ -397,6 +397,120 @@ class ShapeConditionResolverRuleTest {
         assertThat(differences(is("nubmer"), null)).containsExactly(new NotMet("$", "!is nubmer", null));
     }
 
+    // ---------- what a func compares with ----------
+
+    static Stream<Arguments> comparisons() {
+        return Stream.of(
+                Arguments.of(map("greaterThan", 18), 19, 18, "!is greaterThan 18"),
+                Arguments.of(map("greaterThan", 18), "19", "18", "!is greaterThan 18"),
+                Arguments.of(map("notEqualTo", "x"), "y", "x", "!is notEqualTo \"x\""),
+                Arguments.of(map("startsWith", "ORD-"), "ORD-1", "X", "!is startsWith \"ORD-\""),
+                Arguments.of(
+                        map("contains", "admin"), List.of("admin", "dev"), List.of("dev"), "!is contains \"admin\""),
+                Arguments.of(map("oneOf", Arrays.asList("a", 1)), "a", "b", "!is oneOf [\"a\", 1]"),
+                Arguments.of(
+                        map("contains", map("sku", "a", "n", 1)),
+                        List.of(map("sku", "a", "n", 1)),
+                        List.of(),
+                        "!is contains {sku=\"a\", n=1}"),
+                Arguments.of(map("func", "isGreaterThan", "b", 18), 19, 5, "!is isGreaterThan 18"),
+                Arguments.of(
+                        map("func", "isCloseTo", "b", new BigDecimal("1E+1"), "args", map("offset", "0.5")),
+                        10.25,
+                        11,
+                        "!is isCloseTo 10 {offset=0.5}"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("comparisons")
+    void resolve_asksAFuncWithWhatItComparesWith(Object func, Object matching, Object other, String expectation) {
+        // when / then
+        assertThat(differences(map("v", is(func)), map("v", matching))).isEmpty();
+        assertThat(differences(map("v", is(func)), map("v", other)))
+                .containsExactly(new NotMet("$.v", expectation, other));
+    }
+
+    @Test
+    void resolve_handsOverWhatAFuncComparesWithAsItIs() {
+        // given
+        var structure = map("sku", List.of(1, "a"));
+
+        // when
+        result(is(map("isRecorded", structure)), 7);
+        result(is(map("func", "isRecorded", "b", 5, "args", map("x", 1))), 7);
+
+        // then
+        assertThat(seen).extracting(Condition::getB).containsExactly(structure, 5);
+        assertThat(seen).extracting(Condition::getArgs).containsExactly(Map.of(), Map.of("x", "1"));
+    }
+
+    @Test
+    void resolve_asksComparingFuncsOfAListInOrderToo() {
+        // given - greaterThan cannot take text, and is never asked about it
+        var shape = is(List.of("number", map("greaterThan", 18), map("lessThan", 65)));
+
+        // when / then
+        assertThat(differences(shape, 30)).isEmpty();
+        assertThat(differences(shape, 5)).containsExactly(new NotMet("$", "!is greaterThan 18", 5));
+        assertThat(differences(shape, 70)).containsExactly(new NotMet("$", "!is lessThan 65", 70));
+        assertThat(differences(shape, "abc")).containsExactly(new NotMet("$", "!is number", "abc"));
+    }
+
+    @Test
+    void resolve_putsTheDifferencesOfAStructuralComparisonUnderTheValue() {
+        // when / then - isEqualTo says itself what differed
+        assertThat(differences(map("v", is(map("equalTo", map("n", 1)))), map("v", map("n", 2))))
+                .extracting(Difference::path)
+                .containsExactly("$.v.n");
+    }
+
+    @Test
+    void resolve_doesNotEscapeTheTextAFuncComparesWith() {
+        // when / then - a secret holding a quote or a line break must still be found in it
+        assertThat(differences(is(map("equalTo", "a\"b\nc")), "x"))
+                .containsExactly(new NotMet("$", "!is equalTo \"a\"b\nc\"", "x"));
+    }
+
+    @Test
+    void resolve_neverAsksAComparingFuncAboutNull() {
+        // when / then - negated or not, and though a b that resolved to null is an error for any other value
+        assertThat(differences(is(map("notEqualTo", "x")), null))
+                .containsExactly(new NotMet("$", "!is notEqualTo \"x\"", null));
+        assertThat(differences(is(map("equalTo", null)), null)).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"matchesShape", "!matchesShape"})
+    void resolve_failsWhenWhatAFuncComparesWithIsNull(String func) {
+        // given - a token in it may resolve to null
+        for (var written : List.of(map("equalTo", null), map("func", "equalTo", "b", null))) {
+            var condition = new Condition(func, map("n", 5), map("n", is(written)));
+
+            // when / then
+            assertThatThrownBy(() -> rule.resolve(condition))
+                    .isInstanceOf(BratException.class)
+                    .hasMessageStartingWith("$.n: ")
+                    .hasMessageContaining("'equalTo'")
+                    .hasMessageContaining("null");
+        }
+    }
+
+    @Test
+    void resolve_failsForAValueAComparingFuncCannotTake() {
+        // when / then
+        assertThatThrownBy(() -> differences(map("n", is(map("greaterThan", 18))), map("n", "abc")))
+                .isInstanceOf(BratException.class)
+                .hasMessageStartingWith("$.n: ")
+                .hasMessageContaining("greaterThan");
+    }
+
+    @Test
+    void resolve_namesWhatAFuncComparesWithInAOneOf() {
+        // when / then
+        assertThat(differences(oneOf(null, is(map("greaterThan", 18))), 5))
+                .containsExactly(new NotMet("$", "one of null, !is greaterThan 18", 5));
+    }
+
     // ---------- !oneOf ----------
 
     @Test

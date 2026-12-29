@@ -3109,4 +3109,57 @@ class SuiteLoaderTest {
                 .hasMessageContaining("'!is'")
                 .hasMessageEndingWith("at line 8, column 11");
     }
+
+    // ---------- short assertions ----------
+
+    private static final String SHORT = """
+            name: users
+            requests:
+              - name: read
+                requestDefinition:
+                  url: http://x
+                responseActions:
+                  assertions:
+                    - ${response.statusCode}: 200
+                      severity: WARN
+                      chain:
+                        - func: isNotNull
+            """;
+
+    @Test
+    void load_bindsAShortAssertionAsItsLongForm() {
+        // when
+        var assertion = SuiteLoader.httpOnly()
+                .load(SHORT)
+                .requests()
+                .getFirst()
+                .responseActions()
+                .getAssertions()
+                .getFirst();
+
+        // then
+        assertThat(assertion.getA()).isEqualTo("${response.statusCode}");
+        assertThat(assertion.getFunc()).isEqualTo("matchesShape");
+        assertThat(assertion.getB()).isEqualTo(new BigDecimal("200"));
+        assertThat(assertion.getSeverity()).isEqualTo(AssertionSeverity.WARN);
+        assertThat(assertion.getChain()).hasSize(1);
+    }
+
+    @Test
+    void expand_printsAShortAssertionInItsLongForm() {
+        // when / then
+        assertThat(SuiteLoader.httpOnly().expand(SHORT, null, TemplateSource.NONE))
+                .contains("func: matchesShape")
+                .contains("b: 200")
+                .doesNotContain("${response.statusCode}\": ", "${response.statusCode}: ");
+    }
+
+    @Test
+    void load_rejectsTheShortFormWhereNoAssertionStands() {
+        // when / then
+        assertThatThrownBy(() -> SuiteLoader.httpOnly().load("name: users\nskipCondition:\n  ${env.stage}: prod\n"))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("Unknown key '${env.stage}'")
+                .hasMessageEndingWith("at line 3, column 3");
+    }
 }
