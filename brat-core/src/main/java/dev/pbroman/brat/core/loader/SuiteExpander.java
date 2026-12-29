@@ -51,7 +51,8 @@ final class SuiteExpander {
      * be a mapping; its template calls are expanded by {@link TemplateExpander#expand}; its {@code defaults:}
      * blocks are applied by {@link SuiteDefaults#apply}. The result then holds no key and no marker that only
      * the loader reads: no {@code template}, call {@code args} or {@code defaults} key where those steps look
-     * for one, and no {@code !remove} and no unquoted placeholder anywhere. Its patterns stand where
+     * for one, and no {@code !remove} and no unquoted placeholder anywhere. Its short assertions are in their long
+     * form, as {@link ShortAssertions#rewrite} writes them. Its patterns stand where
      * {@link ShapePatternChecks#check} allows one, and hold what it allows.
      * <p>
      * Nothing is bound and nothing {@code SuiteChecks} checks is checked: a key binding does not know, a
@@ -72,7 +73,8 @@ final class SuiteExpander {
      *         mapping, saying a suite document must be one; as {@link TemplateExpander#expand} and
      *         {@link SuiteDefaults#apply} say; at a {@code !remove} that no merge consumed, saying it found
      *         nothing to remove; and at an unquoted placeholder left in the suite, saying it is a template
-     *         placeholder and this file is not a template; and at a pattern as {@link ShapePatternChecks#check} says
+     *         placeholder and this file is not a template; at a short assertion as {@link ShortAssertions#rewrite}
+     *         says; and at a pattern as {@link ShapePatternChecks#check} says
      */
     static YamlDocument expand(
             String yaml,
@@ -96,7 +98,8 @@ final class SuiteExpander {
             var match = unquoted.get();
             throw LoaderErrors.notATemplate(origin, document, match.pointer(), String.valueOf(match.value()));
         }
-        ShapePatternChecks.check(document, origin);
-        return document;
+        var rewritten = ShortAssertions.rewrite(document, origin);
+        ShapePatternChecks.check(rewritten, origin);
+        return rewritten;
     }
 }

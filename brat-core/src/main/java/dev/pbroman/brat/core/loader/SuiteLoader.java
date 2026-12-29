@@ -67,8 +67,9 @@ import static dev.pbroman.brat.core.util.Constants.HTTP;
  *   <li><strong>apply {@code defaults:}</strong>, merging each block into the request definitions it
  *       covers and removing it, the index placing each inherited value where it was written;</li>
  *   <li><strong>reject an unconsumed {@code !remove}</strong> — one no merge found a key for — and an
- *       unquoted placeholder left in the suite, and check that each pattern stands in the {@code b} of
- *       {@value ShapePattern#MATCHES_SHAPE} and holds what its kind takes;</li>
+ *       unquoted placeholder left in the suite, put each short assertion
+ *       (<code>${response.statusCode}: 201</code>) in its long form, and check that each pattern stands in the
+ *       {@code b} of {@value ShapePattern#MATCHES_SHAPE} and holds what its kind takes;</li>
  *   <li><strong>bind</strong> the tree to {@link Suite} with Jackson, rejecting a key it does not
  *       know and a value of the wrong shape;</li>
  *   <li><strong>check addressability</strong> — names, uniqueness, and the rules a path depends on —
@@ -191,7 +192,9 @@ public final class SuiteLoader {
      *         <code>{{</code> in it; one whose file {@code includes} cannot read; and a file that is not valid
      *         YAML, is empty, too large or holds a tag other than a pattern's, naming the file and where it was
      *         included. A pattern ({@code !is}, {@code !any}, {@code !each}, {@code !oneOf}) anywhere but in the
-     *         {@code b} of {@value ShapePattern#MATCHES_SHAPE}, or holding what its kind does not take. Also if
+     *         {@code b} of {@value ShapePattern#MATCHES_SHAPE}, or holding what its kind does not take. An assertion
+     *         with two keys that hold <code>${</code>, one beside {@code a}, {@code func} or {@code b}, or one whose
+     *         value is {@code null} or left out. Also if
      *         {@code templates} or {@code includes} is {@code null}
      */
     public Suite load(String yaml, String origin, TemplateSource templates, IncludeSource includes) {
@@ -243,7 +246,8 @@ public final class SuiteLoader {
      *         source throws, each as described there. An {@code !include} without a path, or with <code>${</code>
      *         or <code>{{</code> in it; one whose file {@code includes} cannot read; and a file that is not valid
      *         YAML, is empty, too large or holds a tag other than a pattern's, naming the file and where it was
-     *         included. A pattern that is misplaced, or holds what its kind does not take, as described there. Also
+     *         included. A pattern that is misplaced, or holds what its kind does not take, and a short assertion that
+     *         cannot be put in its long form, as described there. Also
      *         if {@code templates} or {@code includes} is {@code null}
      */
     public String expand(String yaml, String origin, TemplateSource templates, IncludeSource includes) {

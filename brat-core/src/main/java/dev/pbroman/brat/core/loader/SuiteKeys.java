@@ -67,6 +67,9 @@ public final class SuiteKeys {
     /** The discriminator of a condition or an assertion: the func it applies. */
     public static final String FUNC = "func";
 
+    /** The first operand of a condition or an assertion. */
+    public static final String A = "a";
+
     /** The second operand of a condition or an assertion. */
     public static final String B = "b";
 
