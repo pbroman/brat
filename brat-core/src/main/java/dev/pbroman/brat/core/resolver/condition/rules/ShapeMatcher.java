@@ -177,26 +177,30 @@ final class ShapeMatcher {
 
     /** Asks one value func about a value, or answers for it where null is concerned. */
     private List<Difference> ask(ValueFunc func, Object value, String path) {
-        var notMet = List.<Difference>of(new NotMet(path, func.toString(), value));
         var name = FuncName.parse(func.name());
         try {
             if (name.names(IS_NULL)) {
                 rejectUnknownArgs(func.args(), "the func '" + IS_NULL + "'");
-                return (value == null) == name.negated() ? notMet : List.of();
+                return (value == null) == name.negated() ? notMet(func, value, path) : List.of();
             }
             if (value == null) {
-                return notMet;
+                return notMet(func, null, path);
             }
             var result = valueFuncs.resolve(new Condition(func.name(), value, func.requiredB(), func.requiredArgs()));
             if (result.passed()) {
                 return List.of();
             }
-            return result.differences().isEmpty() ? notMet : below(path, result.differences());
+            return result.differences().isEmpty() ? notMet(func, value, path) : below(path, result.differences());
         } catch (BratException e) {
             throw new BratException(path + ": " + e.getMessage(), e);
         } catch (RuntimeException e) {
             throw new BratException(path + ": " + FailureMessages.causeOf(e, "The func '" + func.name() + "'"), e);
         }
+    }
+
+    /** Built only for a value that fails: writing out what a func compares with can cost more than asking it. */
+    private static List<Difference> notMet(ValueFunc func, Object value, String path) {
+        return List.of(new NotMet(path, func.toString(), value));
     }
 
     /** The differences a value func reported, whose paths begin at the value it was given, as seen from {@code a}. */
