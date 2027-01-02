@@ -10,7 +10,7 @@ requests:
   - name: get a token
     phase: setup
     skipCondition:                                # vars.accessToken=… at launch skips the login
-      a: "${vars.accessToken}"
+      a: "${vars.accessToken:-}"
       func: isNotBlank
     auth:
       type: none                                  # the login must not send the token it fetches
