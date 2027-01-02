@@ -43,8 +43,8 @@ public final class Selector {
     }
 
     /**
-     * This selector, also selecting by {@code paths}: each a path as a report prints it, the root suite's
-     * name first. A path naming a request selects it; one naming a suite selects what is
+     * This selector, also selecting by {@code paths}: each a path as a report prints it, with or
+     * without the root suite's name before it. A path naming a request selects it; one naming a suite selects what is
      * beneath it. How a path is matched is part of planning, which the {@link RunPlan} records.
      *
      * @param paths the paths to add, as written; must not be {@code null} nor hold {@code null}. A path

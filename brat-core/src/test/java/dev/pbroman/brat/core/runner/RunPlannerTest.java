@@ -426,12 +426,77 @@ class RunPlannerTest {
                         "'hapy path'", "'order api'", "log in", "log out", "happy path", "refusals", "checkout [visa]");
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "log in",
+                "happy path",
+                "happy path/read it back",
+                "refusals/create refuses",
+                "refusals/create refuses [empty]",
+                "checkout/pay"
+            })
+    void plan_selectsTheSameWithoutTheRootsNameAsWithIt(String path) {
+        // when
+        var without = RunPlanner.plan(Selector.ALL.selecting(path), SUITE);
+        var with = RunPlanner.plan(Selector.ALL.selecting(ROOT + "/" + path), SUITE);
+
+        // then
+        assertThat(selected(without)).isNotEmpty().isEqualTo(selected(with));
+    }
+
+    /** A root holding a suite of its own name, which holds a request the root has too. */
+    private static final Suite NAMESAKE = SuiteLoader.httpOnly().load("""
+            name: orders
+            requests:
+              - name: create
+                requestDefinition: {url: http://x}
+            subSuites:
+              - name: orders
+                requests:
+                  - name: create
+                    requestDefinition: {url: http://x}
+                  - name: read
+                    requestDefinition: {url: http://x}
+            """);
+
     @Test
-    void plan_throwsForAFirstSegmentThatIsNotTheRootsNameNamingTheRoot() {
+    void plan_matchesFromTheRootFirstWhenASuiteInItHasItsName() {
+        // when
+        var root = RunPlanner.plan(Selector.ALL.selecting("orders"), NAMESAKE);
+        var request = RunPlanner.plan(Selector.ALL.selecting("orders/create"), NAMESAKE);
+
+        // then
+        assertThat(selected(root)).containsExactly("orders/create", "orders/orders/create", "orders/orders/read");
+        assertThat(selected(request)).containsExactly("orders/create");
+    }
+
+    @Test
+    void plan_matchesFromWhatTheRootHoldsWhenTheRootsNameLeadsNowhere() {
+        // when
+        var plan = RunPlanner.plan(Selector.ALL.selecting("orders/read"), NAMESAKE);
+
+        // then
+        assertThat(selected(plan)).containsExactly("orders/orders/read");
+    }
+
+    @Test
+    void plan_reportsAPathBeginningWithTheRootsNameAsMatchedFromTheRoot() {
         // when / then
-        assertThatThrownBy(() -> RunPlanner.plan(Selector.ALL.selecting("orders/happy path"), SUITE))
+        assertThatThrownBy(() -> RunPlanner.plan(Selector.ALL.selecting("orders/delete"), NAMESAKE))
                 .isInstanceOf(BratException.class)
-                .hasMessageContainingAll("'orders'", "'order api'");
+                .hasMessage("The path 'orders/delete' matches nothing: 'orders' has no request or suite named"
+                        + " 'delete'. It holds: create, orders");
+    }
+
+    @Test
+    void plan_throwsForAFirstSegmentTheRootDoesNotHoldSayingWhatItHolds() {
+        // when / then
+        assertThatThrownBy(() -> RunPlanner.plan(Selector.ALL.selecting("hapy path/read it back"), SUITE))
+                .isInstanceOf(BratException.class)
+                .hasMessage("The path 'hapy path/read it back' matches nothing: 'order api' has no request or suite"
+                        + " named 'hapy path'. It holds: log in, happy path, refusals, checkout [visa],"
+                        + " checkout [paypal], log out");
     }
 
     @Test
