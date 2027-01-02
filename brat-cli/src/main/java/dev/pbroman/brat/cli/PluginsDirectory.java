@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.jar.JarFile;
 
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.runner.Brat;
@@ -44,13 +45,15 @@ final class PluginsDirectory implements AutoCloseable {
      * Opens the jars of a directory: every file directly in it whose name ends in {@code .jar}, in the order
      * of their names. Anything else in it, subdirectories included, is ignored.
      * <p>
-     * No plugin is loaded, and no jar read, until something is looked up through {@link #classLoader()}.
+     * Each jar is checked to be readable, and no plugin is loaded until something is looked up through
+     * {@link #classLoader()}.
      *
      * @param directory the directory, relative to the working directory or absolute; {@code null} for none,
      *        which gives a classloader that sees exactly what BRAT's own does
      * @return the opened directory, to be closed by the caller
      * @throws BratException naming {@code directory}, if it does not exist, is not a directory, cannot be
-     *         read, or holds no jar
+     *         read, or holds no jar; or naming the jar, if one cannot be read as a jar, such as a damaged or
+     *         an empty file
      */
     static PluginsDirectory open(Path directory) {
         return new PluginsDirectory(directory == null ? new URL[0] : jarsIn(directory));
@@ -77,6 +80,7 @@ final class PluginsDirectory implements AutoCloseable {
         jars.sort(Comparator.naturalOrder());
         var urls = new URL[jars.size()];
         for (int i = 0; i < urls.length; i++) {
+            requireReadable(jars.get(i));
             urls[i] = urlOf(jars.get(i));
         }
         return urls;
@@ -84,6 +88,15 @@ final class PluginsDirectory implements AutoCloseable {
 
     private static boolean isJar(Path file) {
         return file.toString().endsWith(JAR_SUFFIX) && Files.isRegularFile(file);
+    }
+
+    private static void requireReadable(Path jar) {
+        // A classloader skips a file it cannot open as a jar, and its plugins would be missing without a word.
+        try {
+            new JarFile(jar.toFile()).close();
+        } catch (IOException e) {
+            throw new BratException("The plugin jar '" + jar + "' could not be read: " + e.getMessage(), e);
+        }
     }
 
     private static URL urlOf(Path jar) {

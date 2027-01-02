@@ -62,8 +62,8 @@ import picocli.CommandLine.Spec;
  * <strong>Plugins.</strong> {@code --plugins-dir <dir>} names a directory, relative to the working directory or
  * absolute, whose jars are searched for plugins, as {@link PluginsDirectory} says. It is given at most once;
  * without it, only what the command itself holds is used, and no directory is looked for. A directory that is
- * missing or holds no jar, and a plugin that cannot be loaded, exit {@code 2} before anything is printed on
- * stdout, with {@code --dry-run} too.
+ * missing or holds no jar, a damaged jar, and a plugin that cannot be loaded, exit {@code 2} before anything is
+ * printed on stdout, with {@code --dry-run} too.
  * <p>
  * <strong>Which requests run.</strong> {@code --select}, {@code --tag} and {@code --exclude-tag} each repeat,
  * and are what a {@link Selector} is given: the paths, the tags, and the excluded tags. With none of them
