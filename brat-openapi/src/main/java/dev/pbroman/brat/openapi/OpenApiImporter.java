@@ -213,7 +213,7 @@ public final class OpenApiImporter {
      *   <li>{@code oauth2} with a client-credentials flow: {@code bearer} with {@code ${vars.accessToken}},
      *       set by a setup request named {@code get a token}, the first request of the suite. It is
      *       skipped when the run starts with a token already there — {@code skipCondition}
-     *       {@code ${vars.accessToken}} {@code isNotBlank}, with a comment saying so — so a launch passing
+     *       {@code ${vars.accessToken:-}} {@code isNotBlank}, with a comment saying so — so a launch passing
      *       {@code vars.accessToken} sends that token instead of fetching one. It carries
      *       {@code type: none}, posts a {@code form} of {@code grant_type: client_credentials},
      *       {@code client_id: ${env.clientId}}, {@code client_secret: ${secrets.clientSecret}} and

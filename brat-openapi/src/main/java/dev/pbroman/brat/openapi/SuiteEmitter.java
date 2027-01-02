@@ -756,7 +756,8 @@ final class SuiteEmitter {
                     "    skipCondition:",
                     "skipped when a token is handed over (vars." + YamlText.commentText(request.accessTokenVar())
                             + ")");
-            lines.add("      a: " + YamlText.scalar("${vars." + request.accessTokenVar() + "}"));
+            // An empty fallback, since a var that is not set logs a warning, and it is not set on an ordinary run.
+            lines.add("      a: " + YamlText.scalar("${vars." + request.accessTokenVar() + ":-}"));
             lines.add("      func: isNotBlank");
             lines.add("    auth:");
             lines.add("      type: none", "the token request must not send the token it fetches");
