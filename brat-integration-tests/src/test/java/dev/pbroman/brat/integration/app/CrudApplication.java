@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -103,6 +104,16 @@ public class CrudApplication {
     private static final Map<String, Account> ACCOUNTS = Map.of(
             "admin", new Account("admin", "admin-password", "admin-token", "admin-api-key", true),
             "reader", new Account("reader", "reader-password", "reader-token", "reader-api-key", false));
+
+    /**
+     * Runs the server on its own, for trying it by hand: on port 8080, or the one {@code server.port} names, with
+     * Swagger UI at {@code /swagger-ui.html} and the OpenAPI spec at {@code /v3/api-docs}.
+     *
+     * @param args Spring Boot's own arguments, such as {@code --server.port=9090}
+     */
+    public static void main(String[] args) {
+        SpringApplication.run(CrudApplication.class, args);
+    }
 
     // --- users ---
 

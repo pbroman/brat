@@ -27,6 +27,8 @@
         <maven.deploy.skip>true</maven.deploy.skip>
         <!-- Spring Boot 4 rather than 3 so this module carries one Jackson line (3.x) instead of two. -->
         <spring.boot.version>4.2.1</spring.boot.version>
+        <springdoc.version>3.3.1</springdoc.version>
+        <exec.plugin.version>3.8.0</exec.plugin.version>
     </properties>
 
     <!--
@@ -83,6 +85,13 @@
             <artifactId>spring-boot-starter-web</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Swagger UI and the OpenAPI spec of the server under test, for trying it by hand. -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
+            <scope>test</scope>
+        </dependency>
         <!-- A suite run as JUnit tests, against the server a @SpringBootTest started - the way a user
              tests their own app. Spring's test support starts it; it never touches BRAT. -->
         <dependency>
@@ -118,5 +127,37 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <profiles>
+        <!-- Runs the server under test on its own, until Ctrl-C, from the repository root:
+                 mvn -q -pl brat-integration-tests -am test-compile -Pcrud
+             A profile bound to a phase, rather than a goal on the command line: with -am, a goal would run in
+             every module, and without it the modules this one needs would come from ~/.m2. -->
+        <profile>
+            <id>crud</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>${exec.plugin.version}</version>
+                        <executions>
+                            <execution>
+                                <id>crud</id>
+                                <phase>test-compile</phase>
+                                <goals>
+                                    <goal>java</goal>
+                                </goals>
+                                <configuration>
+                                    <mainClass>dev.pbroman.brat.integration.app.CrudApplication</mainClass>
+                                    <classpathScope>test</classpathScope>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 
 </project>
