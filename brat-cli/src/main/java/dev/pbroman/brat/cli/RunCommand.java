@@ -173,9 +173,9 @@ final class RunCommand implements Callable<Integer> {
     @Option(
             names = "--select",
             paramLabel = "<path>",
-            description = "Run only this request, or this suite's requests: its path as the report shows it, the"
-                    + " root suite's name first, such as \"orders/refusals\". Repeatable. The setup and teardown"
-                    + " of the suites around it run too. --dry-run=paths prints the paths.")
+            description = "Run only this request, or this suite's requests: its path as the report shows"
+                    + " it, with or without the root suite's name, such as \"refusals/no body\". Repeatable."
+                    + " The setup and teardown of the suites around it run too. --dry-run=paths prints the paths.")
     private List<String> selected = new ArrayList<>();
 
     @Option(

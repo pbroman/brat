@@ -52,14 +52,15 @@ public final class RunPlanner {
     /**
      * Resolves a selector against one suite: which of its requests a run executes.
      * <p>
-     * <strong>Matching a path.</strong> A path is split into segments at each {@code /}, the reverse of how
-     * a run builds a request's path. The first must be
-     * the root suite's name. Each further one is looked up among the requests and sub-suites of every node
-     * the previous segment matched: it matches the one named exactly that, or, when none is, every one named
-     * that followed by {@link Constants#CASE_NAME_OPEN}, anything, and
-     * {@link Constants#CASE_NAME_CLOSE} — the cases written under that name. A
-     * segment matches a whole name, never a part of one; a request has nothing beneath it; an empty segment,
-     * from a leading, trailing or doubled {@code /}, matches nothing.
+     * <strong>Matching a path.</strong> A path is split into segments at each {@code /}, the reverse of how a run
+     * builds a request's path. It may begin with the root suite's name or leave it out: where the first segment is
+     * that name, the path is matched from the root, and only if it then matches nothing, or where the first
+     * segment is another name, from what the root suite holds, as if the name stood before it. Each segment after
+     * the root's is looked up among the requests and sub-suites of every node the previous segment matched: it
+     * matches the one named exactly that, or, when none is, every one named that followed by {@link
+     * Constants#CASE_NAME_OPEN}, anything, and {@link Constants#CASE_NAME_CLOSE} — the cases written under that
+     * name. A segment matches a whole name, never a part of one; a request has nothing beneath it; an empty
+     * segment, from a leading, trailing or doubled {@code /}, matches nothing.
      * <p>
      * <strong>What is selected.</strong>
      * <ul>
@@ -94,8 +95,9 @@ public final class RunPlanner {
      *           <li>a path matches nothing. For the first such path in {@link Selector#paths}' order, the message
      *               quotes its first segment that matched nothing and the path of the node above it, and lists
      *               the names of the requests and sub-suites that node holds, in the run's order — for the
-     *               first such node in the run's order, when the segment before matched several. A first
-     *               segment that is not the root's name is reported with the root's name;</li>
+     *               first such node in the run's order, when the segment before matched several. A path
+     *               beginning with the root's name is reported as matched from the root, any other as matched
+     *               from what the root holds;</li>
      *           <li>a tag that none of {@link RunPlan#taggableRequests} carries, the first in {@link Selector#tags}'
      *               order, quoted.
      *               An excluded tag no request carries is not an error: {@link RunPlan#unmatchedExcludedTags}
@@ -132,41 +134,66 @@ public final class RunPlanner {
     /** A node of the tree with its path: a suite, or a request when {@code request} is set. */
     private record Node(String path, Suite suite, Request request) {}
 
+    /** What a path leads to: the nodes it ends on, or, when a segment matched nothing, the error saying so. */
+    private record Match(List<Node> nodes, String problem) {
+
+        boolean found() {
+            return problem == null;
+        }
+    }
+
     /**
-     * Matches one path, segment by segment, recording what it ends on.
+     * Matches one path, with or without the root's name before it, recording what it ends on.
      *
      * @param path the path
      * @throws BratException if a segment matches nothing
      */
     private void match(String path) {
         var segments = SuitePathUtils.segments(path);
-        var root = SuitePathUtils.root(suite);
-        if (!segments.getFirst().equals(root)) {
-            throw new BratException(String.format(
-                    "The path '%s' matches nothing: the suite is named '%s', not '%s'",
-                    path, root, segments.getFirst()));
+        var namesRoot = segments.getFirst().equals(SuitePathUtils.root(suite));
+        var match = descend(path, namesRoot ? segments.subList(1, segments.size()) : segments);
+        if (namesRoot && !match.found()) {
+            // A node directly in the root may share the root's name.
+            var withoutRoot = descend(path, segments);
+            match = withoutRoot.found() ? withoutRoot : match;
         }
-        var current = List.of(new Node(root, suite, null));
-        for (var segment : segments.subList(1, segments.size())) {
-            var next = new ArrayList<Node>();
-            for (var node : current) {
-                next.addAll(childrenMatching(node, segment));
-            }
-            if (next.isEmpty()) {
-                var above = current.getFirst();
-                throw new BratException(String.format(
-                        "The path '%s' matches nothing: '%s' has no request or suite named '%s'. It holds: %s",
-                        path, above.path(), segment, holdings(above)));
-            }
-            current = next;
+        if (!match.found()) {
+            throw new BratException(match.problem());
         }
-        for (var node : current) {
+        for (var node : match.nodes()) {
             if (node.request() != null) {
                 matchedRequests.add(node.request());
             } else {
                 matchedSuites.add(node.suite());
             }
         }
+    }
+
+    /**
+     * Follows segments down from the root suite, one level each.
+     *
+     * @param path the path as written, for the error
+     * @param segments the names beneath the root
+     * @return where they lead
+     */
+    private Match descend(String path, List<String> segments) {
+        var current = List.of(new Node(SuitePathUtils.root(suite), suite, null));
+        for (var segment : segments) {
+            var next = new ArrayList<Node>();
+            for (var node : current) {
+                next.addAll(childrenMatching(node, segment));
+            }
+            if (next.isEmpty()) {
+                var above = current.getFirst();
+                return new Match(
+                        List.of(),
+                        String.format(
+                                "The path '%s' matches nothing: '%s' has no request or suite named '%s'. It holds: %s",
+                                path, above.path(), segment, holdings(above)));
+            }
+            current = next;
+        }
+        return new Match(current, null);
     }
 
     /**
