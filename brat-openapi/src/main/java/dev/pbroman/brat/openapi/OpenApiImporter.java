@@ -30,7 +30,8 @@ public final class OpenApiImporter {
      * {@link Scaffold#directory()}: the spec's {@code info.title} made into a file name, or
      * {@code imported} when there is no title or nothing of it is left. Its {@code name} is the title,
      * each {@code /} a space, or {@code imported}. The first line is a comment naming
-     * {@code sourceName} and the title.
+     * {@code sourceName} and the title. Where there are requests, the comment goes on to say that they are one per
+     * operation in the spec's order, neither ordered nor connected into a test suite, and what is left to do.
      * <p>
      * <strong>Requests.</strong> One per operation. An operation's first tag puts it in the sub-suite for
      * that tag as written, named by the tag; one without a tag, or whose first tag leaves no name, stays
@@ -136,7 +137,7 @@ public final class OpenApiImporter {
      *       with the comment {@code write the <media type> body here} and a note.</li>
      * </ul>
      * <p>
-     * <strong>The assertion.</strong> One: {@code ${response.statusCode}} {@code isEqualTo} the lowest
+     * <strong>The assertion.</strong> One, in the short form: {@code - ${response.statusCode}: 200}, the lowest
      * response code from {@code 200} to {@code 299} the operation documents. Without one — a range such as
      * {@code 2XX} is not a code — the request has no {@code responseActions}, and gets a comment and a
      * note.

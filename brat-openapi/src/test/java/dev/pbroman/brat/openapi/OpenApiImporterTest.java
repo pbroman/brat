@@ -9,6 +9,7 @@ package dev.pbroman.brat.openapi;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import dev.pbroman.brat.core.exception.BratException;
 import dev.pbroman.brat.core.secrets.FlatYamlLoader;
@@ -189,6 +190,28 @@ class OpenApiImporterTest {
         // then
         var first = suiteText(scaffold).lines().findFirst().orElseThrow();
         assertThat(first).startsWith("#").contains(SOURCE).contains("Orders API");
+    }
+
+    @Test
+    void scaffold_saysInTheHeaderThatTheRequestsAreNotYetATestSuite() {
+        // when
+        var scaffold = withPaths(GET_HEALTH);
+
+        // then
+        var header = suiteText(scaffold)
+                .lines()
+                .takeWhile(line -> line.startsWith("#"))
+                .collect(Collectors.joining(" "));
+        assertThat(header).contains("One request per operation", "the spec's order", "setVars");
+    }
+
+    @Test
+    void scaffold_saysNothingAboutRequestsWhenThereAreNone() {
+        // when
+        var scaffold = scaffold(HEAD + "paths: {}\n");
+
+        // then
+        assertThat(suiteText(scaffold)).doesNotContain("One request per operation");
     }
 
     @Test
@@ -1187,9 +1210,9 @@ class OpenApiImporterTest {
         var assertions = onlyRequest(scaffold).get("responseActions").get("assertions");
         assertThat(assertions).hasSize(1);
         var assertion = assertions.get(0);
-        assertThat(assertion.get("a").asString()).isEqualTo("${response.statusCode}");
-        assertThat(assertion.get("func").asString()).isEqualTo("isEqualTo");
-        assertThat(assertion.get("b").asInt()).isEqualTo(200);
+        assertThat(assertion.propertyNames()).containsExactly("${response.statusCode}");
+        assertThat(assertion.get("${response.statusCode}").isInt()).isTrue();
+        assertThat(assertion.get("${response.statusCode}").asInt()).isEqualTo(200);
     }
 
     @ParameterizedTest

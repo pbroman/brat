@@ -114,7 +114,8 @@ class ImportCommandTest {
                         "  wrote orders-api/orders-api.brat.yaml   (2 requests in 1 sub-suite, 1 setup request)",
                         "  wrote orders-api/local/env.yaml",
                         "  wrote orders-api/staging/env.yaml",
-                        "next: fill in orders-api.brat.yaml, local/env.yaml, set BRAT_SECRET_CLIENT_SECRET, then",
+                        "next: fill in orders-api.brat.yaml, local/env.yaml, set BRAT_SECRET_CLIENT_SECRET,"
+                                + " order and connect the requests, then",
                         "  brat run orders-api -e local",
                         "tip: with --response-schemas, the suite also checks response bodies against the spec");
         assertThat(temp.resolve("orders-api/orders-api.brat.yaml")).isRegularFile();
@@ -145,7 +146,7 @@ class ImportCommandTest {
                         "  wrote orders-api/local/env.yaml",
                         "  wrote orders-api/staging-server-reset-nightly/env.yaml",
                         "next: fill in orders-api.brat.yaml, local/env.yaml, set BRAT_SECRET_CLIENT_SECRET,"
-                                + " BRAT_SECRET_API_KEY, then",
+                                + " BRAT_SECRET_API_KEY, order and connect the requests, then",
                         "  brat run orders-api -e local",
                         "tip: with --response-schemas, the suite also checks response bodies against the spec");
     }
