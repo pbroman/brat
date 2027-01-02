@@ -9,6 +9,7 @@ package dev.pbroman.brat.cli;
 
 import java.io.File;
 import java.io.PrintStream;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,8 +43,8 @@ import picocli.CommandLine.Spec;
  * <pre>
  * brat run &lt;suite-or-directory&gt; [-e &lt;name&gt; | --env-dir &lt;path&gt;] [-p key=value]...
  *          [--select &lt;path&gt;]... [--tag &lt;tag&gt;]... [--exclude-tag &lt;tag&gt;]... [--dry-run[=paths]]
- *          [--templates &lt;dir&gt;]... [--show-response &lt;scope&gt;] [--show-request &lt;scope&gt;]
- *          [--show-assertions &lt;scope&gt;] [--show-secrets] [--verbose]
+ *          [--templates &lt;dir&gt;]... [--plugins-dir &lt;dir&gt;] [--show-response &lt;scope&gt;]
+ *          [--show-request &lt;scope&gt;] [--show-assertions &lt;scope&gt;] [--show-secrets] [--verbose]
  * </pre>
  *
  * <strong>What it runs.</strong> The arguments map onto a {@code Launch} and nothing more — every rule
@@ -57,6 +58,12 @@ import picocli.CommandLine.Spec;
  * or {@code classpath:…}; given several times, they are searched in the order given. They are searched
  * after {@code templates/} beside the suite and before the classpath, so they add templates and never
  * replace one beside the suite.
+ * <p>
+ * <strong>Plugins.</strong> {@code --plugins-dir <dir>} names a directory, relative to the working directory or
+ * absolute, whose jars are searched for plugins, as {@link PluginsDirectory} says. It is given at most once;
+ * without it, only what the command itself holds is used, and no directory is looked for. A directory that is
+ * missing or holds no jar, and a plugin that cannot be loaded, exit {@code 2} before anything is printed on
+ * stdout, with {@code --dry-run} too.
  * <p>
  * <strong>Which requests run.</strong> {@code --select}, {@code --tag} and {@code --exclude-tag} each repeat,
  * and are what a {@link Selector} is given: the paths, the tags, and the excluded tags. With none of them
@@ -132,7 +139,7 @@ import picocli.CommandLine.Spec;
             "0:the run passed, or --dry-run listed what would run",
             "1:the run failed: a request or assertion failed, a suite was aborted, or the run was stopped",
             "2:it could not run: bad arguments, no suite, a missing environment, a suite that does not load,"
-                    + " a selection that matches nothing"
+                    + " a selection that matches nothing, a plugin that does not load"
         },
         footer = {"", "Ctrl-C stops gracefully: open suites still run their teardown. A second Ctrl-C stops at once."})
 final class RunCommand implements Callable<Integer> {
@@ -201,6 +208,13 @@ final class RunCommand implements Callable<Integer> {
     private List<String> templates = new ArrayList<>();
 
     @Option(
+            names = "--plugins-dir",
+            paramLabel = "<dir>",
+            description = "A directory of plugin jars, loaded with their dependencies. Their code runs with your"
+                    + " permissions: use only jars you trust.")
+    private Path pluginsDir;
+
+    @Option(
             names = "--show-response",
             paramLabel = "<scope>",
             description = "Show the response under failed requests (failures, the default), all of them, or none.")
@@ -255,7 +269,9 @@ final class RunCommand implements Callable<Integer> {
     public Integer call() {
         // Before anything that logs exists: slf4j-simple reads its configuration once, on first use.
         CliLogging.configure(verbose);
-        try (var brat = Brat.builder().build()) {
+        // In this order, so that the runner closes before the jars its handlers came from.
+        try (var plugins = PluginsDirectory.open(pluginsDir);
+                var brat = Brat.builder().classLoader(plugins.classLoader()).build()) {
             // Before anything is printed: a --show-* value the reporter rejects is a bad argument.
             var reader = new LaunchReader(brat.loader(), brat.environmentReader());
             if (dryRun != null) {
