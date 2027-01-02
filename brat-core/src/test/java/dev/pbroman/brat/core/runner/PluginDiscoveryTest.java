@@ -33,8 +33,11 @@ class PluginDiscoveryTest {
      * classpath roots themselves, so nothing here is discoverable by accident elsewhere.
      */
     private static ClassLoader loaderOver(String fixtureDirectory) {
-        var root = PluginDiscoveryTest.class.getClassLoader().getResource(fixtureDirectory + "/");
-        return new URLClassLoader(new URL[] {root}, PluginDiscoveryTest.class.getClassLoader());
+        return new URLClassLoader(new URL[] {fixture(fixtureDirectory)}, PluginDiscoveryTest.class.getClassLoader());
+    }
+
+    private static URL fixture(String directory) {
+        return PluginDiscoveryTest.class.getClassLoader().getResource(directory + "/");
     }
 
     /** Declared by the fixture's service file; must be public with a no-argument constructor. */
@@ -112,6 +115,42 @@ class PluginDiscoveryTest {
         assertThatThrownBy(() -> PluginDiscovery.discover(BratFunction.class, loaderOver("broken-plugin-fixture")))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining("NoSuchPluginClass");
+    }
+
+    @Test
+    void discover_namesTheFileDeclaringTheProviderThatCannotBeLoaded() {
+        // given - two plugins, of which one is broken
+        var loader = new URLClassLoader(
+                new URL[] {fixture("plugin-fixture"), fixture("broken-plugin-fixture")},
+                PluginDiscoveryTest.class.getClassLoader());
+
+        // when / then
+        assertThatThrownBy(() -> PluginDiscovery.discover(BratFunction.class, loader))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("/broken-plugin-fixture/META-INF/services/")
+                .hasMessageNotContaining("/plugin-fixture/");
+    }
+
+    @Test
+    void discover_throwsNamingAMissingClassAProviderDependsOn() {
+        // given - what the JVM throws for a provider whose superclass is not there, which does not name the
+        // provider
+        var loader =
+                new URLClassLoader(
+                        new URL[] {fixture("broken-plugin-fixture"), fixture("plugin-fixture")},
+                        PluginDiscoveryTest.class.getClassLoader()) {
+                    @Override
+                    protected Class<?> findClass(String name) {
+                        throw new NoClassDefFoundError("com/acme/MissingLibrary");
+                    }
+                };
+
+        // when / then
+        assertThatThrownBy(() -> PluginDiscovery.discover(BratFunction.class, loader))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("NoClassDefFoundError: com/acme/MissingLibrary")
+                .hasMessageContaining("/broken-plugin-fixture/META-INF/services/")
+                .hasMessageContaining("/plugin-fixture/META-INF/services/");
     }
 
     @Test

@@ -7,12 +7,18 @@
  */
 package dev.pbroman.brat.core.runner;
 
+import java.io.IOException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
+import java.util.stream.Stream;
 
 import dev.pbroman.brat.core.exception.BratException;
+import org.apache.commons.lang3.StringUtils;
 
 import static dev.pbroman.brat.core.util.Require.nonNull;
 
@@ -47,7 +53,10 @@ final class PluginDiscovery {
      * @return the implementations found, in {@code ServiceLoader} order; empty when there are none,
      *         which is the ordinary case
      * @throws BratException if either argument is {@code null}, or if a declared provider cannot be
-     *         loaded or instantiated — the message names the service and the offending provider
+     *         loaded or instantiated, a class it depends on being missing included. The message names the
+     *         service, the class that could not be loaded, what was wrong with it, and the location of the
+     *         {@code META-INF/services} file declaring the provider, which for a jar holds the jar's path;
+     *         where the failure does not tell which provider it was, every file declaring the service
      */
     static <T> List<T> discover(Class<T> service, ClassLoader classLoader) {
         nonNull(service, "The service to discover implementations of must not be null");
@@ -64,10 +73,20 @@ final class PluginDiscovery {
                 found.add(implementation);
             }
             return List.copyOf(found);
+        } catch (LinkageError e) {
+            // ServiceLoader lets it through for a provider whose superclass or interface is missing. Its message
+            // is often a bare class name, so the type has to say what happened to that class.
+            throw notLoaded(service, classLoader, e.getClass().getSimpleName() + ": " + e.getMessage(), e);
         } catch (ServiceConfigurationError | RuntimeException e) {
-            throw new BratException(
-                    "A plugin declared as a " + service.getSimpleName() + " could not be loaded: " + e.getMessage(), e);
+            throw notLoaded(service, classLoader, e.getMessage(), e);
         }
+    }
+
+    private static BratException notLoaded(Class<?> service, ClassLoader classLoader, String reason, Throwable cause) {
+        return new BratException(
+                "A plugin declared as a " + service.getSimpleName() + " could not be loaded: " + reason
+                        + declaredIn(service, classLoader, String.valueOf(reason)),
+                cause);
     }
 
     /**
@@ -103,5 +122,44 @@ final class PluginDiscovery {
         }
         all.addAll(discover(service, classLoader));
         return List.copyOf(all);
+    }
+
+    /**
+     * Names the {@code META-INF/services} file behind a failure, as the end of its message.
+     *
+     * @param service the service looked for
+     * @param classLoader the loader it was looked for through
+     * @param reason the failure's message, which may name the provider; must not be {@code null}
+     * @return the files declaring the provider the message names, or every file declaring the service when it
+     *         names none of them; empty when they cannot be read
+     */
+    private static String declaredIn(Class<?> service, ClassLoader classLoader, String reason) {
+        var all = new ArrayList<String>();
+        var naming = new ArrayList<String>();
+        try {
+            for (var file : Collections.list(classLoader.getResources("META-INF/services/" + service.getName()))) {
+                all.add(file.toString());
+                if (providersIn(file).anyMatch(provider -> reason.contains("Provider " + provider + " "))) {
+                    naming.add(file.toString());
+                }
+            }
+        } catch (IOException e) {
+            // The failure being reported matters more than where it came from.
+            return "";
+        }
+        var files = naming.isEmpty() ? all : naming;
+        return files.isEmpty() ? "" : " (declared in " + String.join(", ", files) + ")";
+    }
+
+    private static Stream<String> providersIn(URL file) throws IOException {
+        var connection = file.openConnection();
+        // A cached connection would keep the jar open after its classloader is closed.
+        connection.setUseCaches(false);
+        try (var in = connection.getInputStream()) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                    .lines()
+                    .map(line -> StringUtils.substringBefore(line, "#").strip())
+                    .filter(StringUtils::isNotEmpty);
+        }
     }
 }

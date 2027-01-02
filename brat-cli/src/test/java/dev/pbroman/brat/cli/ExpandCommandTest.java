@@ -9,11 +9,13 @@ package dev.pbroman.brat.cli;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -68,6 +70,20 @@ class ExpandCommandTest {
         // then
         assertThat(exitCode).isEqualTo(2);
         assertThat(err.toString()).startsWith("brat: ").contains("'acme/skipped-ping'", "classpath:brat/templates/");
+        assertThat(out.toString()).isEmpty();
+    }
+
+    @Test
+    void call_exitsWith2NamingTheJarOfAPluginThatDoesNotLoad(@TempDir Path temp) {
+        // given
+        PluginJar.broken(temp.resolve("broken.jar"), "com.acme.NotThere");
+
+        // when
+        var exitCode = underTest.execute("expand", TEMPLATED, "--templates", SHARED, "--plugins-dir", temp.toString());
+
+        // then
+        assertThat(exitCode).isEqualTo(2);
+        assertThat(err.toString()).startsWith("brat: ").contains("com.acme.NotThere", "broken.jar");
         assertThat(out.toString()).isEmpty();
     }
 

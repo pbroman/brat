@@ -7,6 +7,7 @@
  */
 package dev.pbroman.brat.cli;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -46,7 +47,7 @@ import picocli.CommandLine.Spec;
         exitCodeList = {
             "0:the expanded suite was printed",
             "2:it could not be expanded: bad arguments, no suite, a missing templates directory, a template"
-                    + " that is not found or does not fit"
+                    + " that is not found or does not fit, a plugin that does not load"
         },
         footer = {"", "Save it with: brat expand orders.brat.yaml > orders.expanded.brat.yaml"})
 final class ExpandCommand implements Callable<Integer> {
@@ -71,6 +72,13 @@ final class ExpandCommand implements Callable<Integer> {
     private List<String> templates = new ArrayList<>();
 
     @Option(
+            names = "--plugins-dir",
+            paramLabel = "<dir>",
+            description = "A directory of plugin jars, loaded with their dependencies. Their code runs with your"
+                    + " permissions: use only jars you trust.")
+    private Path pluginsDir;
+
+    @Option(
             names = {"-h", "--help"},
             usageHelp = true,
             description = "Show this help message and exit.")
@@ -80,7 +88,8 @@ final class ExpandCommand implements Callable<Integer> {
     public Integer call() {
         CliLogging.configure(false);
         String yaml;
-        try (var brat = Brat.builder().build()) {
+        try (var plugins = PluginsDirectory.open(pluginsDir);
+                var brat = Brat.builder().classLoader(plugins.classLoader()).build()) {
             yaml = new LaunchReader(brat.loader(), brat.environmentReader())
                     .expand(Launch.of(suite).withTemplates(templates));
         } catch (BratException e) {

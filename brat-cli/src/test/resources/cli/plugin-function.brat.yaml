@@ -1,0 +1,11 @@
+# Runs without a server: skipped when a plugin supplies the function, an error otherwise.
+name: plugin function
+
+requests:
+  - name: skipped by a plugin's answer
+    skipCondition:
+      a: "${__pluginAnswer}"             # no function of BRAT's own
+      func: isEqualTo
+      b: "yes"
+    requestDefinition:
+      url: "http://localhost:1/"

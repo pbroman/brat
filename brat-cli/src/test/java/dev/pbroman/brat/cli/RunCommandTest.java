@@ -9,8 +9,11 @@ package dev.pbroman.brat.cli;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.io.PrintWriter;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Supplier;
@@ -19,6 +22,7 @@ import dev.pbroman.brat.core.api.listener.RunControl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -32,10 +36,15 @@ class RunCommandTest {
 
     private static final String SHOP = FIXTURES + "/selection/shop.brat.yaml";
 
+    private static final String PLUGIN_SUITE = FIXTURES + "/plugin-function.brat.yaml";
+
     private static final String LEVEL = "org.slf4j.simpleLogger.defaultLogLevel";
     private static final String LOG_FILE = "org.slf4j.simpleLogger.logFile";
     private static final String THREAD_NAME = "org.slf4j.simpleLogger.showThreadName";
     private static final List<String> LOGGING = List.of(LEVEL, LOG_FILE, THREAD_NAME);
+
+    @TempDir
+    private Path temp;
 
     @BeforeEach
     @AfterEach
@@ -625,7 +634,85 @@ class RunCommandTest {
         assertThat(result.out()).contains("--select", "--tag", "--exclude-tag", "--dry-run[=paths]");
     }
 
+    // ---------- plugins ----------
+
+    @Test
+    void pluginsDir_letsASuiteUseAFunctionFromAJar() {
+        // given - the suite's one request is skipped only if the function answers 'yes'
+        var plugins = pluginsDirectory();
+        PluginJar.function(plugins.resolve("answer.jar"), "Answer", "pluginAnswer", "yes");
+
+        // when
+        var with = brat("run", PLUGIN_SUITE, "--plugins-dir", plugins.toString());
+        var without = brat("run", PLUGIN_SUITE);
+
+        // then
+        assertThat(with.exitCode()).as(with.out() + with.err()).isZero();
+        assertThat(without.exitCode()).isEqualTo(1);
+    }
+
+    @Test
+    void pluginsDir_exitsWith2WhenTheDirectoryIsNotThere() {
+        // when
+        var result = brat(
+                "run", ORDERS_FILE, "--plugins-dir", temp.resolve("plugnis").toString());
+
+        // then
+        assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.err()).startsWith("brat: ").contains("plugnis");
+        assertThat(result.out()).isEmpty();
+    }
+
+    @Test
+    void pluginsDir_exitsWith2NamingTheJarOfAPluginThatDoesNotLoad() {
+        // given
+        var plugins = pluginsDirectory();
+        PluginJar.broken(plugins.resolve("broken.jar"), "com.acme.NotThere");
+
+        // when
+        var result = brat("run", ORDERS_FILE, "--plugins-dir", plugins.toString());
+
+        // then
+        assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.err()).startsWith("brat: ").contains("com.acme.NotThere", "broken.jar");
+        assertThat(result.err().lines()).hasSize(1);
+        assertThat(result.out()).isEmpty();
+    }
+
+    @Test
+    void pluginsDir_isReadByADryRunToo() {
+        // given
+        var plugins = pluginsDirectory();
+        PluginJar.broken(plugins.resolve("broken.jar"), "com.acme.NotThere");
+
+        // when
+        var result = brat("run", ORDERS_FILE, "--dry-run", "--plugins-dir", plugins.toString());
+
+        // then
+        assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.err()).contains("broken.jar");
+        assertThat(result.out()).isEmpty();
+    }
+
+    @Test
+    void pluginsDir_isRejectedWhenGivenTwice() {
+        // when
+        var result = brat("run", ORDERS_FILE, "--plugins-dir", "a", "--plugins-dir", "b");
+
+        // then
+        assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.err()).contains("--plugins-dir", "only once");
+    }
+
     // ---------- helpers ----------
+
+    private Path pluginsDirectory() {
+        try {
+            return Files.createDirectory(temp.resolve("plugins"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     private static Result brat(String... args) {
         return brat(RunControl::create, args);
