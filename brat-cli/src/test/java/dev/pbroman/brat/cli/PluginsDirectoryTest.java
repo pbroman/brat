@@ -10,6 +10,7 @@ package dev.pbroman.brat.cli;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.ServiceLoader;
 
@@ -151,6 +152,31 @@ class PluginsDirectoryTest {
         assertThatThrownBy(() -> PluginsDirectory.open(directory))
                 .isInstanceOf(BratException.class)
                 .hasMessageContaining(directory.toString());
+    }
+
+    @Test
+    void open_throwsNamingADamagedJar() throws IOException {
+        // given - a sound jar, and one cut off half-way, as by an interrupted download
+        var sound = PluginJar.function(directory.resolve("a.jar"), "First", "first", "1");
+        var bytes = Files.readAllBytes(sound);
+        Files.write(directory.resolve("b.jar"), Arrays.copyOf(bytes, bytes.length / 2));
+
+        // when / then
+        assertThatThrownBy(() -> PluginsDirectory.open(directory))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("b.jar")
+                .hasMessageNotContaining("a.jar");
+    }
+
+    @Test
+    void open_throwsNamingAnEmptyJarFile() throws IOException {
+        // given
+        Files.createFile(directory.resolve("empty.jar"));
+
+        // when / then
+        assertThatThrownBy(() -> PluginsDirectory.open(directory))
+                .isInstanceOf(BratException.class)
+                .hasMessageContaining("empty.jar");
     }
 
     @Test
