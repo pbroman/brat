@@ -1,4 +1,8 @@
 # Imported from orders-openapi.yaml (Orders API). A starting point: edit freely.
+# One request per operation of the spec, in the spec's order. This is not a working test suite yet:
+# requests that need each other, such as creating something and then reading it, are neither put in
+# order nor connected. To make a suite of it, order the requests, pass values on with setVars, and
+# add assertions.
 name: Orders API
 
 constants:
@@ -32,9 +36,7 @@ requests:
           scope: orders.read orders.write
     responseActions:
       assertions:
-        - a: "${response.statusCode}"
-          func: isEqualTo
-          b: 200
+        - ${response.statusCode}: 200
       setVars:
         accessToken: "${response.json.$.access_token}"
 
@@ -45,9 +47,7 @@ requests:
       url: "${env.baseUrl}/health"
     responseActions:
       assertions:
-        - a: "${response.statusCode}"
-          func: isEqualTo
-          b: 200
+        - ${response.statusCode}: 200
 
 subSuites:
   - name: orders
@@ -63,27 +63,21 @@ subSuites:
               currency: EUR
         responseActions:
           assertions:
-            - a: "${response.statusCode}"
-              func: isEqualTo
-              b: 201
+            - ${response.statusCode}: 201
 
       - name: listOrders
         requestDefinition:
           url: "${env.baseUrl}/orders?status=${constants.status}"  # optional: limit
         responseActions:
           assertions:
-            - a: "${response.statusCode}"
-              func: isEqualTo
-              b: 200
+            - ${response.statusCode}: 200
 
       - name: read an order
         requestDefinition:
           url: "${env.baseUrl}/orders/${constants.orderId}"
         responseActions:
           assertions:
-            - a: "${response.statusCode}"
-              func: isEqualTo
-              b: 200
+            - ${response.statusCode}: 200
 
       - name: update an order
         requestDefinition:
@@ -97,18 +91,14 @@ subSuites:
               customerRef: ""
         responseActions:
           assertions:
-            - a: "${response.statusCode}"
-              func: isEqualTo
-              b: 200
+            - ${response.statusCode}: 200
 
       - name: "list an order's shipments"
         requestDefinition:
           url: "${env.baseUrl}/orders/${constants.orderId}/shipments?status=${constants.status_shipments}"
         responseActions:
           assertions:
-            - a: "${response.statusCode}"
-              func: isEqualTo
-              b: 200
+            - ${response.statusCode}: 200
 
       - name: remove an item
         requestDefinition:
@@ -116,9 +106,7 @@ subSuites:
           method: DELETE
         responseActions:
           assertions:
-            - a: "${response.statusCode}"
-              func: isEqualTo
-              b: 204
+            - ${response.statusCode}: 204
 
   - name: bulk
     auth:                                  # the spec's security for every request here: bulkKey
@@ -137,15 +125,11 @@ subSuites:
             file: bodies/import-orders.json  # 21 lines: longer than --body-file-lines (10)
         responseActions:
           assertions:
-            - a: "${response.statusCode}"
-              func: isEqualTo
-              b: 202
+            - ${response.statusCode}: 202
 
       - name: read an import job
         requestDefinition:
           url: "${env.bulkBaseUrl}/orders/import/${constants.jobId}"
         responseActions:
           assertions:
-            - a: "${response.statusCode}"
-              func: isEqualTo
-              b: 200
+            - ${response.statusCode}: 200

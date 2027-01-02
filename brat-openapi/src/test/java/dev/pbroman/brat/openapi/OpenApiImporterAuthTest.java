@@ -322,8 +322,8 @@ class OpenApiImporterAuthTest {
         assertThat(form.get("client_secret").asString()).isEqualTo("${secrets.clientSecret}");
         assertThat(form.get("scope").asString()).isEqualTo("orders.read orders.write orders.admin");
         var assertion = token.get("responseActions").get("assertions").get(0);
-        assertThat(assertion.get("a").asString()).isEqualTo("${response.statusCode}");
-        assertThat(assertion.get("b").asInt()).isEqualTo(200);
+        assertThat(assertion.propertyNames()).containsExactly("${response.statusCode}");
+        assertThat(assertion.get("${response.statusCode}").asInt()).isEqualTo(200);
         assertThat(token.get("responseActions")
                         .get("setVars")
                         .get("accessToken")

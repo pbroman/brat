@@ -52,13 +52,14 @@ import picocli.CommandLine.Spec;
  * three spaces and its counts — {@code (5 requests in 2 sub-suites, 1 setup request)}, each part but
  * the requests only where it is not zero, each noun singular for one — and then what to do next:
  * <pre>
- * next: fill in local/env.yaml, set BRAT_SECRET_CLIENT_SECRET, then
+ * next: fill in local/env.yaml, set BRAT_SECRET_CLIENT_SECRET, order and connect the requests, then
  *   brat run orders-api -e local
  * </pre>
  * {@code fill in} names, in the order of the import's notes, each file a note that asks for no secret
  * points at, leaving out the environment files of every environment but the first; {@code set} names
  * the environment variable of each secret a note asks for; either part is left out when it names
- * nothing, and with both left out the line is {@code next: brat run <out> -e <first environment>}.
+ * nothing. {@code order and connect the requests} is there for more than one request, setup requests not
+ * counted. With all three left out the line is {@code next: brat run <out> -e <first environment>}.
  * Without {@code --response-schemas}, a last line names that option.
  * {@code -h}/{@code --help} prints the usage to stdout instead and exits with {@code 0}.
  * <p>
@@ -232,6 +233,9 @@ final class ImportCommand implements Callable<Integer> {
         }
         if (!set.isEmpty()) {
             parts.add("set " + String.join(", ", set));
+        }
+        if (scaffold.requests() > 1) {
+            parts.add("order and connect the requests");
         }
         var run = "brat run " + out + " -e " + first;
         var newline = System.lineSeparator();

@@ -75,6 +75,13 @@ final class SuiteEmitter {
     private static final String SECRETS_TOKEN = "${secrets.";
     private static final ImportAuth.Block NONE_BLOCK = new ImportAuth.Block(ImportAuth.NONE, Map.of());
 
+    /** What the header says about the requests below it. */
+    private static final List<String> NOT_YET_A_SUITE = List.of(
+            "# One request per operation of the spec, in the spec's order. This is not a working test suite yet:",
+            "# requests that need each other, such as creating something and then reading it, are neither put in",
+            "# order nor connected. To make a suite of it, order the requests, pass values on with setVars, and",
+            "# add assertions.");
+
     private static final Set<String> IGNORED_HEADERS = Set.of("accept", "content-type", "authorization");
     private static final String FORM = "application/x-www-form-urlencoded";
 
@@ -522,6 +529,9 @@ final class SuiteEmitter {
                     && document.notImported().stream().anyMatch(entry -> entry.startsWith("webhooks:"))) {
                 lines.add("# The spec defines only webhooks, which are not imported.");
             }
+            if (!document.operations().isEmpty()) {
+                NOT_YET_A_SUITE.forEach(lines::add);
+            }
             lines.add("name: " + YamlText.scalar(orFallback(ImportNames.nodeName(document.title()))));
             lines.blank();
             writeConstants(lines);
@@ -627,9 +637,7 @@ final class SuiteEmitter {
             if (status.isPresent()) {
                 lines.add(in + "responseActions:");
                 lines.add(in + "  assertions:");
-                lines.add(in + "    - a: \"${response.statusCode}\"");
-                lines.add(in + "      func: isEqualTo");
-                lines.add(in + "      b: " + status.getAsInt());
+                lines.add(in + "    " + statusIs(status.getAsInt()));
                 if (operation.responseSchema() != null) {
                     writeSchemaAssertion(lines, operation.responseSchema(), name, in);
                 }
@@ -637,6 +645,11 @@ final class SuiteEmitter {
                 lines.add(in + "# the spec documents no success status: add an assertion");
                 note(suiteNotes, "\"" + name + "\": the spec documents no success status; add an assertion");
             }
+        }
+
+        /** The assertion that a response has this status code, in the short form. */
+        private static String statusIs(int code) {
+            return "- ${response.statusCode}: " + code;
         }
 
         // --- auth ---
@@ -779,9 +792,7 @@ final class SuiteEmitter {
             }
             lines.add("    responseActions:");
             lines.add("      assertions:");
-            lines.add("        - a: \"${response.statusCode}\"");
-            lines.add("          func: isEqualTo");
-            lines.add("          b: 200");
+            lines.add("        " + statusIs(200));
             lines.add("      setVars:");
             lines.add("        " + YamlText.scalar(request.accessTokenVar()) + ": \"${response.json.$.access_token}\"");
         }
